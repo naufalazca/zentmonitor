@@ -1,0 +1,41 @@
+package models
+
+import (
+	"encoding/json"
+	"time"
+)
+
+type Kind string
+
+const (
+	KindICMP   Kind = "icmp"
+	KindSNMP   Kind = "snmp"
+	KindScript Kind = "script"
+)
+
+func (k Kind) Valid() bool {
+	switch k {
+	case KindICMP, KindSNMP, KindScript:
+		return true
+	}
+	return false
+}
+
+type Target struct {
+	ID              string          `json:"id"`
+	Name            string          `json:"name"`
+	Kind            Kind            `json:"kind"`
+	Config          json.RawMessage `json:"config"`
+	IntervalSeconds int             `json:"interval_seconds"`
+	TimeoutSeconds  int             `json:"timeout_seconds"`
+	Enabled         bool            `json:"enabled"`
+	CreatedAt       time.Time       `json:"created_at"`
+}
+
+type Metric struct {
+	TargetID string         `json:"target_id"`
+	Metric   string         `json:"metric"`
+	Value    float64        `json:"value"`
+	Labels   map[string]any `json:"labels,omitempty"`
+	TS       time.Time      `json:"ts"`
+}

@@ -1,0 +1,102 @@
+package controllers
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+
+	"zentmonitor/models"
+	"zentmonitor/services"
+)
+
+type targetRequest struct {
+	Name            string          `json:"name"`
+	Kind            models.Kind     `json:"kind"`
+	Config          json.RawMessage `json:"config"`
+	IntervalSeconds int             `json:"interval_seconds"`
+	TimeoutSeconds  int             `json:"timeout_seconds"`
+	Enabled         *bool           `json:"enabled"`
+}
+
+func (req targetRequest) toTarget() models.Target {
+	t := models.Target{
+		Name:            req.Name,
+		Kind:            req.Kind,
+		Config:          req.Config,
+		IntervalSeconds: req.IntervalSeconds,
+		TimeoutSeconds:  req.TimeoutSeconds,
+		Enabled:         true,
+	}
+	if req.Enabled != nil {
+		t.Enabled = *req.Enabled
+	}
+	return t
+}
+
+func (s *Server) listTargets(w http.ResponseWriter, r *http.Request) {
+	list, err := s.Targets.List(r.Context())
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) getTarget(w http.ResponseWriter, r *http.Request) {
+	t, err := s.Targets.Get(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, t)
+}
+
+func (s *Server) createTarget(w http.ResponseWriter, r *http.Request) {
+	var req targetRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	created, err := s.Targets.Create(r.Context(), req.toTarget())
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, created)
+}
+
+func (s *Server) updateTarget(w http.ResponseWriter, r *http.Request) {
+	var req targetRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	t := req.toTarget()
+	t.ID = chi.URLParam(r, "id")
+	updated, err := s.Targets.Update(r.Context(), t)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+func (s *Server) deleteTarget(w http.ResponseWriter, r *http.Request) {
+	if err := s.Targets.Delete(r.Context(), chi.URLParam(r, "id")); err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func writeServiceError(w http.ResponseWriter, err error) {
+	var ve *services.ValidationError
+	switch {
+	case errors.Is(err, models.ErrNotFound):
+		writeError(w, http.StatusNotFound, "target not found")
+	case errors.As(err, &ve):
+		writeError(w, http.StatusBadRequest, ve.Error())
+	default:
+		writeError(w, http.StatusInternalServerError, err.Error())
+	}
+}

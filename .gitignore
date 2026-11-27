@@ -1,0 +1,32 @@
+# binaries
+/zentmonitor
+/zentmonitor.exe
+/bin/
+/dist/
+
+# env (keep .env.example)
+.env
+.env.*
+!.env.example
+
+# go
+backend/zentmonitor
+backend/zentmonitor.exe
+
+# python
+__pycache__/
+*.pyc
+
+# node / react frontend (planned)
+node_modules/
+frontend/dist/
+frontend/build/
+frontend/.vite/
+*.log
+
+# editor / OS
+.DS_Store
+*.swp
+
+# kilocode local plans cache
+.kilo/plans/*.tmp

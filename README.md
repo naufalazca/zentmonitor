@@ -1,0 +1,137 @@
+# ZentMonitor
+
+Data-monitoring poller + REST backend. One Go binary runs an in-process poller
+(ICMP / SNMP / Python-script collectors) and an HTTP API backed by
+Postgres/TimescaleDB. Frontend SPA and auth are intentionally out of scope for now.
+
+## Layout
+
+Monorepo. Each app is self-contained (its own manifest/env); the repo root only
+groups them.
+
+```
+go.mod / go.sum / .env        -> live inside backend/ (not root)
+backend/
+  go.mod  go.sum  .env(.example)
+  main.go                entrypoint (API + poller in one process)
+  config/                env config loader only
+  models/                table structs + DB access (pool, migrations, queries)
+  services/              business logic between controllers and models
+  controllers/           chi router + HTTP handlers (the "brain")
+  poller/                scheduler + worker pool + collectors (icmp/snmp/script)
+  snmpoid/               per-vendor SNMP OID profiles (mikrotik/, ...)
+  migrations/            goose SQL (embedded)
+  scripts/               example Python collector
+  tools/snmpdump/        SNMP walk/debug helper
+frontend/                React app (planned)
+deployments/             docker-compose + Dockerfile
+```
+
+Layering (explicit MVC, no view since this is a JSON backend):
+
+```
+request → controllers → services → models → Postgres
+poller (background) → models → Postgres
+```
+
+- `config` only loads env vars.
+- `models` maps tables to structs and owns all SQL (pool init + goose migrations live here too).
+- `services` holds business logic (validation, defaults, poller-reload trigger).
+- `controllers` parse HTTP, call services, write JSON.
+- `view` is omitted: responses are rendered inline by controllers.
+
+## Run locally
+
+```bash
+cd backend
+cp .env.example .env            # edit DATABASE_* vars
+go build ./...
+go run .
+```
+
+Requires Go 1.26+ (goose v3 pulls a newer toolchain; Go fetches it automatically).
+Migrations run on start when `MIGRATE_ON_START=true`. Run from `backend/` so the
+module and `.env` resolve there.
+
+## Config
+
+The DSN is assembled from individual vars (no hand-written URL needed):
+
+| Var | Default | Notes |
+|-----|---------|-------|
+| `DATABASE_HOST` | `127.0.0.1` | |
+| `DATABASE_PORT` | `5432` | |
+| `DATABASE_USERNAME` | — | |
+| `DATABASE_PASSWORD` | — | |
+| `DATABASE_NAME` | — | |
+| `DATABASE_SSL_MODE` | `false` | `true` → `sslmode=require` |
+| `HTTP_ADDR` | `:8080` | |
+| `POLLER_WORKERS` | `8` | |
+| `MIGRATE_ON_START` | `true` | |
+
+## Docker
+
+```bash
+docker compose -f deployments/docker-compose.yml up -d --build
+curl localhost:8080/healthz
+```
+
+## API
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/healthz` | liveness |
+| GET/POST | `/api/targets` | list / create targets |
+| GET/PUT/DELETE | `/api/targets/{id}` | read / update / delete |
+| GET | `/api/metrics?target_id=&metric=&from=&to=&limit=` | time-series (RFC3339 times) |
+| GET | `/api/metrics/latest?target_id=` | latest value per metric |
+
+Create an ICMP target:
+
+```bash
+curl -X POST localhost:8080/api/targets -H 'Content-Type: application/json' -d '{
+  "name":"loopback","kind":"icmp","config":{"host":"127.0.0.1","count":4},
+  "interval_seconds":5,"timeout_seconds":5
+}'
+```
+
+Script target (uses `scripts/example_metric.py`):
+
+```json
+{"name":"example","kind":"script","config":{"path":"scripts/example_metric.py"},"interval_seconds":10}
+```
+
+SNMP target (v2c, generic OIDs):
+
+```json
+{"name":"lab","kind":"snmp","config":{
+  "host":"10.0.0.1","port":161,"version":"2c","community":"public",
+  "oids":[{"name":"sysUpTime","oid":"1.3.6.1.2.1.1.3.0"}]
+}}
+```
+
+## Collectors
+
+- **icmp** — `config: {host, count}` → `icmp.rtt_ms`, `icmp.loss_pct`. Runs in
+  pro-bing unprivileged (UDP) mode so it does not need `CAP_NET_RAW`/admin.
+  On Windows raw ICMP needs elevated privileges; the unprivileged default avoids
+  that.
+- **snmp** — `config: {host, port, version, community, profile?, oids?}`.
+  v1/v2c supported; v3 not yet. Either give explicit `oids:[{name,oid}]`, or set
+  `profile` (e.g. `"mikrotik"`) to use a per-vendor OID set from
+  `backend/snmpoid/<vendor>/profile.json`. Profile entries with `walk:true`
+  emit one metric per interface index (label `ifIndex`). Each vendor's `.mib`
+  is kept next to its profile for reference; the poller does not parse raw
+  ASN.1.
+- **script** — `config: {path, args:[], env:{}}`. Runs `python <path> ...`
+  (override interpreter with `PYTHON_BIN`). Must print
+  `{"metrics":[{"metric":..,"value":..,"labels":{..}}]}` to stdout.
+
+## Notes / TODO
+
+- Retention/compression policies, alerting, auth (JWT+RBAC), and the SPA are deferred.
+- `metrics` becomes a TimescaleDB hypertable when the extension is available;
+  otherwise it stays a plain Postgres table (same migration works on both).
+- Migration files use a sequential prefix (`00001_...`); add new ones with
+  `goose create <name> sql` if the goose CLI is installed, or follow the same
+  numbering.
