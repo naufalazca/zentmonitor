@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"path"
 	"sort"
+	"strings"
 )
 
 //go:embed */profile.json
@@ -17,6 +18,7 @@ type Metric struct {
 	OID   string  `json:"oid"`
 	Walk  bool    `json:"walk,omitempty"`  // walk the subtree; one metric per index
 	Scale float64 `json:"scale,omitempty"` // multiply raw value (e.g. 0.1 for d-1); 0/absent = ×1
+	Group string  `json:"group,omitempty"` // poll group: system|cpu|memory|interfaces|health; empty = always
 }
 
 // Profile is a curated, per-vendor set of OIDs (derived from the vendor's MIB,
@@ -38,6 +40,7 @@ type Table struct {
 	ValueCol  string             `json:"valueCol"`
 	UnitCol   string             `json:"unitCol,omitempty"`
 	UnitScale map[string]float64 `json:"unitScale,omitempty"` // unit code → multiplier
+	Group     string             `json:"group,omitempty"`     // poll group; empty = always
 }
 
 var profiles = map[string]Profile{}
@@ -69,6 +72,21 @@ func init() {
 func ProfileFor(vendor string) (Profile, bool) {
 	p, ok := profiles[vendor]
 	return p, ok
+}
+
+// DetectProfile maps a sysObjectID to a profile vendor by matching each
+// profile's Detect prefixes. Prefix compare is trailing-dot safe.
+func DetectProfile(sysOID string) (string, bool) {
+	oid := strings.TrimSuffix(sysOID, ".")
+	for _, p := range profiles {
+		for _, d := range p.Detect {
+			d = strings.TrimSuffix(d, ".")
+			if d != "" && strings.HasPrefix(oid, d) {
+				return p.Vendor, true
+			}
+		}
+	}
+	return "", false
 }
 
 func Profiles() []Profile {

@@ -3,6 +3,7 @@ package models
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -79,7 +80,44 @@ func (s *DB) LatestMetrics(ctx context.Context, targetID string) ([]Metric, erro
 		return nil, err
 	}
 	defer rows.Close()
-	return scanMetrics(rows)
+	ms, err := scanMetrics(rows)
+	if err != nil {
+		return nil, err
+	}
+	return dedupeInterfaceSeries(ms), nil
+}
+
+// dedupeInterfaceSeries collapses interface metrics that differ only by the
+// "name" label. Adding the interface name label changes the label set, so the
+// DISTINCT ON (metric, labels) query above can return both an old (nameless)
+// and a new (named) series for the same ifIndex. Keep the freshest row so the
+// API returns one clean series per interface.
+func dedupeInterfaceSeries(ms []Metric) []Metric {
+	best := make(map[string]Metric, len(ms))
+	order := make([]string, 0, len(ms))
+	for _, m := range ms {
+		key := m.Metric + "|" + string(mustJSON(m.Labels))
+		if v, ok := m.Labels["ifIndex"]; ok {
+			key = m.Metric + "|if|" + fmt.Sprint(v)
+		}
+		cur, seen := best[key]
+		if !seen {
+			order = append(order, key)
+		}
+		if !seen || m.TS.After(cur.TS) {
+			best[key] = m
+		}
+	}
+	out := make([]Metric, 0, len(order))
+	for _, k := range order {
+		out = append(out, best[k])
+	}
+	return out
+}
+
+func mustJSON(v any) []byte {
+	b, _ := json.Marshal(v)
+	return b
 }
 
 func scanMetrics(rows pgx.Rows) ([]Metric, error) {

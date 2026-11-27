@@ -1,0 +1,40 @@
+package services
+
+import "testing"
+
+func TestDisplayName(t *testing.T) {
+	cases := map[string]string{
+		"mtxrHlProcessorFrequency": "CPU Frequency",
+		"mtxrOpticalRxPower":       "RX Power",
+		"hrProcessorLoad":          "CPU Load",
+		"ifInOctets":               "RX Bytes",
+		"board-temperature1":       "Board Temperature 1",
+		"mtxrSomethingRate":        "Something Rate",
+	}
+	for in, want := range cases {
+		if got := DisplayName(in); got != want {
+			t.Fatalf("DisplayName(%q) = %q want %q", in, got, want)
+		}
+	}
+}
+
+func TestDisplayValue(t *testing.T) {
+	cases := []struct {
+		metric string
+		value  float64
+		want   string
+	}{
+		{"mtxrHlPowerSupplyState", 0, "Fail"},
+		{"mtxrHlPowerSupplyState", 1, "OK"},
+		{"mtxrHlBackupPowerSupplyState", 0, "Fail"},
+		{"psu1-state", 1, "OK"},
+		{"psu2-state", 0, "Fail"},
+		{"hrProcessorLoad", 0, ""},
+		{"sysUpTime", 1, ""},
+	}
+	for _, c := range cases {
+		if got := DisplayValue(c.metric, c.value); got != c.want {
+			t.Fatalf("DisplayValue(%q,%v) = %q want %q", c.metric, c.value, got, c.want)
+		}
+	}
+}

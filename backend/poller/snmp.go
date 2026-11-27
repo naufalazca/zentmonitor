@@ -21,12 +21,14 @@ type snmpOID struct {
 }
 
 type snmpConfig struct {
-	Host      string    `json:"host"`
-	Port      uint16    `json:"port"`
-	Version   string    `json:"version"` // "1" | "2c" (v3 not yet supported)
-	Community string    `json:"community"`
-	Profile   string    `json:"profile,omitempty"` // e.g. "mikrotik" → use vendor profile
-	OIDs      []snmpOID `json:"oids,omitempty"`
+	Host       string    `json:"host"`
+	Port       uint16    `json:"port"`
+	Version    string    `json:"version"` // "1" | "2c" (v3 not yet supported)
+	Community  string    `json:"community"`
+	Profile    string    `json:"profile,omitempty"` // e.g. "mikrotik" → use vendor profile
+	OIDs       []snmpOID `json:"oids,omitempty"`
+	Groups     []string  `json:"groups,omitempty"`     // system,cpu,memory,interfaces,health; empty = all
+	Interfaces []string  `json:"interfaces,omitempty"` // ifIndex allowlist; empty = all
 }
 
 // metricSpec is a resolved scalar or walk OID to poll.
@@ -35,6 +37,43 @@ type metricSpec struct {
 	oid   string
 	walk  bool
 	scale float64
+	group string
+}
+
+// groupSelector reports whether a metric in the given poll group should be
+// collected. An empty selection means "all". Ungrouped metrics always pass.
+func groupSelector(groups []string) func(string) bool {
+	if len(groups) == 0 {
+		return func(string) bool { return true }
+	}
+	set := make(map[string]bool, len(groups))
+	for _, g := range groups {
+		set[g] = true
+	}
+	return func(g string) bool { return g == "" || set[g] }
+}
+
+// interfaceSelector builds an ifIndex allowlist; nil means "all interfaces".
+func interfaceSelector(ids []string) map[string]bool {
+	if len(ids) == 0 {
+		return nil
+	}
+	set := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		set[id] = true
+	}
+	return set
+}
+
+// hostResGroup classifies a hostResources metric name into its poll group.
+func hostResGroup(name string) string {
+	switch {
+	case name == "hrProcessorLoad":
+		return "cpu"
+	case strings.HasPrefix(name, "hrMemory"), strings.HasPrefix(name, "hrDisk"), strings.HasPrefix(name, "hrStorage"):
+		return "memory"
+	}
+	return ""
 }
 
 type snmpCollector struct{}
@@ -54,17 +93,13 @@ func (snmpCollector) Collect(ctx context.Context, t models.Target) ([]models.Met
 		cfg.Community = "public"
 	}
 
-	version := gosnmp.Version2c
-	switch cfg.Version {
-	case "", "2c":
-		version = gosnmp.Version2c
-	case "1":
-		version = gosnmp.Version1
-	case "3":
-		return nil, fmt.Errorf("snmp config: v3 not supported yet")
-	default:
-		return nil, fmt.Errorf("snmp config: unknown version %q", cfg.Version)
+	version, err := parseVersion(cfg.Version)
+	if err != nil {
+		return nil, err
 	}
+
+	groupSel := groupSelector(cfg.Groups)
+	ifaceSel := interfaceSelector(cfg.Interfaces)
 
 	var specs []metricSpec
 	var tables []snmpoid.Table
@@ -75,10 +110,17 @@ func (snmpCollector) Collect(ctx context.Context, t models.Target) ([]models.Met
 			return nil, fmt.Errorf("snmp config: unknown profile %q", cfg.Profile)
 		}
 		for _, m := range p.Metrics {
-			specs = append(specs, metricSpec{name: m.Name, oid: m.OID, walk: m.Walk, scale: m.Scale})
+			if !groupSel(m.Group) {
+				continue
+			}
+			specs = append(specs, metricSpec{name: m.Name, oid: m.OID, walk: m.Walk, scale: m.Scale, group: m.Group})
 		}
-		tables = p.Tables
-		hostRes = p.HostResources
+		for _, tb := range p.Tables {
+			if groupSel(tb.Group) {
+				tables = append(tables, tb)
+			}
+		}
+		hostRes = p.HostResources && (groupSel("cpu") || groupSel("memory"))
 	}
 	for _, o := range cfg.OIDs {
 		oid, ok := resolveOID(o)
@@ -112,11 +154,21 @@ func (snmpCollector) Collect(ctx context.Context, t models.Target) ([]models.Met
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return collectAll(params, specs, tables, hostRes)
+
+	// Interface names are a backend concern: attach them as a label so clients
+	// receive clean, display-ready JSON instead of resolving names themselves.
+	var ifNames map[string]string
+	for _, s := range specs {
+		if s.walk {
+			ifNames = collectInterfaceNames(params)
+			break
+		}
+	}
+	return collectAll(params, specs, tables, hostRes, ifaceSel, groupSel, ifNames)
 }
 
-func collectAll(params *gosnmp.GoSNMP, specs []metricSpec, tables []snmpoid.Table, hostRes bool) ([]models.Metric, error) {
-	out, err := collectSpecs(params, specs)
+func collectAll(params *gosnmp.GoSNMP, specs []metricSpec, tables []snmpoid.Table, hostRes bool, ifaceSel map[string]bool, groupSel func(string) bool, ifNames map[string]string) ([]models.Metric, error) {
+	out, err := collectSpecs(params, specs, ifaceSel, ifNames)
 	if err != nil {
 		return nil, err
 	}
@@ -132,12 +184,28 @@ func collectAll(params *gosnmp.GoSNMP, specs []metricSpec, tables []snmpoid.Tabl
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, ms...)
+		for _, m := range ms {
+			if groupSel(hostResGroup(m.Metric)) {
+				out = append(out, m)
+			}
+		}
 	}
 	return out, nil
 }
 
-func collectSpecs(params *gosnmp.GoSNMP, specs []metricSpec) ([]models.Metric, error) {
+// collectInterfaceNames maps ifIndex → ifDescr for labelling interface metrics.
+// Best-effort: a failed walk just yields no names.
+func collectInterfaceNames(params *gosnmp.GoSNMP) map[string]string {
+	names := map[string]string{}
+	_ = walkIndexed(params, "1.3.6.1.2.1.2.2.1.2", func(idx string, pdu gosnmp.SnmpPDU) {
+		if s, ok := asString(pdu.Value); ok && s != "" {
+			names[idx] = s
+		}
+	})
+	return names
+}
+
+func collectSpecs(params *gosnmp.GoSNMP, specs []metricSpec, ifaceSel map[string]bool, ifNames map[string]string) ([]models.Metric, error) {
 	var out []models.Metric
 
 	// Batch all scalar (non-walk) OIDs into a single GET.
@@ -180,10 +248,17 @@ func collectSpecs(params *gosnmp.GoSNMP, specs []metricSpec) ([]models.Metric, e
 			}
 			name := strings.TrimPrefix(pdu.Name, ".")
 			idx := strings.TrimPrefix(name, prefix+".")
+			if !keepInterface(s, idx, ifaceSel) {
+				return nil
+			}
+			labels := map[string]any{"ifIndex": idx}
+			if n := ifNames[idx]; n != "" {
+				labels["name"] = n
+			}
 			out = append(out, models.Metric{
 				Metric: s.name,
 				Value:  applyScale(v, s.scale),
-				Labels: map[string]any{"ifIndex": idx},
+				Labels: labels,
 			})
 			return nil
 		})
@@ -333,6 +408,12 @@ func collectHostResources(params *gosnmp.GoSNMP) ([]models.Metric, error) {
 		)
 	}
 	return out, nil
+}
+
+// keepInterface reports whether a walked row should be emitted given the
+// per-interface allowlist. Non-interface metrics and empty selections pass.
+func keepInterface(s metricSpec, idx string, ifaceSel map[string]bool) bool {
+	return s.group != "interfaces" || ifaceSel == nil || ifaceSel[idx]
 }
 
 func walkIndexed(params *gosnmp.GoSNMP, root string, fn func(idx string, pdu gosnmp.SnmpPDU)) error {

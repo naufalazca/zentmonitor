@@ -10,8 +10,9 @@ import (
 )
 
 type Server struct {
-	Targets *services.TargetService
-	Metrics *services.MetricService
+	Targets   *services.TargetService
+	Metrics   *services.MetricService
+	Discovery *services.DiscoveryService
 }
 
 func NewRouter(s *Server) http.Handler {
@@ -41,6 +42,8 @@ func NewRouter(s *Server) http.Handler {
 			r.Get("/", s.queryMetrics)
 			r.Get("/latest", s.latestMetrics)
 		})
+
+		r.Post("/discover", s.discover)
 	})
 
 	return r

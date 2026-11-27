@@ -60,8 +60,9 @@ func run() error {
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: controllers.NewRouter(&controllers.Server{
-			Targets: services.NewTargetService(st, p.Reload),
-			Metrics: services.NewMetricService(st),
+			Targets:   services.NewTargetService(st, p.Reload),
+			Metrics:   services.NewMetricService(st),
+			Discovery: services.NewDiscoveryService(),
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}

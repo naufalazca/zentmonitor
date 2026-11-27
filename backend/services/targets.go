@@ -29,6 +29,9 @@ func (s *TargetService) Create(ctx context.Context, t models.Target) (models.Tar
 	if err := normalizeTarget(&t); err != nil {
 		return models.Target{}, err
 	}
+	if err := validateKindConfig(&t); err != nil {
+		return models.Target{}, err
+	}
 	out, err := s.db.CreateTarget(ctx, t)
 	if err == nil {
 		s.triggerReload()
@@ -47,6 +50,9 @@ func (s *TargetService) Update(ctx context.Context, t models.Target) (models.Tar
 	if err := normalizeTarget(&t); err != nil {
 		return models.Target{}, err
 	}
+	if err := validateKindConfig(&t); err != nil {
+		return models.Target{}, err
+	}
 	out, err := s.db.UpdateTarget(ctx, t)
 	if err == nil {
 		s.triggerReload()
@@ -60,6 +66,14 @@ func (s *TargetService) Delete(ctx context.Context, id string) error {
 		s.triggerReload()
 	}
 	return err
+}
+
+// validateKindConfig runs kind-specific config checks after normalization.
+func validateKindConfig(t *models.Target) error {
+	if t.Kind == models.KindSNMP {
+		return validateSNMPConfig(t.Config)
+	}
+	return nil
 }
 
 func (s *TargetService) triggerReload() {

@@ -33,9 +33,11 @@ type Target struct {
 }
 
 type Metric struct {
-	TargetID string         `json:"target_id"`
-	Metric   string         `json:"metric"`
-	Value    float64        `json:"value"`
-	Labels   map[string]any `json:"labels,omitempty"`
-	TS       time.Time      `json:"ts"`
+	TargetID     string         `json:"target_id"`
+	Metric       string         `json:"metric"`
+	Display      string         `json:"display,omitempty"`       // human-readable name for the UI
+	DisplayValue string         `json:"display_value,omitempty"` // human-readable value (e.g. PSU Fail/OK)
+	Value        float64        `json:"value"`
+	Labels       map[string]any `json:"labels,omitempty"`
+	TS           time.Time      `json:"ts"`
 }

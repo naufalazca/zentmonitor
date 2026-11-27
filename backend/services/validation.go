@@ -4,9 +4,57 @@ package services
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 
 	"zentmonitor/models"
 )
+
+var snmpGroups = map[string]bool{
+	"system": true, "cpu": true, "memory": true, "interfaces": true, "health": true,
+}
+
+// snmpTargetConfig is the subset of a target's config validated here.
+type snmpTargetConfig struct {
+	Host       string   `json:"host"`
+	Version    string   `json:"version"`
+	Community  string   `json:"community"`
+	Groups     []string `json:"groups"`
+	Interfaces []string `json:"interfaces"`
+}
+
+// validateSNMPConfig enforces the fields the SNMP collector relies on. It must
+// stay consistent with poller.parseVersion ("", "1", "2c"; v3 rejected).
+func validateSNMPConfig(raw json.RawMessage) error {
+	var cfg snmpTargetConfig
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return &ValidationError{"config must be valid JSON"}
+	}
+	if strings.TrimSpace(cfg.Host) == "" {
+		return &ValidationError{"snmp host required"}
+	}
+	switch cfg.Version {
+	case "", "1", "2c":
+	case "3":
+		return &ValidationError{"snmp v3 belum didukung; gunakan v1 atau v2c"}
+	default:
+		return &ValidationError{fmt.Sprintf("snmp version %q tidak dikenal", cfg.Version)}
+	}
+	if strings.TrimSpace(cfg.Community) == "" {
+		return &ValidationError{"snmp community required"}
+	}
+	for _, g := range cfg.Groups {
+		if !snmpGroups[g] {
+			return &ValidationError{fmt.Sprintf("snmp group %q tidak dikenal", g)}
+		}
+	}
+	for _, i := range cfg.Interfaces {
+		if strings.TrimSpace(i) == "" {
+			return &ValidationError{"snmp interfaces tidak boleh berisi entri kosong"}
+		}
+	}
+	return nil
+}
 
 // ValidationError signals a bad request (maps to HTTP 400).
 type ValidationError struct{ Msg string }

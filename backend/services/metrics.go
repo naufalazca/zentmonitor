@@ -15,9 +15,25 @@ func NewMetricService(db *models.DB) *MetricService {
 }
 
 func (s *MetricService) Query(ctx context.Context, f models.MetricFilter) ([]models.Metric, error) {
-	return s.db.QueryMetrics(ctx, f)
+	list, err := s.db.QueryMetrics(ctx, f)
+	if err != nil {
+		return nil, err
+	}
+	return withDisplay(list), nil
 }
 
 func (s *MetricService) Latest(ctx context.Context, targetID string) ([]models.Metric, error) {
-	return s.db.LatestMetrics(ctx, targetID)
+	list, err := s.db.LatestMetrics(ctx, targetID)
+	if err != nil {
+		return nil, err
+	}
+	return withDisplay(list), nil
+}
+
+func withDisplay(list []models.Metric) []models.Metric {
+	for i := range list {
+		list[i].Display = DisplayName(list[i].Metric)
+		list[i].DisplayValue = DisplayValue(list[i].Metric, list[i].Value)
+	}
+	return list
 }

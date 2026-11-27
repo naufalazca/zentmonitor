@@ -1,0 +1,104 @@
+package services
+
+import (
+	"regexp"
+	"strings"
+)
+
+// metricDisplay maps stored metric names to clean, user-facing labels so the
+// frontend never has to render raw OID-derived names.
+var metricDisplay = map[string]string{
+	// system
+	"sysUpTime":   "Uptime",
+	"sysName":     "System Name",
+	"sysDescr":    "System Description",
+	"sysObjectID": "System Object ID",
+
+	// interfaces
+	"ifInOctets":   "RX Bytes",
+	"ifOutOctets":  "TX Bytes",
+	"ifInErrors":   "RX Errors",
+	"ifOutErrors":  "TX Errors",
+	"ifOperStatus": "Status",
+	"ifSpeed":      "Speed",
+
+	// host resources
+	"hrProcessorLoad":     "CPU Load",
+	"hrMemoryUsedPct":     "Memory Used (%)",
+	"hrMemoryUsedBytes":   "Memory Used",
+	"hrMemoryTotalBytes":  "Memory Total",
+	"hrDiskUsedPct":       "Disk Used (%)",
+	"hrDiskUsedBytes":     "Disk Used",
+	"hrDiskTotalBytes":    "Disk Total",
+	"hrStorageUsedPct":    "Storage Used (%)",
+	"hrStorageUsedBytes":  "Storage Used",
+	"hrStorageTotalBytes": "Storage Total",
+
+	// MikroTik health
+	"mtxrHlProcessorTemperature":   "CPU Temperature",
+	"mtxrHlProcessorFrequency":     "CPU Frequency",
+	"mtxrHlPowerSupplyState":       "PSU State",
+	"mtxrHlBackupPowerSupplyState": "Backup PSU State",
+	"mtxrHlFanSpeed1":              "Fan 1",
+	"mtxrHlFanSpeed2":              "Fan 2",
+	"mtxrOpticalRxPower":           "RX Power",
+	"mtxrOpticalTxPower":           "TX Power",
+}
+
+var (
+	metricCamelRe = regexp.MustCompile(`([a-z0-9])([A-Z])`)
+	metricSepRe   = regexp.MustCompile(`[._\-]+`)
+	metricDigitRe = regexp.MustCompile(`([A-Za-z])([0-9])`)
+)
+
+// DisplayName returns the clean label for a metric. Unknown names are prettified
+// and stripped of vendor prefixes like "mtxr".
+func DisplayName(metric string) string {
+	if v, ok := metricDisplay[metric]; ok {
+		return v
+	}
+	return prettifyMetric(metric)
+}
+
+func prettifyMetric(s string) string {
+	s = metricCamelRe.ReplaceAllString(s, "$1 $2")
+	s = metricSepRe.ReplaceAllString(s, " ")
+	s = metricDigitRe.ReplaceAllString(s, "$1 $2")
+	parts := strings.Fields(s)
+	out := parts[:0]
+	for _, p := range parts {
+		switch strings.ToLower(p) {
+		case "mtxr", "hl":
+			continue
+		}
+		out = append(out, titleWord(p))
+	}
+	if len(out) == 0 {
+		return s
+	}
+	return strings.Join(out, " ")
+}
+
+// titleWord upper-cases the first character and leaves the rest as-is, so
+// acronyms/units keep their original casing.
+func titleWord(p string) string {
+	if p == "" {
+		return p
+	}
+	return strings.ToUpper(p[:1]) + p[1:]
+}
+
+// DisplayValue renders numeric status metrics as readable text. PSU/power
+// supply state uses 0=Fail, 1=OK. Empty means "show the raw number".
+func DisplayValue(metric string, value float64) string {
+	lm := strings.ToLower(metric)
+	if strings.Contains(lm, "state") && (strings.Contains(lm, "psu") || strings.Contains(lm, "powersupply")) {
+		switch value {
+		case 0:
+			return "Fail"
+		case 1:
+			return "OK"
+		}
+	}
+	return ""
+}
