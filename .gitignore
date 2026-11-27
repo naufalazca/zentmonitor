@@ -30,3 +30,5 @@ frontend/.vite/
 
 # kilocode local plans cache
 .kilo/plans/*.tmp
+
+graphify-out/*
