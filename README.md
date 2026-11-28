@@ -72,9 +72,14 @@ The DSN is assembled from individual vars (no hand-written URL needed):
 ## Docker
 
 ```bash
+cp deployments/.env.example deployments/.env   # edit DB_PASSWORD dll
 docker compose -f deployments/docker-compose.yml up -d --build
 curl localhost:8080/healthz
 ```
+
+DB tidak diekspos publik; untuk admin/psql akses lewat `127.0.0.1:5433`
+(SSH tunnel). Detail production (aaPanel, retention, backup) lihat
+`notes/backend/timescaledb-not-installed-in-development.md`.
 
 ## API
 

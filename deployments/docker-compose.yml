@@ -1,39 +1,57 @@
 services:
   timescaledb:
-    image: timescale/timescaledb:latest-pg16
+    # Pin tag di production (mis. 2.17.2-pg16). Default mengikuti dev.
+    image: ${TSDB_IMAGE:-timescale/timescaledb:latest-pg16}
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: zentmonitor
-      POSTGRES_PASSWORD: zentmonitor
-      POSTGRES_DB: zentmonitor
+      POSTGRES_USER: ${DB_USER:-zentmonitor}
+      # Wajib di-set lewat deployments/.env; gagal cepat bila kosong.
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD belum diset (lihat deployments/.env.example)}
+      POSTGRES_DB: ${DB_NAME:-zentmonitor}
+    # Hanya di jaringan internal compose; DB TIDAK di-expose ke publik.
+    # Untuk admin/psql, mapping ke 127.0.0.1 saja (akses via SSH tunnel / host lokal):
     ports:
-      - "5432:5432"
+      - "127.0.0.1:${DB_HOST_PORT:-5433}:5432"
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # PGDATA_PATH = path absolut host => bind mount (mudah backup di aaPanel).
+      # Kosong => named volume `pgdata`.
+      - ${PGDATA_PATH:-pgdata}:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U zentmonitor"]
-      interval: 5s
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-zentmonitor} -d ${DB_NAME:-zentmonitor}"]
+      interval: 10s
       timeout: 5s
       retries: 10
+    networks:
+      - backend
 
   server:
+    # Dev: `up --build` (image lokal). Prod: set SERVER_IMAGE di deployments/.env
+    # ke image GHCR lalu `docker compose pull && up -d`.
+    image: ${SERVER_IMAGE:-zentmonitor:local}
     build:
       context: ..
       dockerfile: deployments/Dockerfile
+    restart: unless-stopped
     environment:
       DATABASE_HOST: timescaledb
       DATABASE_PORT: "5432"
-      DATABASE_USERNAME: zentmonitor
-      DATABASE_PASSWORD: zentmonitor
-      DATABASE_NAME: zentmonitor
+      DATABASE_USERNAME: ${DB_USER:-zentmonitor}
+      DATABASE_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD belum diset (lihat deployments/.env.example)}
+      DATABASE_NAME: ${DB_NAME:-zentmonitor}
       DATABASE_SSL_MODE: "false"
       HTTP_ADDR: ":8080"
-      POLLER_WORKERS: "8"
+      POLLER_WORKERS: ${POLLER_WORKERS:-8}
       MIGRATE_ON_START: "true"
     ports:
-      - "8080:8080"
+      - "${HTTP_PORT:-8080}:8080"
     depends_on:
       timescaledb:
         condition: service_healthy
+    networks:
+      - backend
 
 volumes:
   pgdata:
+
+networks:
+  backend:

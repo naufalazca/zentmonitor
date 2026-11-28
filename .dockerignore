@@ -1,0 +1,12 @@
+.git
+.gitignore
+.kilo
+notes
+graphify-out
+frontend
+**/node_modules
+**/*.exe
+**/*.md
+**/.env
+**/.env.*
+!**/.env.example
