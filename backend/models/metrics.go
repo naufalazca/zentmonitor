@@ -31,9 +31,9 @@ func (s *DB) InsertMetrics(ctx context.Context, metrics []Metric) error {
 			m.TargetID, m.Metric, m.Value, lb, ts)
 	}
 	br := s.pool.SendBatch(ctx, batch)
-	defer br.Close()
 	for range metrics {
 		if _, err := br.Exec(); err != nil {
+			br.Close()
 			return err
 		}
 	}

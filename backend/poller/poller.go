@@ -153,7 +153,11 @@ func (p *Poller) pollOne(ctx context.Context, t models.Target) {
 			ms[i].TS = now
 		}
 	}
-	if err := p.store.InsertMetrics(cctx, ms); err != nil {
+	// Insert on its own deadline: a slow collector must not starve the write,
+	// otherwise the reused cctx is already expired and every insert fails.
+	ictx, icancel := context.WithTimeout(ctx, 30*time.Second)
+	defer icancel()
+	if err := p.store.InsertMetrics(ictx, ms); err != nil {
 		p.log.Warn("insert metrics failed", "target", t.ID, "err", err)
 	}
 }

@@ -2,9 +2,7 @@ package poller
 
 import (
 	"context"
-	"errors"
 	"log/slog"
-	"sync"
 
 	"zentmonitor/models"
 )
@@ -12,34 +10,38 @@ import (
 // collectFn is one collector step, injectable for tests.
 type collectFn func(context.Context, models.Target) ([]models.Metric, error)
 
+// hasUp reports whether the metrics contain icmp.up == 1.
+func hasUp(ms []models.Metric) bool {
+	for _, m := range ms {
+		if m.Metric == "icmp.up" && m.Value == 1 {
+			return true
+		}
+	}
+	return false
+}
+
 // collectDevice composes the ICMP base layer with optional SNMP enrichment.
-// Every host-based target always pings; SNMP runs in addition for snmp targets
-// and its failure never blocks ICMP metrics. Errors only surface when nothing
-// was produced at all.
+// SNMP only runs when the host answered ICMP; a dead host returns ICMP metrics
+// (icmp.up=0) and is surfaced as down by the display layer.
 func collectDevice(ctx context.Context, t models.Target, icmpFn, snmpFn collectFn) ([]models.Metric, error) {
 	if t.Kind != models.KindSNMP {
 		return icmpFn(ctx, t)
 	}
 
-	var (
-		wg               sync.WaitGroup
-		icmpMs, snmpMs   []models.Metric
-		icmpErr, snmpErr error
-	)
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		icmpMs, icmpErr = icmpFn(ctx, t)
-	}()
-	go func() {
-		defer wg.Done()
-		snmpMs, snmpErr = snmpFn(ctx, t)
-	}()
-	wg.Wait()
-
-	if icmpErr != nil {
-		slog.Warn("icmp layer failed", "target", t.ID, "err", icmpErr)
+	icmpMs, icmpErr := icmpFn(ctx, t)
+	if !(icmpErr == nil && hasUp(icmpMs)) {
+		if icmpErr != nil {
+			slog.Warn("icmp layer failed", "target", t.ID, "err", icmpErr)
+		} else {
+			slog.Warn("icmp unreachable — skipping snmp", "target", t.ID)
+		}
+		if len(icmpMs) == 0 && icmpErr != nil {
+			return nil, icmpErr
+		}
+		return icmpMs, nil
 	}
+
+	snmpMs, snmpErr := snmpFn(ctx, t)
 	if snmpErr != nil {
 		slog.Warn("snmp layer failed", "target", t.ID, "err", snmpErr)
 	}
@@ -48,8 +50,8 @@ func collectDevice(ctx context.Context, t models.Target, icmpFn, snmpFn collectF
 	merged = append(merged, icmpMs...)
 	merged = append(merged, snmpMs...)
 
-	if len(merged) == 0 && (icmpErr != nil || snmpErr != nil) {
-		return nil, errors.Join(icmpErr, snmpErr)
+	if len(merged) == 0 && snmpErr != nil {
+		return nil, snmpErr
 	}
 	return merged, nil
 }
