@@ -70,8 +70,14 @@ func (s *TargetService) Delete(ctx context.Context, id string) error {
 
 // validateKindConfig runs kind-specific config checks after normalization.
 func validateKindConfig(t *models.Target) error {
-	if t.Kind == models.KindSNMP {
-		return validateSNMPConfig(t.Config)
+	switch t.Kind {
+	case models.KindSNMP:
+		if err := validateSNMPConfig(t.Config); err != nil {
+			return err
+		}
+		return validateICMPConfig(t.Config)
+	case models.KindICMP:
+		return validateICMPConfig(t.Config)
 	}
 	return nil
 }

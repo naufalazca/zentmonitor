@@ -56,6 +56,31 @@ func validateSNMPConfig(raw json.RawMessage) error {
 	return nil
 }
 
+// icmpTargetConfig is the subset of an ICMP target's config validated here.
+type icmpTargetConfig struct {
+	Host  string `json:"host"`
+	Count int    `json:"count"`
+	Size  int    `json:"size"`
+}
+
+// validateICMPConfig enforces the fields the ICMP collector relies on.
+func validateICMPConfig(raw json.RawMessage) error {
+	var cfg icmpTargetConfig
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return &ValidationError{"config must be valid JSON"}
+	}
+	if strings.TrimSpace(cfg.Host) == "" {
+		return &ValidationError{"icmp host required"}
+	}
+	if cfg.Count != 0 && (cfg.Count < 1 || cfg.Count > 20) {
+		return &ValidationError{"icmp count harus 1..20"}
+	}
+	if cfg.Size != 0 && (cfg.Size < 24 || cfg.Size > 65500) {
+		return &ValidationError{"icmp size harus 24..65500"}
+	}
+	return nil
+}
+
 // ValidationError signals a bad request (maps to HTTP 400).
 type ValidationError struct{ Msg string }
 

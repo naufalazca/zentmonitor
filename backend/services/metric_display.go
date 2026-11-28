@@ -43,6 +43,18 @@ var metricDisplay = map[string]string{
 	"mtxrHlFanSpeed2":              "Fan 2",
 	"mtxrOpticalRxPower":           "RX Power",
 	"mtxrOpticalTxPower":           "TX Power",
+
+	// icmp
+	"icmp.rtt_avg_ms":    "Latency (avg)",
+	"icmp.rtt_min_ms":    "Latency (min)",
+	"icmp.rtt_max_ms":    "Latency (max)",
+	"icmp.rtt_stddev_ms": "Latency (stddev)",
+	"icmp.rtt_ms":        "Latency (avg)",
+	"icmp.jitter_ms":     "Jitter",
+	"icmp.loss_pct":      "Packet Loss (%)",
+	"icmp.up":            "Reachable",
+	"icmp.sent":          "Packets Sent",
+	"icmp.recv":          "Packets Received",
 }
 
 var (
@@ -92,6 +104,14 @@ func titleWord(p string) string {
 // supply state uses 0=Fail, 1=OK. Empty means "show the raw number".
 func DisplayValue(metric string, value float64) string {
 	lm := strings.ToLower(metric)
+	if metric == "icmp.up" {
+		switch value {
+		case 0:
+			return "Down"
+		case 1:
+			return "Up"
+		}
+	}
 	if strings.Contains(lm, "state") && (strings.Contains(lm, "psu") || strings.Contains(lm, "powersupply")) {
 		switch value {
 		case 0:

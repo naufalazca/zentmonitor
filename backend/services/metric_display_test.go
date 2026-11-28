@@ -10,6 +10,9 @@ func TestDisplayName(t *testing.T) {
 		"ifInOctets":               "RX Bytes",
 		"board-temperature1":       "Board Temperature 1",
 		"mtxrSomethingRate":        "Something Rate",
+		"icmp.rtt_avg_ms":          "Latency (avg)",
+		"icmp.loss_pct":            "Packet Loss (%)",
+		"icmp.up":                  "Reachable",
 	}
 	for in, want := range cases {
 		if got := DisplayName(in); got != want {
@@ -31,6 +34,8 @@ func TestDisplayValue(t *testing.T) {
 		{"psu2-state", 0, "Fail"},
 		{"hrProcessorLoad", 0, ""},
 		{"sysUpTime", 1, ""},
+		{"icmp.up", 1, "Up"},
+		{"icmp.up", 0, "Down"},
 	}
 	for _, c := range cases {
 		if got := DisplayValue(c.metric, c.value); got != c.want {

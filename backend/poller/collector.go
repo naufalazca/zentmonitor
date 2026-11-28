@@ -14,8 +14,8 @@ type Collector interface {
 
 func collectors() map[models.Kind]Collector {
 	return map[models.Kind]Collector{
-		models.KindICMP:   icmpCollector{},
-		models.KindSNMP:   snmpCollector{},
+		models.KindICMP:   deviceCollector{},
+		models.KindSNMP:   deviceCollector{},
 		models.KindScript: scriptCollector{},
 	}
 }
