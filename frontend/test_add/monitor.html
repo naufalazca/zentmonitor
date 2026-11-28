@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monitoring · Zentry</title>
+  <link rel="stylesheet" href="../style.css" />
+  <style>
+    main { max-width: 1280px; }
+    .layout { display: grid; grid-template-columns: 280px 1fr; gap: 18px; align-items: start; }
+    @media (max-width: 820px) { .layout { grid-template-columns: 1fr; } }
+
+    .list { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+    .list h2 { margin: 4px 6px 8px; }
+    .target {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: var(--panel-2); border: 1px solid var(--line); border-radius: 10px;
+      padding: 10px 12px; cursor: pointer; font-size: 13px;
+    }
+    .target:hover { border-color: var(--accent-2); }
+    .target.active { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); }
+    .target .meta { display: flex; flex-direction: column; gap: 2px; }
+    .target .kind { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .5px; }
+    .detail { display: grid; gap: 16px; }
+    .muted { color: var(--muted); }
+    .identity { display: flex; flex-wrap: wrap; gap: 10px; }
+    .identity .chip { min-width: 140px; }
+    .spacer { flex: 1; }
+    .btn.ghost { background: transparent; border: 1px solid var(--line); color: var(--text); }
+    .btn.small { padding: 6px 10px; font-size: 12px; }
+    .empty-big { color: var(--muted); padding: 60px 20px; text-align: center; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot"></span>
+      <h1>Monitoring <small>perangkat terpantau</small></h1>
+    </div>
+    <div class="controls">
+      <label class="auto">API <input id="base" class="input" /></label>
+      <label class="auto"><input type="checkbox" id="auto" checked /> auto</label>
+      <button class="btn" id="refresh" type="button">Muat ulang</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="status" class="status"></div>
+    <div class="layout">
+      <aside class="list">
+        <h2>Target</h2>
+        <div id="targets"><div class="empty">memuat…</div></div>
+        <a class="btn ghost small" href="./index.html" style="text-align:center;margin-top:6px">+ Tambah perangkat</a>
+      </aside>
+
+      <section class="detail">
+        <div id="empty" class="empty-big">Pilih perangkat di kiri untuk melihat detail.</div>
+        <div id="content" class="hidden">
+          <div class="identity" id="identity"></div>
+          <div id="summary" class="grid big"></div>
+          <div id="panels" class="grid big"></div>
+          <div id="other-wrap" class="other hidden"><table class="table" id="other"></table></div>
+          <div id="iface-wrap" class="other hidden"><table class="table" id="iface"></table></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+  "use strict";
+  const $ = (s) => document.querySelector(s);
+  const AUTO_MS = 5000;
+  const state = {
+    base: localStorage.getItem("zent_base") || "http://localhost:8080",
+    targetId: localStorage.getItem("zent_target") || "",
+    targets: [],
+    timer: null,
+  };
+
+  init();
+
+  function init() {
+    $("#base").value = state.base;
+    $("#base").addEventListener("change", (e) => {
+      state.base = e.target.value.trim().replace(/\/+$/, "");
+      localStorage.setItem("zent_base", state.base);
+      loadTargets();
+    });
+    $("#refresh").addEventListener("click", () => { loadTargets(); });
+    $("#auto").addEventListener("change", schedule);
+    loadTargets();
+  }
+
+  function schedule() {
+    if (state.timer) clearInterval(state.timer);
+    state.timer = null;
+    if ($("#auto").checked) state.timer = setInterval(refresh, AUTO_MS);
+  }
+
+  function setStatus(msg, cls = "") {
+    const el = $("#status");
+    el.textContent = msg;
+    el.className = "status " + cls;
+  }
+
+  async function api(path) {
+    const res = await fetch(state.base + path, { headers: { Accept: "application/json" } });
+    if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
+    return res.json();
+  }
+
+  async function loadTargets() {
+    setStatus("memuat target…");
+    try {
+      const targets = await api("/api/targets");
+      state.targets = targets || [];
+      renderList();
+      if (!state.targets.length) {
+        setStatus("belum ada target", "err");
+        $("#empty").classList.remove("hidden");
+        $("#empty").textContent = "Belum ada perangkat terpantau.";
+        $("#content").classList.add("hidden");
+        return;
+      }
+      if (!state.targets.some((t) => t.id === state.targetId)) {
+        state.targetId = state.targets[0].id;
+      }
+      renderList();
+      refresh();
+      schedule();
+    } catch (err) {
+      setStatus("gagal memuat target: " + err.message, "err");
+    }
+  }
+
+  function renderList() {
+    const wrap = $("#targets");
+    if (!state.targets.length) {
+      wrap.innerHTML = '<div class="empty">belum ada target</div>';
+      return;
+    }
+    wrap.innerHTML = state.targets
+      .map((t) => {
+        const cfg = parseCfg(t.config);
+        const where = cfg.host || "";
+        return `<div class="target ${t.id === state.targetId ? "active" : ""}" data-id="${esc(t.id)}">
+          <div class="meta">
+            <span>${esc(t.name)}</span>
+            <span class="kind">${esc(t.kind)}${where ? " · " + esc(where) : ""}</span>
+          </div>
+          <span class="badge ${t.enabled ? "up" : "down"}">${t.enabled ? "on" : "off"}</span>
+        </div>`;
+      })
+      .join("");
+    wrap.querySelectorAll(".target").forEach((el) =>
+      el.addEventListener("click", () => {
+        state.targetId = el.dataset.id;
+        localStorage.setItem("zent_target", state.targetId);
+        renderList();
+        refresh();
+      })
+    );
+  }
+
+  function parseCfg(raw) {
+    if (!raw) return {};
+    if (typeof raw === "object") return raw;
+    try { return JSON.parse(raw); } catch (e) { return {}; }
+  }
+
+  async function refresh() {
+    if (!state.targetId) return;
+    try {
+      const metrics = await api("/api/metrics/latest?target_id=" + encodeURIComponent(state.targetId));
+      renderIdentity();
+      $("#empty").classList.add("hidden");
+      $("#content").classList.remove("hidden");
+      render(metrics);
+      setStatus("diperbarui " + new Date().toLocaleTimeString(), "ok");
+    } catch (err) {
+      setStatus("error: " + err.message, "err");
+    }
+  }
+
+  function renderIdentity() {
+    const t = state.targets.find((x) => x.id === state.targetId);
+    if (!t) return;
+    const cfg = parseCfg(t.config);
+    const chips = [
+      chip("Perangkat", esc(t.name), ""),
+      chip("Jenis", esc(t.kind), ""),
+      chip("Host", esc(cfg.host || "—"), ""),
+      chip("Interval", (t.interval_seconds || 60) + "s", ""),
+    ];
+    $("#identity").innerHTML = `<div class="chips">${chips.join("")}</div>`;
+  }
+
+  function render(metrics) {
+    const isICMP = (x) => x.metric && x.metric.startsWith("icmp.");
+    const isIface = (x) => x.labels && x.labels.ifIndex !== undefined;
+    const icmp = metrics.filter((x) => isICMP(x) && !isIface(x));
+    const iface = metrics.filter((x) => !isICMP(x) && isIface(x));
+    const scalars = metrics.filter((x) => !isICMP(x) && !isIface(x));
+    const m = {};
+    for (const x of scalars) m[x.metric] = x;
+    const consumed = new Set([
+      "hrProcessorLoad",
+      "hrMemoryUsedPct", "hrMemoryUsedBytes", "hrMemoryTotalBytes",
+      "hrDiskUsedPct", "hrDiskUsedBytes", "hrDiskTotalBytes",
+      "sysUpTime",
+    ]);
+    const cards = [...icmpCards(icmp), ...summaryCards(m)];
+    $("#summary").innerHTML = cards.length
+      ? cards.join("")
+      : '<div class="empty">Belum ada data. Pastikan target aktif & sudah polling.</div>';
+    renderPanels(m, consumed);
+    renderOther(m, consumed);
+    renderInterfaces(iface);
+  }
+
+  function icmpCards(metrics) {
+    const m = {};
+    for (const x of metrics) m[x.metric] = x;
+
+    const cards = [];
+    const up = m["icmp.up"];
+    if (up) {
+      const isUp = Number(up.value) >= 1;
+      const text = up.display_value || (isUp ? "Up" : "Down");
+      cards.push(`<div class="card ${isUp ? "" : "danger"}">
+        <div class="label">Reachable</div>
+        <div class="value"><span class="badge ${isUp ? "up" : "down"}">${esc(text)}</span></div>
+      </div>`);
+    }
+
+    const lat = m["icmp.rtt_avg_ms"] || m["icmp.rtt_ms"];
+    if (lat) {
+      const min = m["icmp.rtt_min_ms"];
+      const max = m["icmp.rtt_max_ms"];
+      const sub = min && max ? `min ${fmt(min.value, 1)} · max ${fmt(max.value, 1)} ms` : "";
+      cards.push(`<div class="card">
+        <div class="label">Latency (avg)</div>
+        <div class="value">${fmt(lat.value, 1)}<small>ms</small></div>
+        ${sub ? `<div class="sub">${esc(sub)}</div>` : ""}
+      </div>`);
+    }
+
+    const jit = m["icmp.jitter_ms"];
+    if (jit) {
+      cards.push(`<div class="card">
+        <div class="label">Jitter</div>
+        <div class="value">${fmt(jit.value, 1)}<small>ms</small></div>
+      </div>`);
+    }
+
+    const loss = m["icmp.loss_pct"];
+    if (loss) cards.push(barCard("Packet Loss", loss.value, ""));
+
+    const sent = m["icmp.sent"];
+    const recv = m["icmp.recv"];
+    if (sent || recv) {
+      cards.push(`<div class="card">
+        <div class="label">Packets</div>
+        <div class="value">${fmt(recv ? recv.value : null, 0)}<small>/ ${fmt(sent ? sent.value : null, 0)}</small></div>
+      </div>`);
+    }
+
+    return cards;
+  }
+
+  function summaryCards(m) {
+    const cards = [];
+    const cpu = m.hrProcessorLoad;
+    if (cpu) cards.push(pctCard("CPU Load", cpu.value, cpu.labels && cpu.labels.cores ? `${cpu.labels.cores} core` : ""));
+    const memPct = m.hrMemoryUsedPct;
+    if (memPct) cards.push(barCard("Memory", memPct.value, `${bytes(m.hrMemoryUsedBytes && m.hrMemoryUsedBytes.value)} / ${bytes(m.hrMemoryTotalBytes && m.hrMemoryTotalBytes.value)}`));
+    const diskPct = m.hrDiskUsedPct;
+    if (diskPct) cards.push(barCard("Disk", diskPct.value, `${bytes(m.hrDiskUsedBytes && m.hrDiskUsedBytes.value)} / ${bytes(m.hrDiskTotalBytes && m.hrDiskTotalBytes.value)}`));
+    const up = m.sysUpTime;
+    if (up) cards.push(`<div class="card"><div class="label">Uptime</div><div class="value">${uptime(up.value)}</div></div>`);
+    return cards;
+  }
+
+  function renderPanels(m, consumed) {
+    const temps = [], fans = [], psu = [], power = [], misc = [];
+    for (const [name, x] of Object.entries(m)) {
+      const n = name.toLowerCase();
+      const disp = x.display || friendly(name);
+      if (n.includes("temperature")) { consumed.add(name); temps.push(chip(disp, fmt(x.value, 1), "°C")); }
+      else if (n.includes("fan")) { consumed.add(name); fans.push(chip(disp, fmt(x.value, 0), n.includes("state") ? "" : "rpm")); }
+      else if (n.includes("power") && !n.includes("supply") && !n.includes("psu")) {
+        consumed.add(name);
+        power.push(chip(disp, fmt(x.value, n.includes("rx") ? 2 : 1), n.includes("rx") ? "dBm" : ""));
+      }
+      else if (n.includes("psu") || n.includes("powersupply")) { consumed.add(name); psu.push(chip(disp, x.display_value || fmt(x.value, 0), "")); }
+      else if (n.includes("frequency")) { consumed.add(name); misc.push(chip(disp, fmt(x.value, 0), "MHz")); }
+    }
+    const groups = [];
+    if (temps.length) groups.push(group("Suhu", temps));
+    if (fans.length) groups.push(group("Fan", fans));
+    if (psu.length) groups.push(group("PSU", psu));
+    if (power.length) groups.push(group("RX Power / Tegangan", power));
+    if (misc.length) groups.push(group("Lain", misc));
+    $("#panels").innerHTML = groups.join("");
+  }
+
+  function renderOther(m, consumed) {
+    const rows = Object.entries(m).filter(([name]) => !consumed.has(name));
+    const wrap = $("#other-wrap");
+    if (!rows.length) { wrap.classList.add("hidden"); return; }
+    wrap.classList.remove("hidden");
+    const body = rows
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([name, x]) => {
+      const labels = x.labels && Object.keys(x.labels).length ? Object.entries(x.labels).map(([k, v]) => `${k}=${v}`).join(", ") : "—";
+      return `<tr><td>${esc(x.display || friendly(name))}</td><td class="mono">${esc(x.display_value || fmt(x.value, 2))}</td><td class="mono">${esc(labels)}</td></tr>`;
+      })
+      .join("");
+    $("#other").innerHTML = `<thead><tr><th>Metrik</th><th>Nilai</th><th>Label</th></tr></thead><tbody>${body}</tbody>`;
+  }
+
+  function renderInterfaces(rows) {
+    const wrap = $("#iface-wrap");
+    if (!rows.length) { wrap.classList.add("hidden"); return; }
+    wrap.classList.remove("hidden");
+    const byIdx = {};
+    const names = {};
+    for (const x of rows) {
+      const idx = String(x.labels.ifIndex);
+      (byIdx[idx] = byIdx[idx] || {})[x.metric] = x.value;
+      if (x.labels.name) names[idx] = String(x.labels.name);
+    }
+    const idxs = Object.keys(byIdx).sort((a, b) => Number(a) - Number(b));
+    const target = encodeURIComponent(state.targetId);
+    const body = idxs
+      .map((idx) => {
+        const d = byIdx[idx];
+        const label = names[idx] || ("if" + idx);
+        const href = `./graph.html?target_id=${target}&ifindex=${encodeURIComponent(idx)}&name=${encodeURIComponent(label)}`;
+        return `<tr>
+          <td>${esc(label)}</td>
+          <td>${oper(d.ifOperStatus)}</td>
+          <td class="mono">${speed(d.ifSpeed)}</td>
+          <td class="mono">${bytes(d.ifInOctets)}</td>
+          <td class="mono">${bytes(d.ifOutOctets)}</td>
+          <td class="mono">${fmt(d.ifInErrors, 0)}</td>
+          <td class="mono">${fmt(d.ifOutErrors, 0)}</td>
+          <td class="mono">${d.mtxrOpticalRxPower === undefined ? "—" : fmt(d.mtxrOpticalRxPower, 2)}</td>
+          <td class="mono">${d.mtxrOpticalTxPower === undefined ? "—" : fmt(d.mtxrOpticalTxPower, 2)}</td>
+          <td><a class="btn ghost small" href="${href}">Traffic</a></td>
+        </tr>`;
+      })
+      .join("");
+    $("#iface").innerHTML =
+      "<thead><tr><th>Interface</th><th>Status</th><th>Speed</th><th>In</th><th>Out</th><th>InErr</th><th>OutErr</th><th>RX dBm</th><th>TX dBm</th><th>Grafik</th></tr></thead><tbody>" +
+      body + "</tbody>";
+  }
+
+  /* ---- components ---- */
+
+  function pctCard(label, value, sub) {
+    const cls = barClass(value);
+    return `<div class="card ${cls === "danger" ? "danger" : cls === "warn" ? "warn" : ""}">
+      <div class="label">${esc(label)}</div>
+      <div class="value">${fmt(value, 1)}<small>%</small></div>
+      <div class="bar ${cls}"><span style="width:${clamp(value)}%"></span></div>
+      ${sub ? `<div class="sub">${esc(sub)}</div>` : ""}
+    </div>`;
+  }
+
+  function barCard(label, value, sub) {
+    const cls = barClass(value);
+    return `<div class="card ${cls === "danger" ? "danger" : cls === "warn" ? "warn" : ""}">
+      <div class="label">${esc(label)}</div>
+      <div class="value">${fmt(value, 1)}<small>%</small></div>
+      <div class="bar ${cls}"><span style="width:${clamp(value)}%"></span></div>
+      <div class="sub">${esc(sub)}</div>
+    </div>`;
+  }
+
+  function group(title, chips) {
+    return `<div class="card" style="grid-column:1/-1"><div class="label">${esc(title)}</div><div class="chips">${chips.join("")}</div></div>`;
+  }
+
+  function chip(name, value, unit) {
+    return `<div class="chip"><span class="k">${esc(friendly(name))}</span><span class="v">${value}${unit ? `<small>${unit}</small>` : ""}</span></div>`;
+  }
+
+  /* ---- helpers ---- */
+
+  function oper(v) {
+    if (v === null || v === undefined) return "—";
+    const map = { 1: "up", 2: "down", 3: "testing", 4: "unknown", 5: "dormant", 6: "notPresent", 7: "lowerLayerDown" };
+    const code = Math.round(Number(v));
+    const name = map[code] || String(v);
+    return `<span class="badge ${code === 1 ? "up" : "down"}">${esc(name)}</span>`;
+  }
+  function speed(v) {
+    if (v === null || v === undefined || Number(v) <= 0) return "—";
+    const b = Number(v);
+    if (b >= 1e9) return (b / 1e9).toFixed(b % 1e9 ? 1 : 0) + " Gbps";
+    if (b >= 1e6) return (b / 1e6).toFixed(0) + " Mbps";
+    if (b >= 1e3) return (b / 1e3).toFixed(0) + " kbps";
+    return b + " bps";
+  }
+  function barClass(v) { if (v >= 90) return "danger"; if (v >= 75) return "warn"; return ""; }
+  function clamp(v) { return Math.max(0, Math.min(100, Number(v) || 0)); }
+  function fmt(v, d) { if (v === null || v === undefined || Number.isNaN(Number(v))) return "—"; return Number(v).toFixed(d); }
+  function bytes(n) {
+    if (n === null || n === undefined) return "—";
+    const u = ["B", "KB", "MB", "GB", "TB"];
+    let i = 0; let v = Number(n);
+    while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+    return v.toFixed(i ? 1 : 0) + " " + u[i];
+  }
+  function uptime(ticks) {
+    let s = Math.floor(Number(ticks) / 100);
+    const d = Math.floor(s / 86400); s %= 86400;
+    const h = Math.floor(s / 3600); s %= 3600;
+    const mn = Math.floor(s / 60);
+    return `${d}h ${h}j ${mn}m`;
+  }
+  function friendly(name) { return name.replace(/[._]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()); }
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  </script>
+</body>
+</html>

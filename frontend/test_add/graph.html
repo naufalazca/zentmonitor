@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Traffic · Zentry</title>
+  <link rel="stylesheet" href="../style.css" />
+  <link rel="stylesheet" href="./graph.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot"></span>
+      <h1>Traffic Interface <small id="ifname"></small></h1>
+    </div>
+    <div class="controls">
+      <label class="auto">API <input id="base" class="input" /></label>
+      <a class="btn ghost small" href="./monitor.html">← Monitoring</a>
+    </div>
+  </header>
+
+  <main>
+    <div id="status" class="status"></div>
+
+    <section class="panel">
+      <div class="graph-head">
+        <div>
+          <h2 id="title">Traffic</h2>
+          <div id="sub" class="muted"></div>
+        </div>
+        <div class="ranges" id="ranges">
+          <button class="btn ghost small" data-ms="3600000">1 jam</button>
+          <button class="btn ghost small" data-ms="21600000">6 jam</button>
+          <button class="btn ghost small" data-ms="86400000">24 jam</button>
+          <button class="btn ghost small" data-ms="604800000">7 hari</button>
+        </div>
+      </div>
+
+      <div id="stats" class="stats"></div>
+
+      <div class="legend">
+        <span><span class="dot rx"></span> RX (masuk)</span>
+        <span><span class="dot tx"></span> TX (keluar)</span>
+      </div>
+
+      <div class="chart-wrap" id="chart"><div class="empty">memuat…</div></div>
+    </section>
+  </main>
+
+  <script src="./graph.js"></script>
+</body>
+</html>
