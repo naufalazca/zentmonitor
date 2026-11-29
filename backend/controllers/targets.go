@@ -18,6 +18,9 @@ type targetRequest struct {
 	IntervalSeconds int             `json:"interval_seconds"`
 	TimeoutSeconds  int             `json:"timeout_seconds"`
 	Enabled         *bool           `json:"enabled"`
+	// ConfirmRemovedInterfaces lets a client acknowledge that shrinking the
+	// SNMP interface allowlist deletes the removed interfaces' metrics.
+	ConfirmRemovedInterfaces []string `json:"confirm_removed_interfaces"`
 }
 
 func (req targetRequest) toTarget() models.Target {
@@ -73,12 +76,25 @@ func (s *Server) updateTarget(w http.ResponseWriter, r *http.Request) {
 	}
 	t := req.toTarget()
 	t.ID = chi.URLParam(r, "id")
-	updated, err := s.Targets.Update(r.Context(), t)
+	result, err := s.Targets.Update(r.Context(), t, req.ConfirmRemovedInterfaces)
 	if err != nil {
+		var re *services.InterfaceRemovalError
+		if errors.As(err, &re) {
+			writeJSON(w, http.StatusConflict, map[string]any{
+				"code":    "confirm_interface_removal",
+				"error":   re.Error(),
+				"removed": re.Removed,
+				"labels":  re.Labels,
+			})
+			return
+		}
 		writeServiceError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, updated)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"target":   result.Target,
+		"warnings": result.Warnings,
+	})
 }
 
 func (s *Server) deleteTarget(w http.ResponseWriter, r *http.Request) {

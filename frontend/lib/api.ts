@@ -1,14 +1,60 @@
 export type TargetKind = "icmp" | "snmp" | "script"
 
+export type TargetConfig = {
+  host?: string
+  count?: number
+  size?: number
+  version?: "1" | "2c" | string
+  community?: string
+  groups?: string[]
+  interfaces?: string[]
+  interface_labels?: Record<string, string>
+  vendor?: string
+  profile?: string
+  path?: string
+  args?: string[]
+  env?: Record<string, string>
+  [key: string]: unknown
+}
+
 export type Target = {
   id: string
   name: string
   kind: TargetKind
-  config?: { host?: string }
+  config?: TargetConfig
   interval_seconds: number
   timeout_seconds: number
   enabled: boolean
   created_at: string
+}
+
+export type DeviceInput = Pick<
+  Target,
+  | "name"
+  | "kind"
+  | "config"
+  | "interval_seconds"
+  | "timeout_seconds"
+  | "enabled"
+>
+
+export type DiscoveryInterface = {
+  index: string
+  name?: string
+  descr?: string
+  type?: number
+  speed?: number
+  oper_status?: number
+}
+
+export type DiscoveryResult = {
+  ok: boolean
+  error?: string
+  hint?: string
+  groups?: string[]
+  interfaces?: DiscoveryInterface[]
+  vendor?: string
+  profile?: string
 }
 
 export type MetricGroup = {
@@ -36,20 +82,47 @@ export type Device = Target & {
 
 const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080"
 
-async function get<T>(path: string): Promise<T> {
-  const response = await fetch(`${baseUrl}${path}`, { cache: "no-store" })
-  const body: unknown = await response.json().catch(() => null)
-  if (!response.ok) {
-    const message =
-      body &&
-      typeof body === "object" &&
-      "error" in body &&
-      typeof body.error === "string"
-        ? body.error
-        : `Request failed (${response.status})`
-    throw new Error(message)
+export class ApiError extends Error {
+  status: number
+  body: Record<string, unknown> | null
+
+  constructor(message: string, status: number, body: Record<string, unknown> | null) {
+    super(message)
+    this.name = "ApiError"
+    this.status = status
+    this.body = body
   }
-  return body as T
+}
+
+async function send<T>(
+  method: string,
+  path: string,
+  body?: unknown
+): Promise<T> {
+  const response = await fetch(`${baseUrl}${path}`, {
+    method,
+    headers:
+      body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    cache: "no-store",
+  })
+  const parsed: unknown = await response.json().catch(() => null)
+  if (!response.ok) {
+    const object =
+      parsed && typeof parsed === "object"
+        ? (parsed as Record<string, unknown>)
+        : null
+    const message =
+      object && typeof object.error === "string"
+        ? object.error
+        : `Request failed (${response.status})`
+    throw new ApiError(message, response.status, object)
+  }
+  return parsed as T
+}
+
+async function get<T>(path: string): Promise<T> {
+  return send<T>("GET", path)
 }
 
 export async function fetchLatestMetrics(targetId: string): Promise<Metric[]> {
@@ -91,6 +164,49 @@ export async function fetchMetrics(params: {
   return body as Metric[]
 }
 
+export async function discoverDevice(input: {
+  host: string
+  version: string
+  community: string
+  timeout_seconds: number
+}): Promise<DiscoveryResult> {
+  return send<DiscoveryResult>("POST", "/api/discover", {
+    ...input,
+    port: 161,
+    profile: "",
+  })
+}
+
+export async function createDevice(input: DeviceInput): Promise<Target> {
+  return send<Target>("POST", "/api/targets", input)
+}
+
+export type UpdateTargetResult = {
+  target: Target
+  warnings?: string[] | null
+}
+
+export async function updateDevice(
+  id: string,
+  input: DeviceInput,
+  options?: { confirmRemovedInterfaces?: string[] }
+): Promise<UpdateTargetResult> {
+  return send<UpdateTargetResult>(
+    "PUT",
+    `/api/targets/${encodeURIComponent(id)}`,
+    {
+      ...input,
+      ...(options?.confirmRemovedInterfaces
+        ? { confirm_removed_interfaces: options.confirmRemovedInterfaces }
+        : {}),
+    }
+  )
+}
+
+export async function deleteDevice(id: string): Promise<void> {
+  await send<unknown>("DELETE", `/api/targets/${encodeURIComponent(id)}`)
+}
+
 export async function fetchDevices(): Promise<Device[]> {
   const [targets, metrics] = await Promise.all([
     get<unknown>("/api/targets"),
@@ -104,6 +220,10 @@ export async function fetchDevices(): Promise<Device[]> {
     string,
     { status: DeviceStatus; lastSeen: string | null }
   >()
+  // Interface names ride along as a metrics label; harvest them here so the
+  // edit dialog can show descriptions even when config.interface_labels is
+  // absent (legacy devices) without an extra request.
+  const namesByTarget = new Map<string, Record<string, string>>()
   for (const metric of metrics) {
     if (
       !metric ||
@@ -124,14 +244,32 @@ export async function fetchDevices(): Promise<Device[]> {
       current.status = metric.value === 1 ? "up" : "down"
     }
     latest.set(metric.target_id, current)
+
+    const labels = metric.labels
+    if (labels && typeof labels === "object") {
+      const ifIndex = labels.ifIndex
+      const name = labels.name
+      if (typeof ifIndex === "string" && typeof name === "string" && name) {
+        const bag = namesByTarget.get(metric.target_id) ?? {}
+        bag[ifIndex] = name
+        namesByTarget.set(metric.target_id, bag)
+      }
+    }
   }
 
   return targets.map((target) => {
     if (!target || typeof target !== "object")
       throw new Error("Invalid target response")
     const status = latest.get(target.id)
+    const harvested = namesByTarget.get(target.id)
+    const config = target.config as TargetConfig | undefined
+    const interfaceLabels =
+      harvested || config?.interface_labels
+        ? { ...harvested, ...(config?.interface_labels ?? {}) }
+        : undefined
     return {
       ...target,
+      config: interfaceLabels ? { ...config, interface_labels: interfaceLabels } : config,
       status: status?.status ?? "unknown",
       lastSeen: status?.lastSeen ?? null,
     }

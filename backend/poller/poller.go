@@ -2,7 +2,10 @@ package poller
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -24,6 +27,13 @@ type Poller struct {
 	log        *slog.Logger
 	collectors map[models.Kind]Collector
 	reloadCh   chan struct{}
+	mu         sync.Mutex
+	previous   map[string]metricSample
+}
+
+type metricSample struct {
+	value float64
+	ts    time.Time
 }
 
 func New(store Store, workers int) *Poller {
@@ -33,6 +43,7 @@ func New(store Store, workers int) *Poller {
 		log:        slog.Default(),
 		collectors: collectors(),
 		reloadCh:   make(chan struct{}, 1),
+		previous:   make(map[string]metricSample),
 	}
 }
 
@@ -112,13 +123,16 @@ func (p *Poller) reload(ctx context.Context, tmap map[string]models.Target, next
 		return err
 	}
 	seen := make(map[string]bool, len(targets))
+	active := make(map[string]models.Target, len(targets))
 	now := time.Now()
 	for _, t := range targets {
 		if !t.Enabled {
 			continue
 		}
 		seen[t.ID] = true
-		tmap[t.ID] = normalize(t)
+		t = normalize(t)
+		tmap[t.ID] = t
+		active[t.ID] = t
 		if _, ok := next[t.ID]; !ok {
 			next[t.ID] = now
 		}
@@ -129,7 +143,33 @@ func (p *Poller) reload(ctx context.Context, tmap map[string]models.Target, next
 			delete(next, id)
 		}
 	}
+	p.mu.Lock()
+	prunePrevious(p.previous, active)
+	p.mu.Unlock()
 	return nil
+}
+
+// prunePrevious drops rate baselines for targets that are gone or disabled, and
+// for interface series that left the allowlist. Without this, re-enabling an
+// interface divides by a stale sample and reports a bogus spike instead of
+// starting from a clean zero sample.
+func prunePrevious(previous map[string]metricSample, active map[string]models.Target) {
+	for key := range previous {
+		// key = targetID:metric:ifIndex; target IDs never contain ':'.
+		parts := strings.SplitN(key, ":", 3)
+		if len(parts) < 3 {
+			delete(previous, key)
+			continue
+		}
+		t, ok := active[parts[0]]
+		if !ok {
+			delete(previous, key)
+			continue
+		}
+		if !targetInterfaceAllowlist(t)[parts[2]] {
+			delete(previous, key)
+		}
+	}
 }
 
 func (p *Poller) pollOne(ctx context.Context, t models.Target) {
@@ -152,6 +192,18 @@ func (p *Poller) pollOne(ctx context.Context, t models.Target) {
 		if ms[i].TS.IsZero() {
 			ms[i].TS = now
 		}
+		if ms[i].Metric == "ifInOctets" || ms[i].Metric == "ifOutOctets" {
+			key := t.ID + ":" + ms[i].Metric + ":" + fmt.Sprint(ms[i].Labels["ifIndex"])
+			p.mu.Lock()
+			previous, exists := p.previous[key]
+			p.previous[key] = metricSample{value: ms[i].Value, ts: ms[i].TS}
+			p.mu.Unlock()
+			if !exists || !ms[i].TS.After(previous.ts) || ms[i].Value < previous.value {
+				ms[i].Value = 0
+			} else {
+				ms[i].Value = (ms[i].Value - previous.value) / ms[i].TS.Sub(previous.ts).Seconds() * 8
+			}
+		}
 	}
 	// Insert on its own deadline: a slow collector must not starve the write,
 	// otherwise the reused cctx is already expired and every insert fails.
@@ -160,6 +212,20 @@ func (p *Poller) pollOne(ctx context.Context, t models.Target) {
 	if err := p.store.InsertMetrics(ictx, ms); err != nil {
 		p.log.Warn("insert metrics failed", "target", t.ID, "err", err)
 	}
+}
+
+// targetInterfaceAllowlist returns the ifIndex allowlist of a target config.
+// Non-SNMP targets and unparsable configs yield nil, which prunes every
+// baseline for that target (safe: the next sample starts from zero).
+func targetInterfaceAllowlist(t models.Target) map[string]bool {
+	if t.Kind != models.KindSNMP {
+		return nil
+	}
+	var cfg snmpConfig
+	if err := json.Unmarshal(t.Config, &cfg); err != nil {
+		return nil
+	}
+	return interfaceSelector(cfg.Interfaces)
 }
 
 func normalize(t models.Target) models.Target {

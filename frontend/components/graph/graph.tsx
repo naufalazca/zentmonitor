@@ -61,9 +61,13 @@ function seriesName(metric: Metric) {
 }
 
 function isCounter(metric: string) {
-  return ["ifInOctets", "ifOutOctets", "ifInErrors", "ifOutErrors"].includes(
-    metric
-  )
+  // ifInOctets/ifOutOctets are converted to bps by the poller before storage,
+  // so they must not be diffed again here. Errors are still raw counters.
+  return ["ifInErrors", "ifOutErrors"].includes(metric)
+}
+
+function isTotalBytes(metric: string) {
+  return /(?:Total|Used)Bytes$/.test(metric)
 }
 
 function ratePoints(metrics: Metric[]) {
@@ -138,7 +142,21 @@ function formatValue(value: number) {
   return `${value < 0 ? "-" : ""}${scaled.toFixed(scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2).replace(/\\.?0+$/, "")} ${units[unit]}`.trim()
 }
 
+function formatBytes(value: number) {
+  const units = ["B", "KB", "MB", "GB", "TB"]
+  let scaled = Math.abs(value)
+  let unit = 0
+  while (scaled >= 1024 && unit < units.length - 1) {
+    scaled /= 1024
+    unit++
+  }
+  const text = scaled.toFixed(scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2)
+  return `${value < 0 ? "-" : ""}${text} ${units[unit]}`
+}
+
 function formatChartValue(groupName: string, value: number) {
+  if (/traffic/i.test(groupName)) return `${formatValue(value)}bps`
+  if (/bytes/i.test(groupName)) return `${formatValue(value * 8)}bps`
   if (!/latency|jitter/i.test(groupName)) return formatValue(value)
   const milliseconds = value > 1000 ? value / 1e6 : value
   const decimals = milliseconds < 1 ? 3 : 2
@@ -167,17 +185,16 @@ export function Graph() {
     setLoading(true)
     const to = new Date()
     try {
-      const nextDevices = devices.length ? devices : await fetchDevices()
-      if (!devices.length) {
-        setDevices(nextDevices)
-        setTargetId((current) => current || nextDevices[0]?.id || "")
-      }
+      const nextDevices = await fetchDevices()
+      if (id !== requestId.current) return
+      setDevices(nextDevices)
       const selected = targetId || nextDevices[0]?.id
       if (!selected) {
         setAvailable([])
         setPoints([])
         return
       }
+      if (!targetId) setTargetId(selected)
       const nextAvailable = await fetchAvailableMetrics(selected)
       if (id !== requestId.current) return
       const names = nextAvailable.flatMap((group) =>
@@ -213,7 +230,7 @@ export function Graph() {
     } finally {
       if (id === requestId.current) setLoading(false)
     }
-  }, [devices, range, targetId])
+  }, [range, targetId])
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0)
@@ -230,23 +247,40 @@ export function Graph() {
     group: group.group,
     label: group.label,
   }))
+  // Interface list comes from the device config (allowlist + labels) so edits in
+  // the device dialog reflect here. Metrics are only a fallback for legacy
+  // devices whose config predates the stored allowlist — never a source of
+  // interfaces that are no longer monitored.
   const interfaces = useMemo(() => {
     const seen = new Map<string, string>()
-    for (const point of points) {
-      if (metricGroups.get(point.metric) !== "interfaces") continue
-      const labels = point.labels ?? {}
-      if (labels.ifIndex !== undefined) {
-        const id = String(labels.ifIndex)
+    const device = devices.find((item) => item.id === targetId)
+    const labels = (device?.config?.interface_labels ?? {}) as Record<
+      string,
+      string
+    >
+    const configHasSelection =
+      Array.isArray(device?.config?.interfaces) ||
+      Object.keys(labels).length > 0
+    for (const id of device?.config?.interfaces ?? []) {
+      seen.set(id, labels[id] || `Interface ${id}`)
+    }
+    if (!configHasSelection) {
+      for (const point of points) {
+        if (metricGroups.get(point.metric) !== "interfaces") continue
+        const pointLabels = point.labels ?? {}
+        if (pointLabels.ifIndex === undefined) continue
+        const id = String(pointLabels.ifIndex)
+        if (seen.has(id)) continue
         seen.set(
           id,
-          typeof labels.name === "string" && labels.name
-            ? labels.name
+          typeof pointLabels.name === "string" && pointLabels.name
+            ? pointLabels.name
             : `Interface ${id}`
         )
       }
     }
     return [...seen.entries()].sort(([a], [b]) => Number(a) - Number(b))
-  }, [points, metricGroups])
+  }, [points, metricGroups, devices, targetId])
   const statuses = useMemo(() => {
     const latest = new Map<string, Metric>()
     for (const point of points) {
@@ -310,6 +344,7 @@ export function Graph() {
     for (const point of points) {
       if (
         hiddenMetrics.has(point.metric) ||
+        isTotalBytes(point.metric) ||
         ["mtxrHlPowerSupplyState", "mtxrHlBackupPowerSupplyState"].includes(
           point.metric
         )
@@ -362,7 +397,9 @@ export function Graph() {
               ? "traffic"
               : group === "interfaces"
                 ? point.metric
-                : group
+                : group === "memory"
+                  ? point.display || point.metric
+                  : group
         grouped.set(key, [...(grouped.get(key) ?? []), point])
       }
     }
@@ -401,6 +438,33 @@ export function Graph() {
     availableGroups,
   ])
   const selectedDevice = devices.find((device) => device.id === targetId)
+
+  const capacities = useMemo(() => {
+    const latest = new Map<string, Metric>()
+    for (const point of points) {
+      if (!isTotalBytes(point.metric)) continue
+      const labels = point.labels ?? {}
+      if (labels.name === undefined) continue
+      const key = `${String(labels.name)}|${point.metric.replace(/(?:Total|Used)Bytes$/, "")}`
+      const current = latest.get(key)
+      if (!current || Date.parse(point.ts) > Date.parse(current.ts))
+        latest.set(key, point)
+    }
+    const volumes = new Map<
+      string,
+      { name: string; total?: number; used?: number }
+    >()
+    for (const [key, point] of latest) {
+      const name = key.split("|")[0]
+      const entry = volumes.get(key) ?? { name }
+      if (point.metric.endsWith("TotalBytes")) entry.total = point.value
+      else entry.used = point.value
+      volumes.set(key, entry)
+    }
+    return [...volumes.values()].sort((a, b) =>
+      (a.total ?? 0) < (b.total ?? 0) ? 1 : -1
+    )
+  }, [points])
 
   return (
     <section className="space-y-5">
@@ -444,7 +508,10 @@ export function Graph() {
               className="min-h-11 rounded-md border bg-background px-3.5 py-2 text-sm font-normal focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               id="graph-device"
               value={targetId}
-              onChange={(event) => setTargetId(event.target.value)}
+              onChange={(event) => {
+                setTargetId(event.target.value)
+                setSelectedInterfaces([])
+              }}
             >
               <option value="">Select device</option>
               {devices.map((device) => (
@@ -594,13 +661,42 @@ export function Graph() {
           )}
         </fieldset>
       </div>
-      {loading && !groups.length ? (
-        <div className="flex h-56 items-center justify-center rounded-xl border bg-background text-sm text-muted-foreground">
-          Loading metric data…
+      {selectedGroups.includes("memory") && capacities.length > 0 && (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {capacities.map((volume) => {
+            const total = volume.total ?? 0
+            const used = volume.used ?? 0
+            const free = Math.max(total - used, 0)
+            const pct = total > 0 ? (used / total) * 100 : 0
+            return (
+              <div
+                className="rounded-xl border bg-background p-4 shadow-xs"
+                key={volume.name}
+              >
+                <p className="text-sm font-semibold">{volume.name}</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {formatBytes(used)} of {formatBytes(total)} used
+                </p>
+                <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-muted">
+                  <div
+                    className="h-full rounded-full bg-primary"
+                    style={{ width: `${Math.min(pct, 100)}%` }}
+                  />
+                </div>
+                <div className="mt-2 flex justify-between text-xs text-muted-foreground">
+                  <span>{pct.toFixed(0)}% used</span>
+                  <span>{formatBytes(free)} free</span>
+                </div>
+              </div>
+            )
+          })}
         </div>
-      ) : !groups.length ? (
-        <div className="flex h-56 items-center justify-center rounded-xl border bg-background px-5 text-center text-sm text-muted-foreground">
-          Belum ada metric untuk device ini
+      )}
+      {!groups.length ? (
+        <div className="grid gap-5 xl:grid-cols-2">
+          <div className="flex min-h-[392px] items-center justify-center rounded-xl border bg-background px-5 text-center text-sm text-muted-foreground">
+            {loading ? "Loading metric data…" : "Belum ada metric untuk device ini"}
+          </div>
         </div>
       ) : (
         <div className="grid gap-5 xl:grid-cols-2">

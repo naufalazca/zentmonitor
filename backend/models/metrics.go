@@ -40,6 +40,21 @@ func (s *DB) InsertMetrics(ctx context.Context, metrics []Metric) error {
 	return br.Close()
 }
 
+// DeleteInterfaceMetrics removes every metric row of a target whose labels
+// carry one of the given ifIndexes. Returns the number of rows deleted.
+func (s *DB) DeleteInterfaceMetrics(ctx context.Context, targetID string, ifIndexes []string) (int64, error) {
+	if len(ifIndexes) == 0 {
+		return 0, nil
+	}
+	tag, err := s.pool.Exec(ctx,
+		`DELETE FROM metrics WHERE target_id = $1 AND labels->>'ifIndex' = ANY($2)`,
+		targetID, ifIndexes)
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
 type MetricFilter struct {
 	TargetID string
 	Metric   string
@@ -75,10 +90,10 @@ func (s *DB) QueryMetrics(ctx context.Context, f MetricFilter) ([]Metric, error)
 
 func (s *DB) LatestMetrics(ctx context.Context, targetID string) ([]Metric, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT DISTINCT ON (metric, labels) target_id, metric, value, labels, ts
+		SELECT DISTINCT ON (target_id, metric, labels) target_id, metric, value, labels, ts
 		FROM metrics
 		WHERE ($1 = '' OR target_id::text = $1)
-		ORDER BY metric, labels, ts DESC`,
+		ORDER BY target_id, metric, labels, ts DESC`,
 		targetID)
 	if err != nil {
 		return nil, err
@@ -100,9 +115,9 @@ func dedupeInterfaceSeries(ms []Metric) []Metric {
 	best := make(map[string]Metric, len(ms))
 	order := make([]string, 0, len(ms))
 	for _, m := range ms {
-		key := m.Metric + "|" + string(mustJSON(m.Labels))
+		key := m.TargetID + "|" + m.Metric + "|" + string(mustJSON(m.Labels))
 		if v, ok := m.Labels["ifIndex"]; ok {
-			key = m.Metric + "|if|" + fmt.Sprint(v)
+			key = m.TargetID + "|" + m.Metric + "|if|" + fmt.Sprint(v)
 		}
 		cur, seen := best[key]
 		if !seen {

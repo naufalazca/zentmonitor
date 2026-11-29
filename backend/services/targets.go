@@ -2,6 +2,8 @@ package services
 
 import (
 	"context"
+	"encoding/json"
+	"log/slog"
 
 	"zentmonitor/models"
 )
@@ -15,6 +17,37 @@ type TargetService struct {
 
 func NewTargetService(db *models.DB, reload func()) *TargetService {
 	return &TargetService{db: db, reload: reload}
+}
+
+// snmpSelection is the part of an SNMP config the update diff cares about.
+type snmpSelection struct {
+	Interfaces []string          `json:"interfaces"`
+	Labels     map[string]string `json:"interface_labels"`
+}
+
+func parseSelection(raw json.RawMessage) snmpSelection {
+	var s snmpSelection
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &s)
+	}
+	return s
+}
+
+// InterfaceRemovalError signals that the update would stop polling interfaces
+// and delete their metrics. The client must re-send with
+// confirm_removed_interfaces to proceed.
+type InterfaceRemovalError struct {
+	Removed []string
+	Labels  map[string]string
+}
+
+func (e *InterfaceRemovalError) Error() string {
+	return "menghapus interface akan menghapus metricsnya; konfirmasi diperlukan"
+}
+
+type UpdateResult struct {
+	Target   models.Target
+	Warnings []string
 }
 
 func (s *TargetService) List(ctx context.Context) ([]models.Target, error) {
@@ -39,25 +72,50 @@ func (s *TargetService) Create(ctx context.Context, t models.Target) (models.Tar
 	return out, err
 }
 
-func (s *TargetService) Update(ctx context.Context, t models.Target) (models.Target, error) {
+// Update replaces a target. When the SNMP interface allowlist shrinks, the
+// metrics of the removed interfaces are deleted — after an explicit
+// confirmation so a stale client cannot wipe data silently.
+func (s *TargetService) Update(ctx context.Context, t models.Target, confirm []string) (UpdateResult, error) {
+	existing, err := s.db.GetTarget(ctx, t.ID)
+	if err != nil {
+		return UpdateResult{}, err
+	}
 	if t.Kind == "" {
-		existing, err := s.db.GetTarget(ctx, t.ID)
-		if err != nil {
-			return models.Target{}, err
-		}
 		t.Kind = existing.Kind
 	}
 	if err := normalizeTarget(&t); err != nil {
-		return models.Target{}, err
+		return UpdateResult{}, err
 	}
 	if err := validateKindConfig(&t); err != nil {
-		return models.Target{}, err
+		return UpdateResult{}, err
 	}
+
+	oldSel := parseSelection(existing.Config)
+	removed := removedInterfaces(oldSel.Interfaces, parseSelection(t.Config).Interfaces)
+	if len(removed) > 0 && !allConfirmed(removed, confirm) {
+		return UpdateResult{}, &InterfaceRemovalError{
+			Removed: removed,
+			Labels:  s.labelsFor(ctx, t.ID, removed, oldSel.Labels),
+		}
+	}
+
 	out, err := s.db.UpdateTarget(ctx, t)
-	if err == nil {
-		s.triggerReload()
+	if err != nil {
+		return UpdateResult{}, err
 	}
-	return out, err
+	s.triggerReload()
+
+	var result UpdateResult
+	result.Target = out
+	if len(removed) > 0 {
+		if _, err := s.db.DeleteInterfaceMetrics(ctx, t.ID, removed); err != nil {
+			slog.Error("delete interface metrics failed; config updated, metrics orphaned",
+				"target", t.ID, "interfaces", removed, "err", err)
+			result.Warnings = append(result.Warnings,
+				"Polling interface sudah berhenti, tetapi metrics lama gagal dihapus (cek log server).")
+		}
+	}
+	return result, nil
 }
 
 func (s *TargetService) Delete(ctx context.Context, id string) error {
@@ -66,6 +124,66 @@ func (s *TargetService) Delete(ctx context.Context, id string) error {
 		s.triggerReload()
 	}
 	return err
+}
+
+// removedInterfaces returns the old allowlist entries missing from the new one,
+// order-stable by first appearance in old.
+func removedInterfaces(oldIDs, newIDs []string) []string {
+	keep := make(map[string]bool, len(newIDs))
+	for _, id := range newIDs {
+		keep[id] = true
+	}
+	var removed []string
+	for _, id := range oldIDs {
+		if !keep[id] {
+			removed = append(removed, id)
+		}
+	}
+	return removed
+}
+
+// labelsFor fills interface descriptions for the confirmation prompt. Stored
+// config labels win; missing ones fall back to the freshest ifDescr the poller
+// recorded, so the user confirms by name even on legacy configs.
+func (s *TargetService) labelsFor(ctx context.Context, targetID string, removed []string, stored map[string]string) map[string]string {
+	out := make(map[string]string, len(removed))
+	missing := false
+	for _, id := range removed {
+		if name := stored[id]; name != "" {
+			out[id] = name
+		} else {
+			missing = true
+		}
+	}
+	if !missing {
+		return out
+	}
+	ms, err := s.db.LatestMetrics(ctx, targetID)
+	if err != nil {
+		return out
+	}
+	for _, m := range ms {
+		idx, _ := m.Labels["ifIndex"].(string)
+		name, _ := m.Labels["name"].(string)
+		if idx == "" || name == "" || out[idx] != "" {
+			continue
+		}
+		out[idx] = name
+	}
+	return out
+}
+
+func allConfirmed(removed, confirm []string) bool {
+	ok := make(map[string]bool, len(confirm))
+	for _, id := range confirm {
+		ok[id] = true
+	}
+	for _, id := range removed {
+		if !ok[id] {
+			return false
+		}
+	}
+	return true
 }
 
 // validateKindConfig runs kind-specific config checks after normalization.

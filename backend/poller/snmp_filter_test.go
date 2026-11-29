@@ -21,8 +21,11 @@ func TestGroupSelector(t *testing.T) {
 }
 
 func TestInterfaceSelector(t *testing.T) {
-	if interfaceSelector(nil) != nil || interfaceSelector([]string{}) != nil {
-		t.Fatal("empty interface selection should mean all")
+	if sel := interfaceSelector(nil); sel == nil || len(sel) != 0 {
+		t.Fatal("empty interface selection should be a non-nil empty set")
+	}
+	if sel := interfaceSelector([]string{}); sel == nil || len(sel) != 0 {
+		t.Fatal("empty interface selection should be a non-nil empty set")
 	}
 	sel := interfaceSelector([]string{"1", "2"})
 	if sel == nil || !sel["1"] || !sel["2"] {
@@ -30,8 +33,8 @@ func TestInterfaceSelector(t *testing.T) {
 	}
 
 	ifaceSpec := metricSpec{group: "interfaces"}
-	if !keepInterface(ifaceSpec, "9", interfaceSelector(nil)) {
-		t.Fatal("empty selection should keep all interfaces")
+	if keepInterface(ifaceSpec, "9", interfaceSelector(nil)) {
+		t.Fatal("empty selection should drop every interface metric")
 	}
 	if keepInterface(ifaceSpec, "9", sel) {
 		t.Fatal("unselected ifIndex should be dropped")
@@ -43,6 +46,9 @@ func TestInterfaceSelector(t *testing.T) {
 	scalarSpec := metricSpec{group: "system"}
 	if !keepInterface(scalarSpec, "9", sel) {
 		t.Fatal("non-interface metrics are never filtered by interface")
+	}
+	if !keepInterface(scalarSpec, "9", interfaceSelector(nil)) {
+		t.Fatal("non-interface metrics pass even with no interfaces selected")
 	}
 }
 

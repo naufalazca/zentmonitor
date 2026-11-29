@@ -28,7 +28,7 @@ type snmpConfig struct {
 	Profile    string    `json:"profile,omitempty"` // e.g. "mikrotik" → use vendor profile
 	OIDs       []snmpOID `json:"oids,omitempty"`
 	Groups     []string  `json:"groups,omitempty"`     // system,cpu,memory,interfaces,health; empty = all
-	Interfaces []string  `json:"interfaces,omitempty"` // ifIndex allowlist; empty = all
+	Interfaces []string  `json:"interfaces,omitempty"` // ifIndex allowlist; empty = none
 }
 
 // metricSpec is a resolved scalar or walk OID to poll.
@@ -53,11 +53,9 @@ func groupSelector(groups []string) func(string) bool {
 	return func(g string) bool { return g == "" || set[g] }
 }
 
-// interfaceSelector builds an ifIndex allowlist; nil means "all interfaces".
+// interfaceSelector builds an ifIndex allowlist; an empty selection means no
+// interfaces are polled.
 func interfaceSelector(ids []string) map[string]bool {
-	if len(ids) == 0 {
-		return nil
-	}
 	set := make(map[string]bool, len(ids))
 	for _, id := range ids {
 		set[id] = true
@@ -151,11 +149,14 @@ func (snmpCollector) Collect(ctx context.Context, t models.Target) ([]models.Met
 
 	// Interface names are a backend concern: attach them as a label so clients
 	// receive clean, display-ready JSON instead of resolving names themselves.
+	// Only worth walking when at least one interface is actually allowed.
 	var ifNames map[string]string
-	for _, s := range specs {
-		if s.walk {
-			ifNames = collectInterfaceNames(params)
-			break
+	if len(ifaceSel) > 0 {
+		for _, s := range specs {
+			if s.walk && s.group == "interfaces" {
+				ifNames = collectInterfaceNames(params)
+				break
+			}
 		}
 	}
 	return collectAll(params, specs, tables, hostRes, ifaceSel, groupSel, ifNames)
@@ -229,9 +230,13 @@ func collectSpecs(params *gosnmp.GoSNMP, specs []metricSpec, ifaceSel map[string
 		}
 	}
 
-	// Walk table columns.
+	// Walk table columns. Skip interface columns entirely when no interface is
+	// allowed, so a "none" selection costs no walk round-trips.
 	for _, s := range specs {
 		if !s.walk {
+			continue
+		}
+		if s.group == "interfaces" && len(ifaceSel) == 0 {
 			continue
 		}
 		prefix := strings.TrimPrefix(s.oid, ".")
@@ -405,9 +410,10 @@ func collectHostResources(params *gosnmp.GoSNMP) ([]models.Metric, error) {
 }
 
 // keepInterface reports whether a walked row should be emitted given the
-// per-interface allowlist. Non-interface metrics and empty selections pass.
+// per-interface allowlist. Interface metrics pass only when explicitly listed;
+// non-interface metrics always pass.
 func keepInterface(s metricSpec, idx string, ifaceSel map[string]bool) bool {
-	return s.group != "interfaces" || ifaceSel == nil || ifaceSel[idx]
+	return s.group != "interfaces" || ifaceSel[idx]
 }
 
 func walkIndexed(params *gosnmp.GoSNMP, root string, fn func(idx string, pdu gosnmp.SnmpPDU)) error {
