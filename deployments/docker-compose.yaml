@@ -23,6 +23,11 @@ services:
       retries: 10
     networks:
       - backend
+    deploy:
+      resources:
+        limits:
+          cpus: "2"
+          memory: 2g
 
   server:
     # Dev: `up --build` (image lokal). Prod: set SERVER_IMAGE di deployments/.env
@@ -53,6 +58,11 @@ services:
         condition: service_healthy
     networks:
       - backend
+    deploy:
+      resources:
+        limits:
+          cpus: "4"
+          memory: 2g
 
 volumes:
   pgdata:

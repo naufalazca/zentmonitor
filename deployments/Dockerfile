@@ -21,7 +21,7 @@ COPY backend/ ./
 RUN CGO_ENABLED=0 go build -o /out/zentmonitor .
 
 FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates python3 \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates python3 mtr-tiny \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /out/zentmonitor /usr/local/bin/zentmonitor
 COPY --from=build /src/backend/scripts /scripts
