@@ -11,7 +11,7 @@ def snapshot():
         "brief": {"Total": 3, "Register": 2, "Online": 2, "Active": 1, "OnuAlarm": 4},
         "device": {
             "Model": "FD1602S-B1", "CpuUsage": 12.5, "RamUsage": "40",
-            "Uptime": "1000", "Temp": 41,
+            "Uptime": "1000000", "Temp": 41,
         },
         "alarms": 2,
         "pons": [
@@ -51,7 +51,7 @@ class BuildMetricsTest(unittest.TestCase):
             "olt_cdata_cpu_pct": 12.5,
             "olt_cdata_ram_pct": 40,
             "olt_cdata_temp_c": 41,
-            "olt_cdata_uptime_s": 1000,
+            "olt_cdata_uptime_s": 1000,  # raw ms -> seconds
         }
         for name, value in expected.items():
             self.assertEqual(self.one(name)["value"], value, name)

@@ -124,6 +124,12 @@ def _m(metric, value, **labels):
     return {"metric": metric, "value": f, "labels": labels}
 
 
+def _ms_to_s(value):
+    """C-DATA sys_dev_mng Uptime is milliseconds; emit seconds."""
+    f = _num(value)
+    return None if f is None else f / 1000
+
+
 def build_metrics(s):
     brief, device = s.get("brief") or {}, s.get("device") or {}
     out = []
@@ -137,7 +143,7 @@ def build_metrics(s):
         ("olt_cdata_cpu_pct", device.get("CpuUsage")),
         ("olt_cdata_ram_pct", device.get("RamUsage")),
         ("olt_cdata_temp_c", device.get("Temp")),
-        ("olt_cdata_uptime_s", device.get("Uptime")),
+        ("olt_cdata_uptime_s", _ms_to_s(device.get("Uptime"))),
     ]
     for metric, value in scalars:
         m = _m(metric, value)
