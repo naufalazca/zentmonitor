@@ -79,17 +79,53 @@ The DSN is assembled from individual vars (no hand-written URL needed):
 One image ships the backend and the exported frontend. The Go binary serves the
 UI at `/`, the API at `/api`, and the healthcheck at `/healthz` on the same port.
 
+Compose reads `deployments/.env` from the current directory, so run from
+`deployments/`:
+
 ```bash
-cp deployments/.env.example deployments/.env   # edit DB_PASSWORD, AUTH_* dll
-docker compose -f deployments/docker-compose.yaml up -d --build
+cd deployments
+cp .env.example .env   # edit DB_PASSWORD, AUTH_* dll
+docker compose up -d --build
 curl localhost:8080/healthz
 ```
 
 Compose refuses to start when `DB_PASSWORD`, `AUTH_USERNAME` or `AUTH_PASSWORD`
 is unset (fail-fast `:?` interpolation).
 
-Production: set `SERVER_IMAGE` to the GHCR image, then
-`docker compose -f deployments/docker-compose.yaml pull && docker compose -f deployments/docker-compose.yaml up -d`.
+Production: set `SERVER_IMAGE` to the GHCR image, then `docker compose pull &&
+docker compose up -d` (still inside `deployments/`).
+
+### NetBird (opt-in)
+
+Default mode uses the Compose `backend` network. To route the poller's outbound
+traffic through a NetBird routing peer, switch to host networking with the
+optional override. Both settings live in `deployments/.env`:
+
+```dotenv
+NETBIRD=true
+COMPOSE_PROFILES=netbird
+COMPOSE_FILE=docker-compose.yaml:docker-compose.netbird.yaml
+NETBIRD_SETUP_KEY=<setup key from NetBird dashboard>
+# NETBIRD_MANAGEMENT_URL=https://api.example.com:443   # empty = NetBird Cloud
+```
+
+Then the usual `docker compose up -d`. `NETBIRD` is a human-facing marker only;
+Compose actually reads `COMPOSE_PROFILES` and `COMPOSE_FILE`. Revert all three
+to `false` / empty to go back.
+
+In this mode `server` and `timescaledb` use `network_mode: host`, so:
+- the UI/API listens on `HTTP_PORT` (default 8080),
+- Postgres listens on `127.0.0.1:5432` (`DB_HOST_PORT` no longer applies),
+- an extra `zentmonitor-netbird` container joins the host network and installs
+  the NetBird routes there.
+
+Notes: requires Compose 2.24.4+ (for `!reset`), Linux host only (Docker Desktop
+on macOS/Windows is not equivalent), and switching modes recreates containers.
+The setup key is single-use; the enrolled identity persists in the
+`netbird-client` volume — do not delete it without generating a new key. In the
+NetBird dashboard add a network for the target subnet and a policy allowing this
+peer to the ports the poller uses; ICMP needs its own allow rule, so a failed
+`ping` does not mean the route is down.
 
 The frontend calls the API same-origin by default. `NEXT_PUBLIC_API_BASE_URL` is
 a build-time value baked into the image: empty (default) means relative `/api`,

@@ -1,0 +1,63 @@
+# Override opsional: route traffic `server` lewat NetBird (host network).
+# Aktifkan dari deployments/.env:
+#   NETBIRD=true
+#   COMPOSE_PROFILES=netbird
+#   COMPOSE_FILE=docker-compose.yaml:docker-compose.netbird.yaml
+# Lalu tetap `docker compose up -d` dari folder deployments/.
+#
+# Host mode = container berbagi network stack host, jadi traffic keluar
+# mengikuti route yang dipasang netbird-client. Butuh Compose 2.24.4+ untuk
+# tag `!reset` (menghapus `networks:`/`ports:` dari base). Linux VPS only;
+# Docker Desktop macOS/Windows tidak setara.
+
+services:
+  netbird-client:
+    profiles: ["netbird"]
+    image: ${NETBIRD_IMAGE:-netbirdio/netbird:latest}
+    container_name: zentmonitor-netbird
+    hostname: ${NETBIRD_HOSTNAME:-zentmonitor}
+    restart: unless-stopped
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - SYS_ADMIN
+      - SYS_RESOURCE
+    devices:
+      - /dev/net/tun:/dev/net/tun
+    environment:
+      NB_SETUP_KEY: ${NETBIRD_SETUP_KEY:?NETBIRD_SETUP_KEY wajib saat NETBIRD=true}
+      NB_MANAGEMENT_URL: ${NETBIRD_MANAGEMENT_URL:-}
+      NB_HOSTNAME: ${NETBIRD_HOSTNAME:-zentmonitor}
+    volumes:
+      - netbird-client:/var/lib/netbird
+    healthcheck:
+      test: ["CMD", "netbird", "status", "--check", "ready"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  timescaledb:
+    network_mode: host
+    networks: !reset []
+    ports: !reset []
+    # Host mode: DB listen 127.0.0.1:5432 (bukan ${DB_HOST_PORT}).
+
+  server:
+    network_mode: host
+    networks: !reset []
+    ports: !reset []
+    environment:
+      # Host mode: pakai port host langsung, `ports:` diabaikan.
+      HTTP_ADDR: ":${HTTP_PORT:-8080}"
+      # DB ada di network stack host yang sama.
+      DATABASE_HOST: 127.0.0.1
+      DATABASE_PORT: "5432"
+    depends_on:
+      timescaledb:
+        condition: service_healthy
+      netbird-client:
+        condition: service_healthy
+
+volumes:
+  netbird-client:
