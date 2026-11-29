@@ -31,6 +31,9 @@ services:
     build:
       context: ..
       dockerfile: deployments/Dockerfile
+    # Dev: selalu build lokal, jangan pull. Prod: set SERVER_IMAGE di .env
+    # (image GHCR) lalu ganti ke `missing`/hapus baris ini agar pull jalan.
+    pull_policy: build
     restart: unless-stopped
     environment:
       DATABASE_HOST: timescaledb
