@@ -18,7 +18,7 @@ type SidebarProps = {
 }
 
 const submenus = [
-  { label: "Overview", href: "/" },
+  { label: "Dashboard", href: "/dashboard" },
   { label: "Availability", href: "#availability" },
   { label: "Incidents", href: "#incidents" },
 ]

@@ -3,6 +3,11 @@ import { Geist_Mono, Figtree, Noto_Sans } from "next/font/google"
 import "./globals.css"
 import { ThemeProvider } from "@/components/theme-provider"
 import { cn } from "@/lib/utils"
+import type { Metadata } from "next"
+
+export const metadata: Metadata = {
+  title: "Dashboard | Zentmonitor",
+}
 
 const notoSansHeading = Noto_Sans({
   subsets: ["latin"],

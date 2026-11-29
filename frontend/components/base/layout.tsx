@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Activity, CheckCircle2, CircleHelp, Clock3, RefreshCw, Server, XCircle } from "lucide-react"
+import { CheckCircle2, CircleHelp, Clock3, RefreshCw, Server, XCircle } from "lucide-react"
 
 import { Header } from "@/components/base/header"
 import { Sidebar } from "@/components/base/sidebar"
@@ -78,12 +78,7 @@ export function Layout() {
         <Sidebar />
         <main className="min-w-0 flex-1 px-4 py-6 sm:px-8 lg:px-10">
           <div className="mx-auto w-full max-w-[1600px] space-y-7">
-            <header className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
-              <div>
-                <div className="mb-3 flex items-center gap-2 text-sm font-medium text-primary"><Activity className="size-4" /> Zentmonitor</div>
-                <h1 className="text-3xl font-semibold tracking-tight">Devices</h1>
-                <p className="mt-2 text-sm text-muted-foreground">All monitored devices, in one clear view.</p>
-              </div>
+            <header className="flex justify-end">
               <button className="inline-flex items-center justify-center gap-2 rounded-md border bg-background px-3.5 py-2 text-sm font-medium shadow-xs transition-colors hover:bg-accent disabled:opacity-50" onClick={() => void load()} disabled={loading}>
                 <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} /> Refresh
               </button>

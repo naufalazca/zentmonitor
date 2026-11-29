@@ -1,5 +1,5 @@
-import { Layout } from "@/components/base/layout"
+import { redirect } from "next/navigation"
 
 export default function Page() {
-  return <Layout />
+  redirect("/dashboard")
 }
