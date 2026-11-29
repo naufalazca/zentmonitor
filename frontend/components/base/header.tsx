@@ -48,7 +48,9 @@ export function Header() {
           </div>
           <Button
             className="ml-auto"
-            aria-label={isDark ? "Switch to light theme" : "Switch to dark theme"}
+            aria-label={
+              isDark ? "Switch to light theme" : "Switch to dark theme"
+            }
             aria-pressed={isDark}
             size="icon"
             variant="ghost"

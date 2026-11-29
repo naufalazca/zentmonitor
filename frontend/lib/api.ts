@@ -11,6 +11,12 @@ export type Target = {
   created_at: string
 }
 
+export type MetricGroup = {
+  group: string
+  label: string
+  metrics: { name: string; display: string }[]
+}
+
 export type Metric = {
   target_id: string
   metric: string
@@ -47,21 +53,35 @@ async function get<T>(path: string): Promise<T> {
 }
 
 export async function fetchLatestMetrics(targetId: string): Promise<Metric[]> {
-  const body = await get<unknown>(`/api/metrics/latest?target_id=${encodeURIComponent(targetId)}`)
+  const body = await get<unknown>(
+    `/api/metrics/latest?target_id=${encodeURIComponent(targetId)}`
+  )
   if (!Array.isArray(body)) throw new Error("Invalid API response")
   return body as Metric[]
 }
 
+export async function fetchAvailableMetrics(
+  targetId: string
+): Promise<MetricGroup[]> {
+  const body = await get<unknown>(
+    `/api/metrics/available?target_id=${encodeURIComponent(targetId)}`
+  )
+  if (!Array.isArray(body)) throw new Error("Invalid API response")
+  return body as MetricGroup[]
+}
+
 export async function fetchMetrics(params: {
   targetId: string
-  metric: string
+  metric: string | string[]
   from: string
   to: string
   limit?: number
 }): Promise<Metric[]> {
   const query = new URLSearchParams({
     target_id: params.targetId,
-    metric: params.metric,
+    metric: Array.isArray(params.metric)
+      ? params.metric.join(",")
+      : params.metric,
     from: params.from,
     to: params.to,
     limit: String(params.limit ?? 5000),

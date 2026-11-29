@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"strings"
 
 	"zentmonitor/models"
 )
@@ -15,6 +16,11 @@ func NewMetricService(db *models.DB) *MetricService {
 }
 
 func (s *MetricService) Query(ctx context.Context, f models.MetricFilter) ([]models.Metric, error) {
+	parts := strings.Split(f.Metric, ",")
+	for i := range parts {
+		parts[i] = strings.TrimSpace(parts[i])
+	}
+	f.Metric = strings.Join(parts, ",")
 	list, err := s.db.QueryMetrics(ctx, f)
 	if err != nil {
 		return nil, err

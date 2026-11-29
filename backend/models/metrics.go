@@ -54,13 +54,17 @@ func (s *DB) QueryMetrics(ctx context.Context, f MetricFilter) ([]Metric, error)
 	}
 	rows, err := s.pool.Query(ctx, `
 		SELECT target_id, metric, value, labels, ts
-		FROM metrics
-		WHERE ($1 = '' OR target_id::text = $1)
-		  AND ($2 = '' OR metric = $2)
-		  AND ($3::timestamptz IS NULL OR ts >= $3)
-		  AND ($4::timestamptz IS NULL OR ts <= $4)
-		ORDER BY ts DESC
-		LIMIT $5`,
+		FROM (
+			SELECT target_id, metric, value, labels, ts,
+				ROW_NUMBER() OVER (PARTITION BY metric ORDER BY ts DESC) AS rn
+			FROM metrics
+			WHERE ($1 = '' OR target_id::text = $1)
+			  AND ($2 = '' OR metric = ANY(string_to_array($2, ',')))
+			  AND ($3::timestamptz IS NULL OR ts >= $3)
+			  AND ($4::timestamptz IS NULL OR ts <= $4)
+		) t
+		WHERE rn <= $5
+		ORDER BY ts DESC`,
 		f.TargetID, f.Metric, nullableTime(f.From), nullableTime(f.To), f.Limit)
 	if err != nil {
 		return nil, err

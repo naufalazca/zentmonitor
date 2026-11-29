@@ -53,7 +53,10 @@ export function Sidebar({ className }: SidebarProps) {
             <span className="flex-1 text-left">Devices</span>
             <ChevronDown
               aria-hidden="true"
-              className={cn("size-4 transition-transform", !open && "-rotate-90")}
+              className={cn(
+                "size-4 transition-transform",
+                !open && "-rotate-90"
+              )}
             />
           </button>
 
@@ -74,7 +77,9 @@ export function Sidebar({ className }: SidebarProps) {
                     key={item.label}
                   >
                     {item.label}
-                    <span className="text-[10px] tracking-wide uppercase">Soon</span>
+                    <span className="text-[10px] tracking-wide uppercase">
+                      Soon
+                    </span>
                   </span>
                 )
               )}
@@ -88,17 +93,23 @@ export function Sidebar({ className }: SidebarProps) {
           <span className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm text-muted-foreground">
             <Gauge aria-hidden="true" className="size-4" />
             Performance
-            <span className="ml-auto text-[10px] tracking-wide uppercase">Soon</span>
+            <span className="ml-auto text-[10px] tracking-wide uppercase">
+              Soon
+            </span>
           </span>
           <span className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm text-muted-foreground">
             <Bell aria-hidden="true" className="size-4" />
             Alerts
-            <span className="ml-auto text-[10px] tracking-wide uppercase">Soon</span>
+            <span className="ml-auto text-[10px] tracking-wide uppercase">
+              Soon
+            </span>
           </span>
           <span className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm text-muted-foreground">
             <Network aria-hidden="true" className="size-4" />
             Integrations
-            <span className="ml-auto text-[10px] tracking-wide uppercase">Soon</span>
+            <span className="ml-auto text-[10px] tracking-wide uppercase">
+              Soon
+            </span>
           </span>
         </div>
 
@@ -106,7 +117,9 @@ export function Sidebar({ className }: SidebarProps) {
           <span className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm text-muted-foreground">
             <SlidersHorizontal aria-hidden="true" className="size-4" />
             Settings
-            <span className="ml-auto text-[10px] tracking-wide uppercase">Soon</span>
+            <span className="ml-auto text-[10px] tracking-wide uppercase">
+              Soon
+            </span>
           </span>
         </div>
       </nav>

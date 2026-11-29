@@ -67,13 +67,7 @@ func interfaceSelector(ids []string) map[string]bool {
 
 // hostResGroup classifies a hostResources metric name into its poll group.
 func hostResGroup(name string) string {
-	switch {
-	case name == "hrProcessorLoad":
-		return "cpu"
-	case strings.HasPrefix(name, "hrMemory"), strings.HasPrefix(name, "hrDisk"), strings.HasPrefix(name, "hrStorage"):
-		return "memory"
-	}
-	return ""
+	return snmpoid.HostResGroup(name)
 }
 
 type snmpCollector struct{}

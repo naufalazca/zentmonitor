@@ -41,6 +41,7 @@ func NewRouter(s *Server) http.Handler {
 		r.Route("/metrics", func(r chi.Router) {
 			r.Get("/", s.queryMetrics)
 			r.Get("/latest", s.latestMetrics)
+			r.Get("/available", s.availableMetrics)
 		})
 
 		r.Post("/discover", s.discover)

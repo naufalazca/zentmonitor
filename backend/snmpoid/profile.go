@@ -44,6 +44,7 @@ type Table struct {
 }
 
 var profiles = map[string]Profile{}
+var metricGroups = map[string]string{}
 
 func init() {
 	entries, err := fs.ReadDir(profileFS, ".")
@@ -66,7 +67,29 @@ func init() {
 			p.Vendor = e.Name()
 		}
 		profiles[p.Vendor] = p
+		for _, m := range p.Metrics {
+			if m.Group != "" {
+				metricGroups[m.Name] = m.Group
+			}
+		}
 	}
+}
+
+func HostResGroup(name string) string {
+	switch {
+	case name == "hrProcessorLoad":
+		return "cpu"
+	case strings.HasPrefix(name, "hrMemory"), strings.HasPrefix(name, "hrDisk"), strings.HasPrefix(name, "hrStorage"):
+		return "memory"
+	}
+	return ""
+}
+
+func GroupFor(name string) string {
+	if group := metricGroups[name]; group != "" {
+		return group
+	}
+	return HostResGroup(name)
 }
 
 func ProfileFor(vendor string) (Profile, bool) {

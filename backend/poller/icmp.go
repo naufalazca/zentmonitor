@@ -105,8 +105,6 @@ func pingMetrics(stats *probing.Statistics) []models.Metric {
 		{Metric: "icmp.rtt_stddev_ms", Value: stddev},
 		{Metric: "icmp.jitter_ms", Value: jitter(stats.Rtts)},
 		{Metric: "icmp.loss_pct", Value: stats.PacketLoss},
-		{Metric: "icmp.sent", Value: float64(stats.PacketsSent)},
-		{Metric: "icmp.recv", Value: float64(stats.PacketsRecv)},
 		{Metric: "icmp.up", Value: up},
 	}
 }

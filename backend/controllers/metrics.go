@@ -39,6 +39,20 @@ func (s *Server) queryMetrics(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list)
 }
 
+func (s *Server) availableMetrics(w http.ResponseWriter, r *http.Request) {
+	targetID := r.URL.Query().Get("target_id")
+	if targetID == "" {
+		writeError(w, http.StatusBadRequest, "target_id is required")
+		return
+	}
+	list, err := s.Metrics.Available(r.Context(), targetID)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
 func (s *Server) latestMetrics(w http.ResponseWriter, r *http.Request) {
 	list, err := s.Metrics.Latest(r.Context(), r.URL.Query().Get("target_id"))
 	if err != nil {

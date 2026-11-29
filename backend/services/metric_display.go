@@ -53,8 +53,6 @@ var metricDisplay = map[string]string{
 	"icmp.jitter_ms":     "Jitter",
 	"icmp.loss_pct":      "Packet Loss (%)",
 	"icmp.up":            "Reachable",
-	"icmp.sent":          "Packets Sent",
-	"icmp.recv":          "Packets Received",
 }
 
 var (
