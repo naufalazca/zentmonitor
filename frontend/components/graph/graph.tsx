@@ -2,16 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { RefreshCw } from "lucide-react"
-import {
-  CartesianGrid,
-  Legend,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts"
 
 import {
   fetchAvailableMetrics,
@@ -22,145 +12,33 @@ import {
   type MetricGroup,
 } from "@/lib/api"
 
+import {
+  ChartGrid,
+  formatBytes,
+  hiddenMetrics,
+  isTotalBytes,
+  opticalMetrics,
+  type ChartSpec,
+} from "./chart"
+import { buildSystemCharts } from "./system_graph"
+import { buildCpuCharts } from "./cpu_graph"
+import { buildMemoryCharts } from "./memory_graph"
+import { buildInterfaceCharts } from "./interface_graph"
+import { buildHealthCharts } from "./health_graph"
+import { buildOtherCharts } from "./other_graph"
+
 const ranges = [
   { label: "1h", value: 60 * 60 * 1000 },
   { label: "6h", value: 6 * 60 * 60 * 1000 },
   { label: "24h", value: 24 * 60 * 60 * 1000 },
 ] as const
 
-const hiddenMetrics = new Set([
-  "icmp.sent",
-  "icmp.recv",
-  "icmp.up",
-  "sysUpTime",
-  "mtxrHlProcessorFrequency",
-])
-
-const colors = [
-  "#2563eb",
-  "#7c3aed",
-  "#db2777",
-  "#0891b2",
-  "#ca8a04",
-  "#dc2626",
-  "#16a34a",
-  "#ea580c",
-]
-
-function seriesName(metric: Metric) {
-  const labels = metric.labels ?? {}
-  const name =
-    typeof labels.name === "string"
-      ? labels.name
-      : labels.ifIndex !== undefined
-        ? `Interface ${String(labels.ifIndex)}`
-        : ""
-  return name
-    ? `${metric.display || metric.metric} · ${name}`
-    : metric.display || metric.metric
-}
-
-function isCounter(metric: string) {
-  // ifInOctets/ifOutOctets are converted to bps by the poller before storage,
-  // so they must not be diffed again here. Errors are still raw counters.
-  return ["ifInErrors", "ifOutErrors"].includes(metric)
-}
-
-function isTotalBytes(metric: string) {
-  return /(?:Total|Used)Bytes$/.test(metric)
-}
-
-function ratePoints(metrics: Metric[]) {
-  const bySeries = new Map<string, Metric[]>()
-  for (const point of metrics) {
-    const id = String(point.labels?.ifIndex ?? "")
-    bySeries.set(`${point.metric}|${id}`, [
-      ...(bySeries.get(`${point.metric}|${id}`) ?? []),
-      point,
-    ])
-  }
-  return [...bySeries.values()].flatMap((series) => {
-    const sorted = [...series].sort(
-      (a, b) => Date.parse(a.ts) - Date.parse(b.ts)
-    )
-    if (!sorted.length || !isCounter(sorted[0].metric)) return sorted
-    return sorted.map((point, index) => {
-      if (index === 0) return { ...point, value: 0 }
-      const seconds =
-        (Date.parse(point.ts) - Date.parse(sorted[index - 1].ts)) / 1000
-      const delta =
-        point.value >= sorted[index - 1].value
-          ? point.value - sorted[index - 1].value
-          : point.value
-      return { ...point, value: seconds > 0 ? delta / seconds : 0 }
-    })
-  })
-}
-
-function makeChart(metrics: Metric[]) {
-  const keys = new Map<string, { key: string; label: string }>()
-  const data = new Map<number, Record<string, number>>()
-  for (const point of ratePoints(metrics).sort(
-    (a, b) => Date.parse(a.ts) - Date.parse(b.ts)
-  )) {
-    const labels = point.labels ?? {}
-    const identity =
-      labels.ifIndex !== undefined
-        ? String(labels.ifIndex)
-        : JSON.stringify(labels)
-    const key = `${point.metric}|${identity}`
-    const series = keys.get(key) ?? {
-      key: `series_${keys.size}`,
-      label: seriesName(point),
-    }
-    keys.set(key, series)
-    const timestamp = Date.parse(point.ts)
-    data.set(timestamp, {
-      ...(data.get(timestamp) ?? {}),
-      timestamp,
-      [series.key]: point.value,
-    })
-  }
-  return { data: [...data.values()], series: [...keys.values()] }
-}
-
-function formatTime(value: number) {
-  return new Intl.DateTimeFormat(undefined, {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(value)
-}
-
-function formatValue(value: number) {
-  const units = ["", "k", "M", "G", "T"]
-  let scaled = Math.abs(value)
-  let unit = 0
-  while (scaled >= 1000 && unit < units.length - 1) {
-    scaled /= 1000
-    unit++
-  }
-  return `${value < 0 ? "-" : ""}${scaled.toFixed(scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2).replace(/\\.?0+$/, "")} ${units[unit]}`.trim()
-}
-
-function formatBytes(value: number) {
-  const units = ["B", "KB", "MB", "GB", "TB"]
-  let scaled = Math.abs(value)
-  let unit = 0
-  while (scaled >= 1024 && unit < units.length - 1) {
-    scaled /= 1024
-    unit++
-  }
-  const text = scaled.toFixed(scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2)
-  return `${value < 0 ? "-" : ""}${text} ${units[unit]}`
-}
-
-function formatChartValue(groupName: string, value: number) {
-  if (/traffic/i.test(groupName)) return `${formatValue(value)}bps`
-  if (/bytes/i.test(groupName)) return `${formatValue(value * 8)}bps`
-  if (!/latency|jitter/i.test(groupName)) return formatValue(value)
-  const milliseconds = value > 1000 ? value / 1e6 : value
-  const decimals = milliseconds < 1 ? 3 : 2
-  return `${milliseconds.toFixed(decimals)} ms`
+const builders: Record<string, (points: Metric[]) => ChartSpec[]> = {
+  system: buildSystemCharts,
+  cpu: buildCpuCharts,
+  memory: buildMemoryCharts,
+  health: buildHealthCharts,
+  other: buildOtherCharts,
 }
 
 export function Graph() {
@@ -301,6 +179,33 @@ export function Graph() {
         up: point.value === 1,
       }))
   }, [points, selectedInterfaces, interfaces])
+  const speeds = useMemo(() => {
+    // ifHighSpeed (already converted to bps by backend) wins; ifSpeed is the
+    // 32-bit fallback that saturates near 4.29 Gbps on 10G+ links.
+    const latest = new Map<string, { point: Metric; high: boolean }>()
+    for (const point of points) {
+      if (point.metric !== "ifSpeed" && point.metric !== "ifHighSpeed") continue
+      const id = String(point.labels?.ifIndex ?? "")
+      if (!id || !selectedInterfaces.includes(id)) continue
+      const high = point.metric === "ifHighSpeed"
+      const current = latest.get(id)
+      if (
+        !current ||
+        (high && !current.high) ||
+        (high === current.high && Date.parse(point.ts) > Date.parse(current.point.ts))
+      )
+        latest.set(id, { point, high })
+    }
+    return [...latest.entries()]
+      .sort(([a], [b]) => Number(a) - Number(b))
+      .map(([id, { point }]) => ({
+        id,
+        label:
+          interfaces.find(([interfaceId]) => interfaceId === id)?.[1] ??
+          `Interface ${id}`,
+        speed: point.value,
+      }))
+  }, [points, selectedInterfaces, interfaces])
   const reachable = useMemo(() => {
     const latest = points
       .filter((point) => point.metric === "icmp.up")
@@ -319,126 +224,6 @@ export function Graph() {
         : []
     })
   }, [points])
-  const speeds = useMemo(() => {
-    const latest = new Map<string, Metric>()
-    for (const point of points) {
-      if (point.metric !== "ifSpeed") continue
-      const id = String(point.labels?.ifIndex ?? "")
-      if (!id || !selectedInterfaces.includes(id)) continue
-      const current = latest.get(id)
-      if (!current || Date.parse(point.ts) > Date.parse(current.ts))
-        latest.set(id, point)
-    }
-    return [...latest.entries()]
-      .sort(([a], [b]) => Number(a) - Number(b))
-      .map(([id, point]) => ({
-        id,
-        label:
-          interfaces.find(([interfaceId]) => interfaceId === id)?.[1] ??
-          `Interface ${id}`,
-        speed: point.value,
-      }))
-  }, [points, selectedInterfaces, interfaces])
-  const groups = useMemo(() => {
-    const grouped = new Map<string, Metric[]>()
-    for (const point of points) {
-      if (
-        hiddenMetrics.has(point.metric) ||
-        isTotalBytes(point.metric) ||
-        ["mtxrHlPowerSupplyState", "mtxrHlBackupPowerSupplyState"].includes(
-          point.metric
-        )
-      )
-        continue
-      const group = metricGroups.get(point.metric) ?? "other"
-      if (!selectedGroups.includes(group)) continue
-      if (group === "interfaces") {
-        const ifIndex = point.labels?.ifIndex
-        if (
-          ifIndex === undefined ||
-          !selectedInterfaces.includes(String(ifIndex))
-        )
-          continue
-      }
-      if (
-        group === "interfaces" &&
-        ["ifSpeed", "ifOperStatus"].includes(point.metric)
-      )
-        continue
-      if (
-        [
-          "icmp.rtt_avg_ms",
-          "icmp.rtt_min_ms",
-          "icmp.rtt_max_ms",
-          "icmp.rtt_stddev_ms",
-        ].includes(point.metric)
-      ) {
-        grouped.set("latency", [...(grouped.get("latency") ?? []), point])
-      } else if (point.metric === "icmp.jitter_ms") {
-        grouped.set("jitter", [...(grouped.get("jitter") ?? []), point])
-      } else if (point.metric === "icmp.loss_pct") {
-        grouped.set("packetLoss", [...(grouped.get("packetLoss") ?? []), point])
-      } else if (
-        ["mtxrHlFanSpeed1", "mtxrHlFanSpeed2"].includes(point.metric)
-      ) {
-        grouped.set("fans", [...(grouped.get("fans") ?? []), point])
-      } else if (point.metric === "mtxrHlProcessorTemperature") {
-        grouped.set("cpuTemperature", [
-          ...(grouped.get("cpuTemperature") ?? []),
-          point,
-        ])
-      } else {
-        const key =
-          group === "interfaces" &&
-          ["ifInErrors", "ifOutErrors"].includes(point.metric)
-            ? "errorRates"
-            : group === "interfaces" &&
-                ["ifInOctets", "ifOutOctets"].includes(point.metric)
-              ? "traffic"
-              : group === "interfaces"
-                ? point.metric
-                : group === "memory"
-                  ? point.display || point.metric
-                  : group
-        grouped.set(key, [...(grouped.get(key) ?? []), point])
-      }
-    }
-    return [...grouped.entries()].map(([name, values]) => ({
-      name:
-        name === "errorRates"
-          ? "Error Rates"
-          : name === "traffic"
-            ? "Traffic"
-            : name === "latency"
-              ? "Latency"
-              : name === "jitter"
-                ? "Jitter"
-                : name === "packetLoss"
-                  ? "Packet Loss"
-                  : name === "fans"
-                    ? "Fans"
-                    : name === "cpuTemperature"
-                      ? "CPU Temperature"
-                      : name === "interfaces"
-                        ? "Interfaces"
-                        : name === "other"
-                          ? "Other"
-                          : values[0]?.display ||
-                            availableGroups.find(
-                              (group) => group.group === name
-                            )?.label ||
-                            name,
-      chart: makeChart(values),
-    }))
-  }, [
-    points,
-    selectedGroups,
-    selectedInterfaces,
-    metricGroups,
-    availableGroups,
-  ])
-  const selectedDevice = devices.find((device) => device.id === targetId)
-
   const capacities = useMemo(() => {
     const latest = new Map<string, Metric>()
     for (const point of points) {
@@ -465,6 +250,30 @@ export function Graph() {
       (a.total ?? 0) < (b.total ?? 0) ? 1 : -1
     )
   }, [points])
+
+  // Route each point to its owning group; optical is lifted into interfaces.
+  const charts = useMemo(() => {
+    const byGroup = new Map<string, Metric[]>()
+    for (const point of points) {
+      const group = opticalMetrics.has(point.metric)
+        ? "interfaces"
+        : (metricGroups.get(point.metric) ?? "other")
+      if (!selectedGroups.includes(group)) continue
+      byGroup.set(group, [...(byGroup.get(group) ?? []), point])
+    }
+    const out: ChartSpec[] = []
+    for (const [group, groupPoints] of byGroup) {
+      if (group === "interfaces") {
+        out.push(...buildInterfaceCharts(groupPoints, selectedInterfaces))
+      } else {
+        const build = builders[group]
+        if (build) out.push(...build(groupPoints))
+      }
+    }
+    return out
+  }, [points, selectedGroups, selectedInterfaces, metricGroups])
+
+  const selectedDevice = devices.find((device) => device.id === targetId)
 
   return (
     <section className="space-y-5">
@@ -587,13 +396,50 @@ export function Graph() {
                     </label>
                   ))}
                 </div>
+                {(statuses.length > 0 || speeds.length > 0) && (
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {interfaces
+                      .filter(
+                        ([id]) =>
+                          statuses.some((item) => item.id === id) ||
+                          speeds.some((item) => item.id === id)
+                      )
+                      .map(([id, label]) => {
+                        const status = statuses.find((item) => item.id === id)
+                        const speed = speeds.find((item) => item.id === id)
+                        return (
+                          <div
+                            className="rounded-md border px-3 py-3 text-sm"
+                            key={id}
+                          >
+                            <p className="font-medium">{label}</p>
+                            <p className="mt-1 text-muted-foreground">
+                              Speed:{" "}
+                              {speed
+                                ? `${(speed.speed / 1000000000).toFixed(0)} Gbps`
+                                : "-"}
+                            </p>
+                            <p className="mt-1 text-muted-foreground">
+                              Status:{" "}
+                              <span
+                                className={
+                                  status?.up
+                                    ? "font-semibold text-green-600"
+                                    : "font-semibold text-red-600"
+                                }
+                              >
+                                {status?.up ? "UP" : "DOWN"}
+                              </span>
+                            </p>
+                          </div>
+                        )
+                      })}
+                  </div>
+                )}
               </div>
             )}
           {selectedGroups.includes("health") &&
-            (statuses.length > 0 ||
-              speeds.length > 0 ||
-              hasReachable ||
-              healthStates.length > 0) && (
+            (hasReachable || healthStates.length > 0) && (
               <div className="mt-4 grid gap-3 border-t pt-4 sm:grid-cols-2 lg:grid-cols-3">
                 {healthStates.map(({ label, value }) => (
                   <div
@@ -616,42 +462,6 @@ export function Graph() {
                     </p>
                   </div>
                 )}
-                {interfaces
-                  .filter(
-                    ([id]) =>
-                      statuses.some((item) => item.id === id) ||
-                      speeds.some((item) => item.id === id)
-                  )
-                  .map(([id, label]) => {
-                    const status = statuses.find((item) => item.id === id)
-                    const speed = speeds.find((item) => item.id === id)
-                    return (
-                      <div
-                        className="rounded-md border px-3 py-3 text-sm"
-                        key={id}
-                      >
-                        <p className="font-medium">{label}</p>
-                        <p className="mt-1 text-muted-foreground">
-                          Speed:{" "}
-                          {speed
-                            ? `${(speed.speed / 1000000000).toFixed(0)} Gbps`
-                            : "-"}
-                        </p>
-                        <p className="mt-1 text-muted-foreground">
-                          Status:{" "}
-                          <span
-                            className={
-                              status?.up
-                                ? "font-semibold text-green-600"
-                                : "font-semibold text-red-600"
-                            }
-                          >
-                            {status?.up ? "UP" : "DOWN"}
-                          </span>
-                        </p>
-                      </div>
-                    )
-                  })}
               </div>
             )}
           {!availableGroups.length && (
@@ -692,97 +502,16 @@ export function Graph() {
           })}
         </div>
       )}
-      {!groups.length ? (
+      {!charts.length ? (
         <div className="grid gap-5 xl:grid-cols-2">
           <div className="flex min-h-[392px] items-center justify-center rounded-xl border bg-background px-5 text-center text-sm text-muted-foreground">
-            {loading ? "Loading metric data…" : "Belum ada metric untuk device ini"}
+            {loading
+              ? "Loading metric data…"
+              : "Belum ada metric untuk device ini"}
           </div>
         </div>
       ) : (
-        <div className="grid gap-5 xl:grid-cols-2">
-          {groups.map(({ name, chart }) => (
-            <article
-              className="min-w-0 overflow-hidden rounded-xl border bg-background shadow-xs"
-              key={name}
-            >
-              <div className="border-b px-5 py-4">
-                <h2 className="font-semibold">{name}</h2>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {chart.series.length} series
-                </p>
-              </div>
-              <div className="h-[320px] w-full p-4">
-                <ResponsiveContainer height="100%" width="100%">
-                  <LineChart
-                    data={chart.data}
-                    margin={{ top: 8, right: 12, left: 4, bottom: 8 }}
-                  >
-                    <CartesianGrid
-                      stroke="var(--border)"
-                      strokeDasharray="3 3"
-                    />
-                    <XAxis
-                      dataKey="timestamp"
-                      domain={["dataMin", "dataMax"]}
-                      tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
-                      tickFormatter={formatTime}
-                      tickLine={{ stroke: "var(--muted-foreground)" }}
-                      type="number"
-                    />
-                    <YAxis
-                      tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
-                      tickFormatter={(value) =>
-                        formatChartValue(name, Number(value))
-                      }
-                      tickLine={{ stroke: "var(--muted-foreground)" }}
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: "var(--popover)",
-                        border: "1px solid var(--border)",
-                        borderRadius: "8px",
-                        color: "var(--popover-foreground)",
-                        boxShadow: "0 4px 12px rgb(0 0 0 / 15%)",
-                      }}
-                      cursor={{
-                        stroke: "var(--muted-foreground)",
-                        strokeDasharray: "4 4",
-                      }}
-                      formatter={(value, series) => [
-                        formatChartValue(name, Number(value)),
-                        String(series),
-                      ]}
-                      itemStyle={{ color: "var(--popover-foreground)" }}
-                      labelFormatter={(value) => formatTime(Number(value))}
-                      labelStyle={{
-                        color: "var(--muted-foreground)",
-                        fontWeight: 600,
-                      }}
-                    />
-                    <Legend />
-                    {chart.series.map((series, index) => (
-                      <Line
-                        dataKey={series.key}
-                        dot={false}
-                        key={series.key}
-                        name={series.label}
-                        stroke={
-                          name === "Traffic"
-                            ? series.label.startsWith("RX")
-                              ? "#16a34a"
-                              : "#f97316"
-                            : colors[index % colors.length]
-                        }
-                        strokeWidth={2}
-                        type="monotone"
-                      />
-                    ))}
-                  </LineChart>
-                </ResponsiveContainer>
-              </div>
-            </article>
-          ))}
-        </div>
+        <ChartGrid charts={charts} />
       )}
     </section>
   )
