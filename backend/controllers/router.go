@@ -1,15 +1,19 @@
 package controllers
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"zentmonitor/models"
+	"zentmonitor/poller"
 	"zentmonitor/services"
 )
 
@@ -20,15 +24,24 @@ type Server struct {
 	Credentials  *services.OLTCredentialService
 	AuthUsername string
 	AuthPassword string
+
+	DBHealth     func(context.Context) models.DBHealth
+	PollerHealth func(time.Time) poller.PollerHealth
+	HTTP         *httpMetrics
 }
 
-func NewRouter(s *Server, webDir string) http.Handler {
+func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 	r.Use(corsDev)
+	if hm == nil {
+		hm = NewHTTPMetrics()
+	}
+	// Placed before basicAuth so rejected 401s are counted too.
+	r.Use(hm.middleware)
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
@@ -75,6 +88,7 @@ func NewRouter(s *Server, webDir string) http.Handler {
 			})
 
 			r.Post("/discover", s.discover)
+			r.Get("/monitoring", s.monitoring)
 		})
 	})
 

@@ -147,6 +147,7 @@ DB tidak diekspos publik; untuk admin/psql akses lewat `127.0.0.1:5433`
 | GET/PUT/DELETE | `/api/targets/{id}` | read / update / delete |
 | GET | `/api/metrics?target_id=&metric=&from=&to=&limit=` | time-series (RFC3339 times) |
 | GET | `/api/metrics/latest?target_id=` | latest value per metric |
+| GET | `/api/monitoring` | server/database/poller health snapshot (always 200) |
 | GET/POST | `/api/olt-credentials` | list / create OLT credentials |
 | GET/PUT/DELETE | `/api/olt-credentials/{id}` | read / update / delete |
 
@@ -245,6 +246,11 @@ to the OLT, not to the database.
   different runtime (e.g. a separate standalone server) instead of this binary.
 - `metrics` becomes a TimescaleDB hypertable when the extension is available;
   otherwise it stays a plain Postgres table (same migration works on both).
+- `/api/monitoring` (UI at `/monitoring`) reports HTTP/runtime load, request and
+  error rates, database health and poller freshness. Metrics are in-memory and
+  reset on restart. It always answers 200 with `status: "ok" | "degraded"`; the
+  poller is degraded until it has completed a poll and whenever no target has
+  polled within `max(2×interval, 2m)`.
 - Migration files use a sequential prefix (`00001_...`); add new ones with
   `goose create <name> sql` if the goose CLI is installed, or follow the same
   numbering.

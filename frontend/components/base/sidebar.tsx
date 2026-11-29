@@ -131,13 +131,20 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
         <p className="px-3 pb-2 text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
           Monitoring
         </p>
-        <span className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm text-muted-foreground">
+        <Link
+          aria-current={pathname === "/monitoring" ? "page" : undefined}
+          className={cn(
+            "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+            pathname === "/monitoring"
+              ? "bg-primary/10 font-semibold text-primary hover:bg-primary/15"
+              : "font-medium text-foreground"
+          )}
+          href="/monitoring"
+          onClick={onNavigate}
+        >
           <Gauge aria-hidden="true" className="size-4" />
-          Performance
-          <span className="ml-auto text-[10px] tracking-wide uppercase">
-            Soon
-          </span>
-        </span>
+          Monitoring
+        </Link>
         <span className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm text-muted-foreground">
           <Bell aria-hidden="true" className="size-4" />
           Alerts

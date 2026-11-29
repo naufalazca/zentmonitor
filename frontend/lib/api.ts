@@ -184,6 +184,37 @@ async function get<T>(path: string): Promise<T> {
   return send<T>("GET", path)
 }
 
+export type MonitoringResponse = {
+  status: "ok" | "degraded"
+  timestamp: string
+  server: {
+    goroutines: number
+    heap_alloc_mb: number
+    in_flight: number
+    total_requests: number
+    uptime_seconds: number
+  }
+  requests: { per_second: number; error_rate: number }
+  database: {
+    reachable: boolean
+    latency_ms: number
+    timescaledb: boolean
+    metrics_hypertable: boolean
+    error?: string
+  }
+  poller: {
+    running: boolean
+    workers: number
+    last_poll_at: string | null
+    interval_seconds: number
+    healthy: boolean
+  }
+}
+
+export async function fetchMonitoring(): Promise<MonitoringResponse> {
+  return get<MonitoringResponse>("/api/monitoring")
+}
+
 export async function fetchLatestMetrics(targetId: string): Promise<Metric[]> {
   const body = await get<unknown>(
     `/api/metrics/latest?target_id=${encodeURIComponent(targetId)}`

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"zentmonitor/models"
@@ -30,6 +31,10 @@ type Poller struct {
 	reloadCh   chan struct{}
 	mu         sync.Mutex
 	previous   map[string]metricSample
+
+	running      atomic.Bool
+	lastPollUnix atomic.Int64
+	intervalSecs atomic.Int64
 }
 
 type metricSample struct {
@@ -38,7 +43,7 @@ type metricSample struct {
 }
 
 func New(store Store, workers int) *Poller {
-	return &Poller{
+	p := &Poller{
 		store:      store,
 		workers:    workers,
 		log:        slog.Default(),
@@ -46,6 +51,8 @@ func New(store Store, workers int) *Poller {
 		reloadCh:   make(chan struct{}, 1),
 		previous:   make(map[string]metricSample),
 	}
+	p.intervalSecs.Store(60)
+	return p
 }
 
 // Reload asks the running engine to re-read targets. Non-blocking and coalesced.
@@ -58,6 +65,9 @@ func (p *Poller) Reload() {
 
 // Run blocks until ctx is cancelled.
 func (p *Poller) Run(ctx context.Context) error {
+	p.running.Store(true)
+	defer p.running.Store(false)
+
 	targets, err := p.store.ListTargets(ctx)
 	if err != nil {
 		return err
@@ -73,6 +83,7 @@ func (p *Poller) Run(ctx context.Context) error {
 		tmap[t.ID] = t
 		next[t.ID] = now
 	}
+	p.trackInterval(tmap)
 
 	jobs := make(chan models.Target, p.workers*2)
 	var wg sync.WaitGroup
@@ -147,6 +158,7 @@ func (p *Poller) reload(ctx context.Context, tmap map[string]models.Target, next
 	p.mu.Lock()
 	prunePrevious(p.previous, active)
 	p.mu.Unlock()
+	p.trackInterval(tmap)
 	return nil
 }
 
@@ -236,7 +248,24 @@ func (p *Poller) pollOne(ctx context.Context, t models.Target) {
 	defer icancel()
 	if err := p.store.InsertMetrics(ictx, rates); err != nil {
 		p.log.Warn("insert metrics failed", "target", t.ID, "err", err)
+		return
 	}
+	p.lastPollUnix.Store(time.Now().UnixNano())
+}
+
+// trackInterval records the fastest active target interval so health can judge
+// staleness. No active targets keeps the documented 60s default.
+func (p *Poller) trackInterval(tmap map[string]models.Target) {
+	min := 0
+	for _, t := range tmap {
+		if min == 0 || t.IntervalSeconds < min {
+			min = t.IntervalSeconds
+		}
+	}
+	if min <= 0 {
+		min = 60
+	}
+	p.intervalSecs.Store(int64(min))
 }
 
 // targetInterfaceAllowlist returns the ifIndex allowlist of a target config.
@@ -261,4 +290,36 @@ func normalize(t models.Target) models.Target {
 		t.TimeoutSeconds = 10
 	}
 	return t
+}
+
+type PollerHealth struct {
+	Running         bool       `json:"running"`
+	Workers         int        `json:"workers"`
+	LastPollAt      *time.Time `json:"last_poll_at"`
+	IntervalSeconds int        `json:"interval_seconds"`
+	Healthy         bool       `json:"healthy"`
+}
+
+// Health reports scheduler liveness and freshness of the last completed poll.
+// A fresh install with no finished poll yet reads as unhealthy on purpose.
+func (p *Poller) Health(now time.Time) PollerHealth {
+	interval := int(p.intervalSecs.Load())
+	if interval <= 0 {
+		interval = 60
+	}
+	h := PollerHealth{
+		Running:         p.running.Load(),
+		Workers:         p.workers,
+		IntervalSeconds: interval,
+	}
+	if nanos := p.lastPollUnix.Load(); nanos != 0 {
+		t := time.Unix(0, nanos)
+		h.LastPollAt = &t
+		threshold := time.Duration(2*interval) * time.Second
+		if threshold < 2*time.Minute {
+			threshold = 2 * time.Minute
+		}
+		h.Healthy = h.Running && now.Sub(t) <= threshold
+	}
+	return h
 }

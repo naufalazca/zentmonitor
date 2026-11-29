@@ -57,6 +57,7 @@ func run() error {
 		}
 	}()
 
+	hm := controllers.NewHTTPMetrics()
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: controllers.NewRouter(&controllers.Server{
@@ -66,7 +67,10 @@ func run() error {
 			Credentials:  services.NewOLTCredentialService(st),
 			AuthUsername: cfg.AuthUsername,
 			AuthPassword: cfg.AuthPassword,
-		}, cfg.WebDir),
+			DBHealth:     st.Health,
+			PollerHealth: p.Health,
+			HTTP:         hm,
+		}, cfg.WebDir, hm),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	serverErr := make(chan error, 1)
