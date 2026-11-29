@@ -1,14 +1,15 @@
-# Override opsional: route traffic `server` lewat NetBird (host network).
+# Override opsional: tambah NetBird client di host network. App tetap bridge.
 # Aktifkan dari deployments/.env:
 #   NETBIRD=true
 #   COMPOSE_PROFILES=netbird
 #   COMPOSE_FILE=docker-compose.yaml:docker-compose.netbird.yaml
 # Lalu tetap `docker compose up -d` dari folder deployments/.
 #
-# Host mode = container berbagi network stack host, jadi traffic keluar
-# mengikuti route yang dipasang netbird-client. Butuh Compose 2.24.4+ untuk
-# tag `!reset` (menghapus `networks:`/`ports:` dari base). Linux VPS only;
-# Docker Desktop macOS/Windows tidak setara.
+# netbird-client pakai network_mode: host supaya route 10.244.1.0/24 terpasang
+# di host. Traffic container bridge -> host -> wt0 mengikuti route itu (butuh
+# ip_forward host, default aktif karena Docker). App tidak diubah: server tetap
+# bridge, HTTP tetap dipublish ke ${HTTP_PORT}, DB tetap 127.0.0.1:${DB_HOST_PORT}.
+# Butuh /dev/net/tun di host (LXC di Proxmox: expose dulu lewat config LXC).
 
 services:
   netbird-client:
@@ -36,28 +37,6 @@ services:
       timeout: 5s
       retries: 5
       start_period: 30s
-
-  timescaledb:
-    network_mode: host
-    networks: !reset []
-    ports: !reset []
-    # Host mode: DB listen 127.0.0.1:5432 (bukan ${DB_HOST_PORT}).
-
-  server:
-    network_mode: host
-    networks: !reset []
-    ports: !reset []
-    environment:
-      # Host mode: pakai port host langsung, `ports:` diabaikan.
-      HTTP_ADDR: ":${HTTP_PORT:-8080}"
-      # DB ada di network stack host yang sama.
-      DATABASE_HOST: 127.0.0.1
-      DATABASE_PORT: "5432"
-    depends_on:
-      timescaledb:
-        condition: service_healthy
-      netbird-client:
-        condition: service_healthy
 
 volumes:
   netbird-client:

@@ -97,9 +97,9 @@ docker compose up -d` (still inside `deployments/`).
 
 ### NetBird (opt-in)
 
-Default mode uses the Compose `backend` network. To route the poller's outbound
-traffic through a NetBird routing peer, switch to host networking with the
-optional override. Both settings live in `deployments/.env`:
+Default mode uses the Compose `backend` network. To let the poller's outbound
+traffic reach a remote subnet through a NetBird routing peer, add the optional
+override. Both settings live in `deployments/.env`:
 
 ```dotenv
 NETBIRD=true
@@ -113,18 +113,20 @@ Then the usual `docker compose up -d`. `NETBIRD` is a human-facing marker only;
 Compose actually reads `COMPOSE_PROFILES` and `COMPOSE_FILE`. Revert all three
 to `false` / empty to go back.
 
-In this mode `server` and `timescaledb` use `network_mode: host`, so:
-- the UI/API listens on `HTTP_PORT` (default 8080),
-- Postgres listens on `127.0.0.1:5432` (`DB_HOST_PORT` no longer applies),
-- an extra `zentmonitor-netbird` container joins the host network and installs
-  the NetBird routes there.
+In this mode only an extra `zentmonitor-netbird` container is added, running on
+the host network so it installs the NetBird routes on the host. The app is
+unchanged: `server` and `timescaledb` stay on the bridge network, so the UI/API
+is still published on `${HTTP_PORT}` and Postgres on `127.0.0.1:${DB_HOST_PORT}`.
+Outbound traffic from `server` goes bridge → host → NetBird route; this relies on
+the host forwarding packets (normally on because Docker enables `ip_forward`).
 
-Notes: requires Compose 2.24.4+ (for `!reset`), Linux host only (Docker Desktop
-on macOS/Windows is not equivalent), and switching modes recreates containers.
-The setup key is single-use; the enrolled identity persists in the
-`netbird-client` volume — do not delete it without generating a new key. In the
-NetBird dashboard add a network for the target subnet and a policy allowing this
-peer to the ports the poller uses; ICMP needs its own allow rule, so a failed
+Notes: requires a working `/dev/net/tun` on the host (inside Proxmox LXC, expose
+it via the LXC config first), Linux host only (Docker Desktop on macOS/Windows is
+not equivalent), and the NetBird peer itself does inbound/routing only if you add
+dashboard policy. The setup key is single-use; the enrolled identity persists in
+the `netbird-client` volume — do not delete it without generating a new key. In
+the NetBird dashboard add a network for the target subnet and a policy allowing
+this peer to the ports the poller uses; ICMP needs its own allow rule, so a failed
 `ping` does not mean the route is down.
 
 The frontend calls the API same-origin by default. `NEXT_PUBLIC_API_BASE_URL` is
