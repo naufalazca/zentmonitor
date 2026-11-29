@@ -46,6 +46,31 @@ async function get<T>(path: string): Promise<T> {
   return body as T
 }
 
+export async function fetchLatestMetrics(targetId: string): Promise<Metric[]> {
+  const body = await get<unknown>(`/api/metrics/latest?target_id=${encodeURIComponent(targetId)}`)
+  if (!Array.isArray(body)) throw new Error("Invalid API response")
+  return body as Metric[]
+}
+
+export async function fetchMetrics(params: {
+  targetId: string
+  metric: string
+  from: string
+  to: string
+  limit?: number
+}): Promise<Metric[]> {
+  const query = new URLSearchParams({
+    target_id: params.targetId,
+    metric: params.metric,
+    from: params.from,
+    to: params.to,
+    limit: String(params.limit ?? 5000),
+  })
+  const body = await get<unknown>(`/api/metrics?${query.toString()}`)
+  if (!Array.isArray(body)) throw new Error("Invalid API response")
+  return body as Metric[]
+}
+
 export async function fetchDevices(): Promise<Device[]> {
   const [targets, metrics] = await Promise.all([
     get<unknown>("/api/targets"),

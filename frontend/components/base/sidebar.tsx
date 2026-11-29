@@ -19,6 +19,7 @@ type SidebarProps = {
 
 const submenus = [
   { label: "Dashboard", href: "/dashboard" },
+  { label: "Graph", href: "/graph" },
   { label: "Availability", href: "#availability" },
   { label: "Incidents", href: "#incidents" },
 ]
@@ -58,8 +59,8 @@ export function Sidebar({ className }: SidebarProps) {
 
           {open && (
             <div className="ml-5 space-y-1 border-l pl-3">
-              {submenus.map((item, index) =>
-                index === 0 ? (
+              {submenus.map((item) =>
+                item.href.startsWith("/") ? (
                   <Link
                     className="flex min-h-10 items-center rounded-md px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     href={item.href}
