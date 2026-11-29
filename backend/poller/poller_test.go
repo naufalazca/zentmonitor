@@ -3,9 +3,35 @@ package poller
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"zentmonitor/models"
 )
+
+func TestOctetRate(t *testing.T) {
+	base := time.Unix(1000, 0)
+	tp := metricSample{value: 8000, ts: base}
+	cases := []struct {
+		name     string
+		prev     metricSample
+		exists   bool
+		raw      float64
+		ts       time.Time
+		wantRate float64
+		wantOK   bool
+	}{
+		{"first poll", metricSample{}, false, 8000, base, 0, false},
+		{"stale ts", tp, true, 9000, base, 0, false},
+		{"counter reset", tp, true, 100, base.Add(time.Second), 0, false},
+		{"normal", tp, true, 9000, base.Add(time.Second), 8000, true},
+	}
+	for _, c := range cases {
+		rate, ok := octetRate(c.prev, c.exists, c.raw, c.ts)
+		if ok != c.wantOK || (ok && rate != c.wantRate) {
+			t.Fatalf("%s: got (%v,%v) want (%v,%v)", c.name, rate, ok, c.wantRate, c.wantOK)
+		}
+	}
+}
 
 func TestPrunePrevious(t *testing.T) {
 	previous := map[string]metricSample{

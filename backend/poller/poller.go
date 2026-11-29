@@ -173,6 +173,20 @@ func prunePrevious(previous map[string]metricSample, active map[string]models.Ta
 	}
 }
 
+// octetRate turns two cumulative octet samples into a bit/s rate. ok=false when
+// no trustworthy rate exists (missing baseline, stale/overlapping timestamp, or
+// a counter reset); callers drop those instead of emitting a fake 0.
+func octetRate(previous metricSample, exists bool, raw float64, ts time.Time) (float64, bool) {
+	if !exists || !ts.After(previous.ts) || raw < previous.value {
+		return 0, false
+	}
+	seconds := ts.Sub(previous.ts).Seconds()
+	if seconds <= 0 {
+		return 0, false
+	}
+	return (raw - previous.value) / seconds * 8, true
+}
+
 func (p *Poller) pollOne(ctx context.Context, t models.Target) {
 	c, ok := p.collectors[t.Kind]
 	if !ok {
@@ -188,29 +202,39 @@ func (p *Poller) pollOne(ctx context.Context, t models.Target) {
 		return
 	}
 	now := time.Now()
-	for i := range ms {
-		ms[i].TargetID = t.ID
-		if ms[i].TS.IsZero() {
-			ms[i].TS = now
+	rates := ms[:0]
+	for _, m := range ms {
+		m.TargetID = t.ID
+		if m.TS.IsZero() {
+			m.TS = now
 		}
-		if ms[i].Metric == "ifInOctets" || ms[i].Metric == "ifOutOctets" {
-			key := t.ID + ":" + ms[i].Metric + ":" + fmt.Sprint(ms[i].Labels["ifIndex"])
+		if m.Metric == "ifInOctets" || m.Metric == "ifOutOctets" {
+			key := t.ID + ":" + m.Metric + ":" + fmt.Sprint(m.Labels["ifIndex"])
+			raw := m.Value
 			p.mu.Lock()
 			previous, exists := p.previous[key]
-			p.previous[key] = metricSample{value: ms[i].Value, ts: ms[i].TS}
-			p.mu.Unlock()
-			if !exists || !ms[i].TS.After(previous.ts) || ms[i].Value < previous.value {
-				ms[i].Value = 0
-			} else {
-				ms[i].Value = (ms[i].Value - previous.value) / ms[i].TS.Sub(previous.ts).Seconds() * 8
+			// Advance the baseline on any forward sample so counter resets and
+			// first polls recover next tick. A non-advancing timestamp is stale
+			// (overlapping poll) and must not clobber the newer baseline.
+			if !exists || m.TS.After(previous.ts) {
+				p.previous[key] = metricSample{value: raw, ts: m.TS}
 			}
+			p.mu.Unlock()
+			// No usable baseline (first poll, reset, stale ts): drop the sample
+			// instead of persisting a fabricated 0 bps that reads as a real dip.
+			rate, ok := octetRate(previous, exists, raw, m.TS)
+			if !ok {
+				continue
+			}
+			m.Value = rate
 		}
+		rates = append(rates, m)
 	}
 	// Insert on its own deadline: a slow collector must not starve the write,
 	// otherwise the reused cctx is already expired and every insert fails.
 	ictx, icancel := context.WithTimeout(ctx, 30*time.Second)
 	defer icancel()
-	if err := p.store.InsertMetrics(ictx, ms); err != nil {
+	if err := p.store.InsertMetrics(ictx, rates); err != nil {
 		p.log.Warn("insert metrics failed", "target", t.ID, "err", err)
 	}
 }
