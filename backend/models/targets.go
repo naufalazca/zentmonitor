@@ -9,6 +9,10 @@ import (
 
 var ErrNotFound = errors.New("not found")
 
+// ErrInvalidTargetID reports a malformed target filter, so callers can answer
+// 400 instead of surfacing the ::uuid cast failure as a 500.
+var ErrInvalidTargetID = errors.New("invalid target_id")
+
 const targetCols = `id, name, kind, config, interval_seconds, timeout_seconds, enabled, created_at`
 
 func (s *DB) ListTargets(ctx context.Context) ([]Target, error) {

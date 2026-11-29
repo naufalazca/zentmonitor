@@ -110,6 +110,8 @@ func writeServiceError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, models.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not found")
+	case errors.Is(err, models.ErrInvalidTargetID):
+		writeError(w, http.StatusBadRequest, err.Error())
 	case errors.As(err, &ve):
 		writeError(w, http.StatusBadRequest, ve.Error())
 	default:
