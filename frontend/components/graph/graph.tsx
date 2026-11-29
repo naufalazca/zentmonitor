@@ -25,6 +25,7 @@ import { buildCpuCharts } from "./cpu_graph"
 import { buildMemoryCharts } from "./memory_graph"
 import { buildInterfaceCharts } from "./interface_graph"
 import { buildHealthCharts } from "./health_graph"
+import { buildOltCards, buildOltCharts } from "./olt_graph"
 import { buildOtherCharts } from "./other_graph"
 
 const ranges = [
@@ -45,6 +46,7 @@ const builders: Record<string, (points: Metric[]) => ChartSpec[]> = {
   cpu: buildCpuCharts,
   memory: buildMemoryCharts,
   health: buildHealthCharts,
+  olt: buildOltCharts,
   other: buildOtherCharts,
 }
 
@@ -54,6 +56,7 @@ export function Graph() {
   const [available, setAvailable] = useState<MetricGroup[]>([])
   const [selectedGroups, setSelectedGroups] = useState<string[]>([])
   const [selectedInterfaces, setSelectedInterfaces] = useState<string[]>([])
+  const [onuSearch, setOnuSearch] = useState("")
   const [points, setPoints] = useState<Metric[]>([])
   const [range, setRange] = useState(ranges[0].value)
   const [loading, setLoading] = useState(true)
@@ -199,7 +202,8 @@ export function Graph() {
       if (
         !current ||
         (high && !current.high) ||
-        (high === current.high && Date.parse(point.ts) > Date.parse(current.point.ts))
+        (high === current.high &&
+          Date.parse(point.ts) > Date.parse(current.point.ts))
       )
         latest.set(id, { point, high })
     }
@@ -269,17 +273,31 @@ export function Graph() {
       byGroup.set(group, [...(byGroup.get(group) ?? []), point])
     }
     const out: ChartSpec[] = []
+    const query = onuSearch.trim().toLowerCase()
     for (const [group, groupPoints] of byGroup) {
       if (group === "interfaces") {
         out.push(...buildInterfaceCharts(groupPoints, selectedInterfaces))
+      } else if (group === "olt") {
+        const filtered = query
+          ? groupPoints.filter((point) =>
+              String(point.labels?.onu_name ?? "")
+                .toLowerCase()
+                .includes(query)
+            )
+          : groupPoints
+        out.push(...buildOltCharts(filtered))
       } else {
         const build = builders[group]
         if (build) out.push(...build(groupPoints))
       }
     }
     return out
-  }, [points, selectedGroups, selectedInterfaces, metricGroups])
+  }, [points, selectedGroups, selectedInterfaces, metricGroups, onuSearch])
 
+  const oltCards = useMemo(
+    () => (selectedGroups.includes("olt") ? buildOltCards(points) : []),
+    [points, selectedGroups]
+  )
   const selectedDevice = devices.find((device) => device.id === targetId)
 
   return (
@@ -377,6 +395,24 @@ export function Graph() {
               </label>
             ))}
           </div>
+          {selectedGroups.includes("olt") && (
+            <div className="mt-4 border-t pt-4">
+              <label
+                className="grid gap-2 text-sm font-medium"
+                htmlFor="onu-search"
+              >
+                Search ONU
+                <input
+                  className="min-h-11 rounded-md border bg-background px-3.5 py-2 text-sm font-normal focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  id="onu-search"
+                  placeholder="Filter RX Power by ONU name"
+                  type="search"
+                  value={onuSearch}
+                  onChange={(event) => setOnuSearch(event.target.value)}
+                />
+              </label>
+            </div>
+          )}
           {availableGroups.some(({ group }) => group === "interfaces") &&
             selectedGroups.includes("interfaces") && (
               <div className="mt-4 border-t pt-4">
@@ -421,8 +457,7 @@ export function Graph() {
                           >
                             <p className="font-medium">{label}</p>
                             <p className="mt-1 text-muted-foreground">
-                              Speed:{" "}
-                              {speed ? formatSpeed(speed.speed) : "-"}
+                              Speed: {speed ? formatSpeed(speed.speed) : "-"}
                             </p>
                             <p className="mt-1 text-muted-foreground">
                               Status:{" "}
@@ -476,6 +511,21 @@ export function Graph() {
           )}
         </fieldset>
       </div>
+      {oltCards.length > 0 && (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          {oltCards.map((card) => (
+            <div
+              className="rounded-xl border bg-background p-4 shadow-xs"
+              key={card.label}
+            >
+              <p className="text-xs text-muted-foreground">{card.label}</p>
+              <p className="mt-1 text-2xl font-semibold tracking-tight">
+                {card.value}
+              </p>
+            </div>
+          ))}
+        </div>
+      )}
       {selectedGroups.includes("memory") && capacities.length > 0 && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {capacities.map((volume) => {
@@ -508,13 +558,15 @@ export function Graph() {
         </div>
       )}
       {!charts.length ? (
-        <div className="grid gap-5 xl:grid-cols-2">
-          <div className="flex min-h-[392px] items-center justify-center rounded-xl border bg-background px-5 text-center text-sm text-muted-foreground">
-            {loading
-              ? "Loading metric data…"
-              : "Belum ada metric untuk device ini"}
+        oltCards.length > 0 ? null : (
+          <div className="grid gap-5 xl:grid-cols-2">
+            <div className="flex min-h-[392px] items-center justify-center rounded-xl border bg-background px-5 text-center text-sm text-muted-foreground">
+              {loading
+                ? "Loading metric data…"
+                : "Belum ada metric untuk device ini"}
+            </div>
           </div>
-        </div>
+        )
       ) : (
         <ChartGrid charts={charts} />
       )}

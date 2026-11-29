@@ -20,8 +20,8 @@ type MetricInfo struct {
 	Display string `json:"display"`
 }
 
-var metricGroupOrder = []string{"system", "cpu", "memory", "interfaces", "health", "other"}
-var metricGroupLabels = map[string]string{"system": "System", "cpu": "CPU", "memory": "Memory", "interfaces": "Interfaces", "health": "Health", "other": "Other"}
+var metricGroupOrder = []string{"system", "cpu", "memory", "interfaces", "health", "olt", "other"}
+var metricGroupLabels = map[string]string{"system": "System", "cpu": "CPU", "memory": "Memory", "interfaces": "Interfaces", "health": "Health", "olt": "OLT", "other": "Other"}
 
 func GroupFor(name string) string {
 	if group := snmpoid.GroupFor(name); group != "" {
@@ -29,6 +29,9 @@ func GroupFor(name string) string {
 	}
 	if strings.HasPrefix(name, "icmp.") {
 		return "system"
+	}
+	if strings.HasPrefix(name, "olt_cdata_") {
+		return "olt"
 	}
 	return "other"
 }

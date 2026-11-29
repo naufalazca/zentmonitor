@@ -45,12 +45,20 @@ export type ChartSpec = { name: string; chart: Chart }
 
 function seriesName(metric: Metric) {
   const labels = metric.labels ?? {}
+  if (labels.onu_name !== undefined) {
+    return [labels.pon_id, labels.onu_name]
+      .filter((part) => part !== undefined && part !== "")
+      .map(String)
+      .join(" · ")
+  }
   const name =
     typeof labels.name === "string"
       ? labels.name
-      : labels.ifIndex !== undefined
-        ? `Interface ${String(labels.ifIndex)}`
-        : ""
+      : labels.pon_id !== undefined
+        ? `PON ${String(labels.pon_id)}`
+        : labels.ifIndex !== undefined
+          ? `Interface ${String(labels.ifIndex)}`
+          : ""
   return name
     ? `${metric.display || metric.metric} · ${name}`
     : metric.display || metric.metric
@@ -103,15 +111,18 @@ export function makeChart(metrics: Metric[]): Chart {
     const identity =
       labels.ifIndex !== undefined
         ? String(labels.ifIndex)
-        : JSON.stringify(labels)
+        : labels.pon_id !== undefined
+          ? `${String(labels.pon_id)}|${String(labels.onu_id ?? "")}|${point.metric}`
+          : JSON.stringify(labels)
     const key = `${point.metric}|${identity}`
     let series = keys.get(key)
     if (!series) {
       series = { key: `series_${keys.size}`, label: seriesName(point) }
       keys.set(key, series)
-    } else if (typeof labels.name === "string" && labels.name) {
-      // Older rows predate the name label; upgrade the series label once a
-      // named sample arrives so hover shows the interface description.
+    } else {
+      // The label may improve over time (older rows stored the ONU model name,
+      // newer ones the description). Keep the newest non-empty label and treat
+      // both as one series so stale duplicates never linger in the legend.
       series.label = seriesName(point)
     }
     const timestamp = Date.parse(point.ts)
@@ -158,6 +169,7 @@ function formatChartValue(groupName: string, value: number) {
   if (/traffic/i.test(groupName)) return `${formatValue(value)}bps`
   if (/bytes/i.test(groupName)) return `${formatValue(value * 8)}bps`
   if (/optical/i.test(groupName)) return `${value.toFixed(2)} dBm`
+  if (/rx power|dbm/i.test(groupName)) return `${value.toFixed(2)} dBm`
   if (!/latency|jitter/i.test(groupName)) return formatValue(value)
   const milliseconds = value > 1000 ? value / 1e6 : value
   const decimals = milliseconds < 1 ? 3 : 2

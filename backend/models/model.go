@@ -32,6 +32,20 @@ type Target struct {
 	CreatedAt       time.Time       `json:"created_at"`
 }
 
+// OLTCredential is one OLT host + login. Password is never serialized to JSON
+// so it cannot leak through the API; only the poller reads it.
+type OLTCredential struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Kind      string    `json:"kind"`
+	Host      string    `json:"host"`
+	Port      int       `json:"port"`
+	Username  string    `json:"username"`
+	Password  string    `json:"-"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 type Metric struct {
 	TargetID     string         `json:"target_id"`
 	Metric       string         `json:"metric"`

@@ -16,6 +16,7 @@ import (
 type Store interface {
 	ListTargets(ctx context.Context) ([]models.Target, error)
 	InsertMetrics(ctx context.Context, metrics []models.Metric) error
+	GetOLTCredential(ctx context.Context, id string) (models.OLTCredential, error)
 }
 
 // Poller schedules enabled targets across a fixed worker pool. The schedule
@@ -41,7 +42,7 @@ func New(store Store, workers int) *Poller {
 		store:      store,
 		workers:    workers,
 		log:        slog.Default(),
-		collectors: collectors(),
+		collectors: collectors(store),
 		reloadCh:   make(chan struct{}, 1),
 		previous:   make(map[string]metricSample),
 	}

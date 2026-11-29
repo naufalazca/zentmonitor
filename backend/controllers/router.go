@@ -17,6 +17,7 @@ type Server struct {
 	Targets      *services.TargetService
 	Metrics      *services.MetricService
 	Discovery    *services.DiscoveryService
+	Credentials  *services.OLTCredentialService
 	AuthUsername string
 	AuthPassword string
 }
@@ -54,6 +55,16 @@ func NewRouter(s *Server, webDir string) http.Handler {
 					r.Get("/", s.getTarget)
 					r.Put("/", s.updateTarget)
 					r.Delete("/", s.deleteTarget)
+				})
+			})
+
+			r.Route("/olt-credentials", func(r chi.Router) {
+				r.Get("/", s.listOLTCredentials)
+				r.Post("/", s.createOLTCredential)
+				r.Route("/{id}", func(r chi.Router) {
+					r.Get("/", s.getOLTCredential)
+					r.Put("/", s.updateOLTCredential)
+					r.Delete("/", s.deleteOLTCredential)
 				})
 			})
 

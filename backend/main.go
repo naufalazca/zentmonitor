@@ -63,6 +63,7 @@ func run() error {
 			Targets:      services.NewTargetService(st, p.Reload),
 			Metrics:      services.NewMetricService(st),
 			Discovery:    services.NewDiscoveryService(),
+			Credentials:  services.NewOLTCredentialService(st),
 			AuthUsername: cfg.AuthUsername,
 			AuthPassword: cfg.AuthPassword,
 		}, cfg.WebDir),

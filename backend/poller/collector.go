@@ -12,10 +12,10 @@ type Collector interface {
 	Collect(ctx context.Context, t models.Target) ([]models.Metric, error)
 }
 
-func collectors() map[models.Kind]Collector {
+func collectors(store Store) map[models.Kind]Collector {
 	return map[models.Kind]Collector{
 		models.KindICMP:   deviceCollector{},
 		models.KindSNMP:   deviceCollector{},
-		models.KindScript: scriptCollector{},
+		models.KindScript: scriptCollector{store: store},
 	}
 }

@@ -14,6 +14,7 @@ export type TargetConfig = {
   path?: string
   args?: string[]
   env?: Record<string, string>
+  credential_id?: string
   [key: string]: unknown
 }
 
@@ -74,7 +75,6 @@ export type Metric = {
 }
 
 export type DeviceStatus = "up" | "down" | "unknown"
-
 export type Device = Target & {
   status: DeviceStatus
   lastSeen: string | null
@@ -136,7 +136,11 @@ export class ApiError extends Error {
   status: number
   body: Record<string, unknown> | null
 
-  constructor(message: string, status: number, body: Record<string, unknown> | null) {
+  constructor(
+    message: string,
+    status: number,
+    body: Record<string, unknown> | null
+  ) {
     super(message)
     this.name = "ApiError"
     this.status = status
@@ -262,6 +266,56 @@ export async function deleteDevice(id: string): Promise<void> {
   await send<unknown>("DELETE", `/api/targets/${encodeURIComponent(id)}`)
 }
 
+export type OLTCredential = {
+  id: string
+  name: string
+  kind: string
+  host: string
+  port: number
+  username: string
+  created_at: string
+  updated_at: string
+}
+
+export type OLTCredentialInput = {
+  name: string
+  kind: string
+  host: string
+  port: number
+  username: string
+  password?: string
+}
+
+export async function fetchCredentials(): Promise<OLTCredential[]> {
+  const body = await get<unknown>("/api/olt-credentials")
+  if (!Array.isArray(body)) throw new Error("Invalid API response")
+  return body as OLTCredential[]
+}
+
+export async function createCredential(
+  input: OLTCredentialInput
+): Promise<OLTCredential> {
+  return send<OLTCredential>("POST", "/api/olt-credentials", input)
+}
+
+export async function updateCredential(
+  id: string,
+  input: OLTCredentialInput
+): Promise<OLTCredential> {
+  return send<OLTCredential>(
+    "PUT",
+    `/api/olt-credentials/${encodeURIComponent(id)}`,
+    input
+  )
+}
+
+export async function deleteCredential(id: string): Promise<void> {
+  await send<unknown>(
+    "DELETE",
+    `/api/olt-credentials/${encodeURIComponent(id)}`
+  )
+}
+
 export async function fetchDevices(): Promise<Device[]> {
   const [targets, metrics] = await Promise.all([
     get<unknown>("/api/targets"),
@@ -324,7 +378,9 @@ export async function fetchDevices(): Promise<Device[]> {
         : undefined
     return {
       ...target,
-      config: interfaceLabels ? { ...config, interface_labels: interfaceLabels } : config,
+      config: interfaceLabels
+        ? { ...config, interface_labels: interfaceLabels }
+        : config,
       status: status?.status ?? "unknown",
       lastSeen: status?.lastSeen ?? null,
     }

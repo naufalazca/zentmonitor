@@ -24,13 +24,17 @@ import {
   ApiError,
   createDevice,
   discoverDevice,
+  fetchCredentials,
   type Device,
   type DeviceInput,
+  type OLTCredential,
   type TargetConfig,
   updateDevice,
 } from "@/lib/api"
 
 const groups = ["system", "cpu", "memory", "interfaces", "health"]
+const NONE = "__none__"
+const OLT_SCRIPT_PATH = "scripts/olt_cdata/cdata.py"
 
 type Props = {
   open: boolean
@@ -88,6 +92,7 @@ export function DeviceFormDialog({
     labels: Record<string, string>
   } | null>(null)
   const [warning, setWarning] = useState("")
+  const [credentials, setCredentials] = useState<OLTCredential[]>([])
 
   useEffect(() => {
     if (!open) return
@@ -102,6 +107,21 @@ export function DeviceFormDialog({
     }, 0)
     return () => window.clearTimeout(timer)
   }, [device, open])
+
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    fetchCredentials()
+      .then((list) => {
+        if (active) setCredentials(list)
+      })
+      .catch(() => {
+        if (active) setCredentials([])
+      })
+    return () => {
+      active = false
+    }
+  }, [open])
 
   const config = form.config ?? {}
   const setConfig = (updates: TargetConfig) =>
@@ -485,14 +505,67 @@ export function DeviceFormDialog({
             </>
           ) : null}
           {form.kind === "script" ? (
-            <div className="grid gap-2">
-              <Label htmlFor="device-path">Python path</Label>
-              <Input
-                id="device-path"
-                value={String(config.path ?? "")}
-                onChange={(event) => setConfig({ path: event.target.value })}
-              />
-            </div>
+            <>
+              <div className="grid gap-2">
+                <Label htmlFor="device-path">Python path</Label>
+                <Input
+                  id="device-path"
+                  value={String(config.path ?? "")}
+                  onChange={(event) => setConfig({ path: event.target.value })}
+                />
+              </div>
+              <div className="grid gap-2">
+                <Label>OLT credential (C-DATA)</Label>
+                <Select
+                  value={String(config.credential_id ?? NONE)}
+                  onValueChange={(value) => {
+                    const id = value && value !== NONE ? value : undefined
+                    const kind = credentials.find((c) => c.id === id)?.kind
+                    setForm((current) => {
+                      const currentCfg = current.config ?? {}
+                      const nextCfg: TargetConfig = {
+                        ...currentCfg,
+                        credential_id: id,
+                      }
+                      // Picking an OLT credential implies its scraper: fill the
+                      // path/timeout only when still empty/default.
+                      if (id && kind === "cdata") {
+                        if (!String(currentCfg.path ?? "").trim())
+                          nextCfg.path = OLT_SCRIPT_PATH
+                      }
+                      return {
+                        ...current,
+                        config: nextCfg,
+                        timeout_seconds:
+                          id && current.timeout_seconds <= 10
+                            ? 300
+                            : current.timeout_seconds,
+                        interval_seconds:
+                          id && current.interval_seconds <= 60
+                            ? 360
+                            : current.interval_seconds,
+                      }
+                    })
+                  }}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NONE}>None</SelectItem>
+                    {credentials.map((item) => (
+                      <SelectItem key={item.id} value={item.id}>
+                        {item.name} · {(item.kind || "cdata").toUpperCase()}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  Opsional. Kredensial di-inject sebagai env
+                  OLT_HOST/PORT/USER/PASS.
+                </p>
+              </div>
+            </>
           ) : null}
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-2">

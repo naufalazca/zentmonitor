@@ -9,7 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { deleteDevice, type Device } from "@/lib/api"
+import { ApiError, deleteDevice, type Device } from "@/lib/api"
 
 type Props = {
   device: Device | null
@@ -32,7 +32,7 @@ export function DeviceDeleteDialog({ device, onOpenChange, onDeleted }: Props) {
     } catch (caught) {
       const message =
         caught instanceof Error ? caught.message : "Request failed"
-      if (message === "target not found") {
+      if (caught instanceof ApiError && caught.status === 404) {
         onDeleted()
         onOpenChange(false)
       } else setError(message)

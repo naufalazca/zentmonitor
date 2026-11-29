@@ -109,6 +109,8 @@ DB tidak diekspos publik; untuk admin/psql akses lewat `127.0.0.1:5433`
 | GET/PUT/DELETE | `/api/targets/{id}` | read / update / delete |
 | GET | `/api/metrics?target_id=&metric=&from=&to=&limit=` | time-series (RFC3339 times) |
 | GET | `/api/metrics/latest?target_id=` | latest value per metric |
+| GET/POST | `/api/olt-credentials` | list / create OLT credentials |
+| GET/PUT/DELETE | `/api/olt-credentials/{id}` | read / update / delete |
 
 `/api` requires Basic auth (`AUTH_USERNAME`/`AUTH_PASSWORD`); `/healthz` and the
 static UI stay public. The browser login page stores credentials in
@@ -156,9 +158,46 @@ SNMP target (v2c, generic OIDs):
   emit one metric per interface index (label `ifIndex`). Each vendor's `.mib`
   is kept next to its profile for reference; the poller does not parse raw
   ASN.1.
-- **script** — `config: {path, args:[], env:{}}`. Runs `python <path> ...`
-  (override interpreter with `PYTHON_BIN`). Must print
+- **script** — `config: {path, args:[], env:{}, credential_id?}`. Runs
+  `python <path> ...` (override interpreter with `PYTHON_BIN`). Must print
   `{"metrics":[{"metric":..,"value":..,"labels":{..}}]}` to stdout.
+
+### OLT C-DATA
+
+`scripts/olt_cdata/cdata.py` scrapes a C-DATA OLT. Host/login live in the
+`olt_credentials` table (managed on the `/credentials` page or the
+`/api/olt-credentials` API). A script target points at one record via
+`config.credential_id`; the poller reads it each poll and injects it into the
+subprocess as env (`OLT_HOST`, `OLT_PORT`, `OLT_USER`, `OLT_PASS`), overriding
+any `config.env` with the same keys. `OLT_TIMEOUT` (default 10s) bounds a single
+HTTP call and must stay below the target's `timeout_seconds`.
+
+Create a credential, then a target:
+
+```bash
+curl -u admin:change-me -X POST localhost:8080/api/olt-credentials \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"olt-1","host":"160.25.54.18","port":1005,"username":"hermes","password":"hermes"}'
+
+curl -u admin:change-me -X POST localhost:8080/api/targets \
+  -H 'Content-Type: application/json' -d '{
+  "name":"OLT-CDATA","kind":"script",
+  "config":{"path":"/scripts/olt_cdata/cdata.py","credential_id":"<uuid>"},
+  "interval_seconds":360,"timeout_seconds":300
+}'
+```
+
+Use `timeout_seconds` well above `OLT_TIMEOUT`: the ONU/optical lists paginate
+(50 rows per page) so a large OLT needs many calls. Emitted metrics:
+`olt_cdata_total_onu`, `olt_cdata_registered_onu`, `olt_cdata_online_onu`,
+`olt_cdata_active_onu`, `olt_cdata_onu_alarm`, `olt_cdata_alarms_active`,
+`olt_cdata_cpu_pct`, `olt_cdata_ram_pct`, `olt_cdata_temp_c`,
+`olt_cdata_uptime_s`, `olt_cdata_pon_online` / `olt_cdata_pon_total` (label
+`pon_id`), `olt_cdata_onu_rx_power_dbm` (labels `pon_id`, `onu_id`, `onu_name`).
+
+Passwords are stored as plaintext (same trust model as the SNMP community
+string) and are never returned by the API. The Python client connects directly
+to the OLT, not to the database.
 
 ## Notes / TODO
 

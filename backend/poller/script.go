@@ -8,15 +8,17 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"time"
 
 	"zentmonitor/models"
 )
 
 type scriptConfig struct {
-	Path string            `json:"path"`
-	Args []string          `json:"args"`
-	Env  map[string]string `json:"env"`
+	Path         string            `json:"path"`
+	Args         []string          `json:"args"`
+	Env          map[string]string `json:"env"`
+	CredentialID string            `json:"credential_id"`
 }
 
 type scriptOutput struct {
@@ -27,9 +29,11 @@ type scriptOutput struct {
 	} `json:"metrics"`
 }
 
-type scriptCollector struct{}
+type scriptCollector struct {
+	store Store
+}
 
-func (scriptCollector) Collect(ctx context.Context, t models.Target) ([]models.Metric, error) {
+func (c scriptCollector) Collect(ctx context.Context, t models.Target) ([]models.Metric, error) {
 	var cfg scriptConfig
 	if err := json.Unmarshal(t.Config, &cfg); err != nil {
 		return nil, fmt.Errorf("script config: %w", err)
@@ -38,9 +42,14 @@ func (scriptCollector) Collect(ctx context.Context, t models.Target) ([]models.M
 		return nil, fmt.Errorf("script config: path required")
 	}
 
+	env, err := scriptEnv(ctx, c.store, cfg)
+	if err != nil {
+		return nil, err
+	}
+
 	cmd := exec.CommandContext(ctx, pythonBin(), append([]string{cfg.Path}, cfg.Args...)...)
 	cmd.Env = os.Environ()
-	for k, v := range cfg.Env {
+	for k, v := range env {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
 	var stdout, stderr bytes.Buffer
@@ -62,6 +71,28 @@ func (scriptCollector) Collect(ctx context.Context, t models.Target) ([]models.M
 		ms = append(ms, models.Metric{Metric: m.Metric, Value: m.Value, Labels: m.Labels, TS: now})
 	}
 	return ms, nil
+}
+
+// scriptEnv builds the subprocess env. Credential vars are written last so they
+// override any colliding keys in the static config.Env.
+func scriptEnv(ctx context.Context, store Store, cfg scriptConfig) (map[string]string, error) {
+	env := make(map[string]string, len(cfg.Env)+4)
+	for k, v := range cfg.Env {
+		env[k] = v
+	}
+	if cfg.CredentialID == "" {
+		return env, nil
+	}
+	cred, err := store.GetOLTCredential(ctx, cfg.CredentialID)
+	if err != nil {
+		return nil, fmt.Errorf("credential %s tidak ditemukan: %w", cfg.CredentialID, err)
+	}
+	env["OLT_KIND"] = cred.Kind
+	env["OLT_HOST"] = cred.Host
+	env["OLT_PORT"] = strconv.Itoa(cred.Port)
+	env["OLT_USER"] = cred.Username
+	env["OLT_PASS"] = cred.Password
+	return env, nil
 }
 
 // pythonBin honours PYTHON_BIN, otherwise picks an OS-appropriate default.

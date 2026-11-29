@@ -5,6 +5,7 @@ import {
   Bell,
   ChevronDown,
   Gauge,
+  KeyRound,
   Network,
   PanelLeftOpen,
   SlidersHorizontal,
@@ -74,10 +75,7 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
           <span className="flex-1 text-left">Devices</span>
           <ChevronDown
             aria-hidden="true"
-            className={cn(
-              "size-4 transition-transform",
-              !open && "-rotate-90"
-            )}
+            className={cn("size-4 transition-transform", !open && "-rotate-90")}
           />
         </button>
 
@@ -113,6 +111,21 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
             )}
           </div>
         )}
+
+        <Link
+          aria-current={pathname === "/credentials" ? "page" : undefined}
+          className={cn(
+            "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+            pathname === "/credentials"
+              ? "bg-primary/10 font-semibold text-primary hover:bg-primary/15"
+              : "font-medium text-foreground"
+          )}
+          href="/credentials"
+          onClick={onNavigate}
+        >
+          <KeyRound aria-hidden="true" className="size-4" />
+          Credentials
+        </Link>
 
         <div className="my-4 border-t" />
         <p className="px-3 pb-2 text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
