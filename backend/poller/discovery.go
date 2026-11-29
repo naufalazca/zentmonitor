@@ -193,6 +193,13 @@ func collectInterfaces(params *gosnmp.GoSNMP) ([]DiscoveredInterface, error) {
 	}); err != nil {
 		return nil, fmt.Errorf("snmp walk ifSpeed: %w", err)
 	}
+	// ifHighSpeed (Mbps) overrides the 32-bit ifSpeed, which saturates near
+	// 4.29 Gbps and misreports 10G/25G/40G links.
+	_ = walkIndexed(params, "1.3.6.1.2.1.31.1.1.1.15", func(idx string, pdu gosnmp.SnmpPDU) {
+		if v, ok := snmpValue(pdu.Value); ok && v > 0 {
+			speed[idx] = v * 1000000
+		}
+	})
 	if err := walkIndexed(params, "1.3.6.1.2.1.2.2.1.8", func(idx string, pdu gosnmp.SnmpPDU) {
 		if v, ok := snmpValue(pdu.Value); ok {
 			oper[idx] = int(v)

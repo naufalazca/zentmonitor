@@ -33,6 +33,13 @@ const ranges = [
   { label: "24h", value: 24 * 60 * 60 * 1000 },
 ] as const
 
+// formatSpeed turns a bit/s value into a human Gbps/Mbps label.
+function formatSpeed(bps: number): string {
+  if (bps >= 1000000000) return `${(bps / 1000000000).toFixed(0)} Gbps`
+  if (bps >= 1000000) return `${(bps / 1000000).toFixed(0)} Mbps`
+  return `${bps} bps`
+}
+
 const builders: Record<string, (points: Metric[]) => ChartSpec[]> = {
   system: buildSystemCharts,
   cpu: buildCpuCharts,
@@ -415,9 +422,7 @@ export function Graph() {
                             <p className="font-medium">{label}</p>
                             <p className="mt-1 text-muted-foreground">
                               Speed:{" "}
-                              {speed
-                                ? `${(speed.speed / 1000000000).toFixed(0)} Gbps`
-                                : "-"}
+                              {speed ? formatSpeed(speed.speed) : "-"}
                             </p>
                             <p className="mt-1 text-muted-foreground">
                               Status:{" "}

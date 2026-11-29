@@ -12,7 +12,7 @@ const names = {
 }
 const order = ["traffic", "optical", "errorRates"]
 
-const skip = new Set(["ifSpeed", "ifOperStatus"])
+const skip = new Set(["ifSpeed", "ifHighSpeed", "ifOperStatus"])
 
 export function buildInterfaceCharts(
   points: Metric[],

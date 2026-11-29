@@ -21,6 +21,7 @@ var metricDisplay = map[string]string{
 	"ifOutErrors":  "TX Errors",
 	"ifOperStatus": "Status",
 	"ifSpeed":      "Speed",
+	"ifHighSpeed":  "Speed (high)",
 
 	// host resources
 	"hrProcessorLoad":     "CPU Load",
