@@ -1,8 +1,9 @@
 # ZentMonitor
 
-Data-monitoring poller + REST backend. One Go binary runs an in-process poller
-(ICMP / SNMP / Python-script collectors) and an HTTP API backed by
-Postgres/TimescaleDB. Frontend SPA and auth are intentionally out of scope for now.
+Data-monitoring poller + REST backend + web UI. One Go binary runs an
+in-process poller (ICMP / SNMP / Python-script collectors) and serves both the
+HTTP API and the statically exported Next.js frontend from a single origin.
+Auth is intentionally out of scope for now.
 
 ## Layout
 
@@ -23,7 +24,7 @@ backend/
   migrations/            goose SQL (embedded)
   scripts/               example Python collector
   tools/snmpdump/        SNMP walk/debug helper
-frontend/                React app (planned)
+frontend/                Next.js app (static export, served by the Go binary)
 deployments/             docker-compose + Dockerfile
 ```
 
@@ -68,14 +69,25 @@ The DSN is assembled from individual vars (no hand-written URL needed):
 | `HTTP_ADDR` | `:8080` | |
 | `POLLER_WORKERS` | `8` | |
 | `MIGRATE_ON_START` | `true` | |
+| `WEB_DIR` | — | dir of exported UI to serve; empty disables static serving |
 
 ## Docker
 
+One image ships the backend and the exported frontend. The Go binary serves the
+UI at `/`, the API at `/api`, and the healthcheck at `/healthz` on the same port.
+
 ```bash
 cp deployments/.env.example deployments/.env   # edit DB_PASSWORD dll
-docker compose -f deployments/docker-compose.yml up -d --build
+docker compose -f deployments/docker-compose.yaml up -d --build
 curl localhost:8080/healthz
 ```
+
+Production: set `SERVER_IMAGE` to the GHCR image, then
+`docker compose -f deployments/docker-compose.yaml pull && docker compose -f deployments/docker-compose.yaml up -d`.
+
+The frontend calls the API same-origin by default. `NEXT_PUBLIC_API_BASE_URL` is
+a build-time value baked into the image: empty (default) means relative `/api`,
+so changing it requires rebuilding the image.
 
 DB tidak diekspos publik; untuk admin/psql akses lewat `127.0.0.1:5433`
 (SSH tunnel). Detail production (aaPanel, retention, backup) lihat
@@ -134,7 +146,9 @@ SNMP target (v2c, generic OIDs):
 
 ## Notes / TODO
 
-- Retention/compression policies, alerting, auth (JWT+RBAC), and the SPA are deferred.
+- Retention/compression policies, alerting, and auth (JWT+RBAC) are deferred.
+- The frontend is a static export; switching to SSR/server actions means a
+  different runtime (e.g. a separate standalone server) instead of this binary.
 - `metrics` becomes a TimescaleDB hypertable when the extension is available;
   otherwise it stays a plain Postgres table (same migration works on both).
 - Migration files use a sequential prefix (`00001_...`); add new ones with

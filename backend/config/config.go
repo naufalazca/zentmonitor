@@ -15,6 +15,7 @@ type Config struct {
 	HTTPAddr       string
 	PollerWorkers  int
 	MigrateOnStart bool
+	WebDir         string
 }
 
 func Load() (Config, error) {
@@ -24,6 +25,7 @@ func Load() (Config, error) {
 		HTTPAddr:       env("HTTP_ADDR", ":8080"),
 		PollerWorkers:  envInt("POLLER_WORKERS", 8),
 		MigrateOnStart: envBool("MIGRATE_ON_START", true),
+		WebDir:         env("WEB_DIR", ""),
 	}
 	if c.PollerWorkers < 1 {
 		return c, fmt.Errorf("POLLER_WORKERS must be >= 1")

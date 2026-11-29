@@ -104,7 +104,7 @@ Paling aman dan bisa diprediksi. Pakai modul **Docker** aaPanel, atau langsung
 - **Jangan expose port DB ke publik.** Cukup jaringan Docker internal; bila
   harus TCP, bind `127.0.0.1:5433` saja dan set firewall aaPanel.
 - `--restart unless-stopped`.
-- Kalau backend juga Docker, gunakan `deployments/docker-compose.yml` yang sudah
+- Kalau backend juga Docker, gunakan `deployments/docker-compose.yaml` yang sudah
   ada (tambahkan pin tag + `restart`).
 
 Contoh compose prod (ringkas):

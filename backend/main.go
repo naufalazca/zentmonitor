@@ -63,7 +63,7 @@ func run() error {
 			Targets:   services.NewTargetService(st, p.Reload),
 			Metrics:   services.NewMetricService(st),
 			Discovery: services.NewDiscoveryService(),
-		}),
+		}, cfg.WebDir),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	serverErr := make(chan error, 1)

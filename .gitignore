@@ -17,10 +17,12 @@ backend/zentmonitor.exe
 __pycache__/
 *.pyc
 
-# node / react frontend (planned)
+# node / react frontend
 node_modules/
 frontend/dist/
 frontend/build/
+frontend/.next/
+frontend/out/
 frontend/.vite/
 *.log
 

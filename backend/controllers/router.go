@@ -2,6 +2,10 @@ package controllers
 
 import (
 	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -15,7 +19,7 @@ type Server struct {
 	Discovery *services.DiscoveryService
 }
 
-func NewRouter(s *Server) http.Handler {
+func NewRouter(s *Server, webDir string) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
@@ -47,7 +51,65 @@ func NewRouter(s *Server) http.Handler {
 		r.Post("/discover", s.discover)
 	})
 
+	if webDir != "" {
+		r.NotFound(staticFallback(webDir))
+	}
+
 	return r
+}
+
+// staticFallback serves the exported Next.js UI and keeps unknown /api and
+// /healthz paths as JSON 404s instead of returning the SPA shell.
+func staticFallback(webDir string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if isAPIPath(r.URL.Path) {
+			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not found"})
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+
+		clean := path.Clean("/" + r.URL.Path)
+		if strings.Contains(clean, "..") {
+			http.NotFound(w, r)
+			return
+		}
+		rel := filepath.FromSlash(strings.TrimPrefix(clean, "/"))
+		target := filepath.Join(webDir, rel)
+		if inside, err := filepath.Rel(webDir, target); err != nil || strings.HasPrefix(inside, "..") {
+			http.NotFound(w, r)
+			return
+		}
+
+		candidates := []string{target}
+		if clean != "/" {
+			candidates = append(candidates,
+				target+".html",
+				filepath.Join(target, "index.html"),
+			)
+		}
+		candidates = append(candidates, filepath.Join(webDir, "index.html"))
+
+		for _, candidate := range candidates {
+			if st, err := os.Stat(candidate); err == nil && st.Mode().IsRegular() {
+				if strings.HasPrefix(clean, "/_next/static/") {
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				}
+				w.Header().Set("X-Content-Type-Options", "nosniff")
+				http.ServeFile(w, r, candidate)
+				return
+			}
+		}
+		http.NotFound(w, r)
+	}
+}
+
+func isAPIPath(p string) bool {
+	return p == "/api" || strings.HasPrefix(p, "/api/") ||
+		p == "/healthz" || strings.HasPrefix(p, "/healthz/")
 }
 
 // corsDev allows the standalone frontend/test.html (file:// or another origin)
