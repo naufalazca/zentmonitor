@@ -51,6 +51,9 @@ services:
       POLLER_WORKERS: ${POLLER_WORKERS:-8}
       MIGRATE_ON_START: "true"
       WEB_DIR: /app/web
+      # Wajib di-set lewat deployments/.env; gagal cepat bila kosong.
+      AUTH_USERNAME: ${AUTH_USERNAME:?AUTH_USERNAME belum diset (lihat deployments/.env.example)}
+      AUTH_PASSWORD: ${AUTH_PASSWORD:?AUTH_PASSWORD belum diset (lihat deployments/.env.example)}
     ports:
       - "${HTTP_PORT:-8080}:8080"
     depends_on:

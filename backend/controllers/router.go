@@ -14,9 +14,11 @@ import (
 )
 
 type Server struct {
-	Targets   *services.TargetService
-	Metrics   *services.MetricService
-	Discovery *services.DiscoveryService
+	Targets      *services.TargetService
+	Metrics      *services.MetricService
+	Discovery    *services.DiscoveryService
+	AuthUsername string
+	AuthPassword string
 }
 
 func NewRouter(s *Server, webDir string) http.Handler {
@@ -31,24 +33,38 @@ func NewRouter(s *Server, webDir string) http.Handler {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 
-	r.Route("/api", func(r chi.Router) {
-		r.Route("/targets", func(r chi.Router) {
-			r.Get("/", s.listTargets)
-			r.Post("/", s.createTarget)
-			r.Route("/{id}", func(r chi.Router) {
-				r.Get("/", s.getTarget)
-				r.Put("/", s.updateTarget)
-				r.Delete("/", s.deleteTarget)
+	r.Group(func(r chi.Router) {
+		if s.AuthUsername != "" && s.AuthPassword != "" {
+			r.Use(func(next http.Handler) http.Handler {
+				return basicAuth(next, s.AuthUsername, s.AuthPassword)
 			})
-		})
+		}
 
-		r.Route("/metrics", func(r chi.Router) {
-			r.Get("/", s.queryMetrics)
-			r.Get("/latest", s.latestMetrics)
-			r.Get("/available", s.availableMetrics)
-		})
+		r.Route("/api", func(r chi.Router) {
+			// Reached only after basicAuth, so a 200 here means the sent
+			// credentials are valid; the frontend uses it to gate navigation.
+			r.Post("/login", func(w http.ResponseWriter, r *http.Request) {
+				writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+			})
 
-		r.Post("/discover", s.discover)
+			r.Route("/targets", func(r chi.Router) {
+				r.Get("/", s.listTargets)
+				r.Post("/", s.createTarget)
+				r.Route("/{id}", func(r chi.Router) {
+					r.Get("/", s.getTarget)
+					r.Put("/", s.updateTarget)
+					r.Delete("/", s.deleteTarget)
+				})
+			})
+
+			r.Route("/metrics", func(r chi.Router) {
+				r.Get("/", s.queryMetrics)
+				r.Get("/latest", s.latestMetrics)
+				r.Get("/available", s.availableMetrics)
+			})
+
+			r.Post("/discover", s.discover)
+		})
 	})
 
 	if webDir != "" {
@@ -118,7 +134,7 @@ func corsDev(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return

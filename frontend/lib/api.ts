@@ -82,6 +82,56 @@ export type Device = Target & {
 
 const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080"
 
+const AUTH_KEY = "zentmonitor:auth"
+export const UNAUTHORIZED_EVENT = "zentmonitor:unauthorized"
+
+function encodeBasic(username: string, password: string): string {
+  const bytes = new TextEncoder().encode(`${username}:${password}`)
+  let binary = ""
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  return btoa(binary)
+}
+
+function authHeader(): string | undefined {
+  if (typeof window === "undefined") return undefined
+  const token = window.sessionStorage.getItem(AUTH_KEY)
+  return token ? `Basic ${token}` : undefined
+}
+
+export function isLoggedIn(): boolean {
+  return authHeader() !== undefined
+}
+
+function clearAuth() {
+  if (typeof window === "undefined") return
+  window.sessionStorage.removeItem(AUTH_KEY)
+  window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+}
+
+export async function login(username: string, password: string): Promise<void> {
+  const token = encodeBasic(username, password)
+  const previous =
+    typeof window === "undefined"
+      ? null
+      : window.sessionStorage.getItem(AUTH_KEY)
+  if (typeof window !== "undefined") {
+    window.sessionStorage.setItem(AUTH_KEY, token)
+  }
+  try {
+    await send<{ ok: boolean }>("POST", "/api/login")
+  } catch (error) {
+    if (typeof window !== "undefined") {
+      if (previous) window.sessionStorage.setItem(AUTH_KEY, previous)
+      else window.sessionStorage.removeItem(AUTH_KEY)
+    }
+    throw error
+  }
+}
+
+export function logout(): void {
+  clearAuth()
+}
+
 export class ApiError extends Error {
   status: number
   body: Record<string, unknown> | null
@@ -99,15 +149,20 @@ async function send<T>(
   path: string,
   body?: unknown
 ): Promise<T> {
+  const headers: Record<string, string> = {}
+  if (body !== undefined) headers["Content-Type"] = "application/json"
+  const authorization = authHeader()
+  if (authorization) headers["Authorization"] = authorization
+
   const response = await fetch(`${baseUrl}${path}`, {
     method,
-    headers:
-      body === undefined ? undefined : { "Content-Type": "application/json" },
+    headers,
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: "no-store",
   })
   const parsed: unknown = await response.json().catch(() => null)
   if (!response.ok) {
+    if (response.status === 401) clearAuth()
     const object =
       parsed && typeof parsed === "object"
         ? (parsed as Record<string, unknown>)

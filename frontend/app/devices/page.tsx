@@ -3,6 +3,7 @@
 import { Pencil, Plus, RefreshCw, Trash2 } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
+import { AuthGuard } from "@/components/base/auth-guard"
 import { DeviceDeleteDialog } from "@/components/devices/device-delete-dialog"
 import { DeviceFormDialog } from "@/components/devices/device-form-dialog"
 import { Header } from "@/components/base/header"
@@ -15,7 +16,7 @@ const statusStyles = {
   unknown: "bg-muted text-muted-foreground",
 }
 
-export default function DevicesPage() {
+function DevicesContent() {
   const [devices, setDevices] = useState<Device[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
@@ -190,5 +191,13 @@ export default function DevicesPage() {
         onDeleted={() => void load()}
       />
     </div>
+  )
+}
+
+export default function DevicesPage() {
+  return (
+    <AuthGuard>
+      <DevicesContent />
+    </AuthGuard>
   )
 }

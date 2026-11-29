@@ -1,5 +1,10 @@
+import { AuthGuard } from "@/components/base/auth-guard"
 import { Layout } from "@/components/base/layout"
 
 export default function Page() {
-  return <Layout />
+  return (
+    <AuthGuard>
+      <Layout />
+    </AuthGuard>
+  )
 }

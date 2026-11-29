@@ -1,15 +1,17 @@
 "use client"
 
-import { Moon, Sun } from "lucide-react"
+import { LogOut, Moon, Sun } from "lucide-react"
 import Link from "next/link"
-import { usePathname } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 
 import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
+import { logout } from "@/lib/api"
 
 export function Header() {
   const pathname = usePathname()
+  const router = useRouter()
   const { resolvedTheme, setTheme } = useTheme()
   const page = pathname.split("/").filter(Boolean).pop() || "dashboard"
   const title = page.charAt(0).toUpperCase() + page.slice(1)
@@ -57,6 +59,17 @@ export function Header() {
             onClick={() => setTheme(isDark ? "light" : "dark")}
           >
             {isDark ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
+          </Button>
+          <Button
+            aria-label="Log out"
+            size="icon"
+            variant="ghost"
+            onClick={() => {
+              logout()
+              router.replace("/login")
+            }}
+          >
+            <LogOut aria-hidden="true" />
           </Button>
         </div>
       </div>

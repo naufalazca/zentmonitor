@@ -16,6 +16,8 @@ type Config struct {
 	PollerWorkers  int
 	MigrateOnStart bool
 	WebDir         string
+	AuthUsername   string
+	AuthPassword   string
 }
 
 func Load() (Config, error) {
@@ -26,9 +28,14 @@ func Load() (Config, error) {
 		PollerWorkers:  envInt("POLLER_WORKERS", 8),
 		MigrateOnStart: envBool("MIGRATE_ON_START", true),
 		WebDir:         env("WEB_DIR", ""),
+		AuthUsername:   env("AUTH_USERNAME", ""),
+		AuthPassword:   env("AUTH_PASSWORD", ""),
 	}
 	if c.PollerWorkers < 1 {
 		return c, fmt.Errorf("POLLER_WORKERS must be >= 1")
+	}
+	if (c.AuthUsername == "") != (c.AuthPassword == "") {
+		return c, fmt.Errorf("AUTH_USERNAME and AUTH_PASSWORD must be set together (both empty disables auth)")
 	}
 	return c, nil
 }

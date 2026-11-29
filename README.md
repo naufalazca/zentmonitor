@@ -3,7 +3,8 @@
 Data-monitoring poller + REST backend + web UI. One Go binary runs an
 in-process poller (ICMP / SNMP / Python-script collectors) and serves both the
 HTTP API and the statically exported Next.js frontend from a single origin.
-Auth is intentionally out of scope for now.
+Auth is a single shared Basic-auth account (`AUTH_USERNAME`/`AUTH_PASSWORD`)
+guarding `/api`; the UI has a matching `/login` page.
 
 ## Layout
 
@@ -70,6 +71,8 @@ The DSN is assembled from individual vars (no hand-written URL needed):
 | `POLLER_WORKERS` | `8` | |
 | `MIGRATE_ON_START` | `true` | |
 | `WEB_DIR` | — | dir of exported UI to serve; empty disables static serving |
+| `AUTH_USERNAME` | — | Basic-auth user for `/api`; empty disables auth |
+| `AUTH_PASSWORD` | — | Basic-auth password; must be set together with the user |
 
 ## Docker
 
@@ -77,10 +80,13 @@ One image ships the backend and the exported frontend. The Go binary serves the
 UI at `/`, the API at `/api`, and the healthcheck at `/healthz` on the same port.
 
 ```bash
-cp deployments/.env.example deployments/.env   # edit DB_PASSWORD dll
+cp deployments/.env.example deployments/.env   # edit DB_PASSWORD, AUTH_* dll
 docker compose -f deployments/docker-compose.yaml up -d --build
 curl localhost:8080/healthz
 ```
+
+Compose refuses to start when `DB_PASSWORD`, `AUTH_USERNAME` or `AUTH_PASSWORD`
+is unset (fail-fast `:?` interpolation).
 
 Production: set `SERVER_IMAGE` to the GHCR image, then
 `docker compose -f deployments/docker-compose.yaml pull && docker compose -f deployments/docker-compose.yaml up -d`.
@@ -97,16 +103,26 @@ DB tidak diekspos publik; untuk admin/psql akses lewat `127.0.0.1:5433`
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| GET | `/healthz` | liveness |
+| GET | `/healthz` | liveness (public) |
+| POST | `/api/login` | validate Basic credentials (200 / 401) |
 | GET/POST | `/api/targets` | list / create targets |
 | GET/PUT/DELETE | `/api/targets/{id}` | read / update / delete |
 | GET | `/api/metrics?target_id=&metric=&from=&to=&limit=` | time-series (RFC3339 times) |
 | GET | `/api/metrics/latest?target_id=` | latest value per metric |
 
-Create an ICMP target:
+`/api` requires Basic auth (`AUTH_USERNAME`/`AUTH_PASSWORD`); `/healthz` and the
+static UI stay public. The browser login page stores credentials in
+`sessionStorage` and sends them on every API call.
 
 ```bash
-curl -X POST localhost:8080/api/targets -H 'Content-Type: application/json' -d '{
+curl -i localhost:8080/api/targets                        # 401
+curl -u admin:change-me localhost:8080/api/targets        # 200
+```
+
+Create an ICMP target.
+
+```bash
+curl -u admin:change-me -X POST localhost:8080/api/targets -H 'Content-Type: application/json' -d '{
   "name":"loopback","kind":"icmp","config":{"host":"127.0.0.1","count":4},
   "interval_seconds":5,"timeout_seconds":5
 }'
@@ -146,7 +162,8 @@ SNMP target (v2c, generic OIDs):
 
 ## Notes / TODO
 
-- Retention/compression policies, alerting, and auth (JWT+RBAC) are deferred.
+- Retention/compression policies, alerting, and multi-user auth (JWT+RBAC) are
+  deferred. Current auth is one shared Basic-auth account.
 - The frontend is a static export; switching to SSR/server actions means a
   different runtime (e.g. a separate standalone server) instead of this binary.
 - `metrics` becomes a TimescaleDB hypertable when the extension is available;
