@@ -108,10 +108,10 @@ function ratePoints(metrics: Metric[]) {
   const bySeries = new Map<string, Metric[]>()
   for (const point of metrics) {
     const id = String(point.labels?.ifIndex ?? "")
-    bySeries.set(`${point.metric}|${id}`, [
-      ...(bySeries.get(`${point.metric}|${id}`) ?? []),
-      point,
-    ])
+    const key = `${point.metric}|${id}`
+    const series = bySeries.get(key)
+    if (series) series.push(point)
+    else bySeries.set(key, [point])
   }
   return [...bySeries.values()].flatMap((series) => {
     const sorted = [...series].sort(
@@ -156,11 +156,12 @@ export function makeChart(metrics: Metric[]): Chart {
       series.label = seriesName(point)
     }
     const timestamp = Date.parse(point.ts)
-    data.set(timestamp, {
-      ...(data.get(timestamp) ?? {}),
-      timestamp,
-      [series.key]: point.value,
-    })
+    let row = data.get(timestamp)
+    if (!row) {
+      row = { timestamp }
+      data.set(timestamp, row)
+    }
+    row[series.key] = point.value
   }
   return { data: [...data.values()], series: [...keys.values()] }
 }

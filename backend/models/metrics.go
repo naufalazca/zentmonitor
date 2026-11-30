@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -76,23 +77,82 @@ type MetricFilter struct {
 // truncated (truncating silently showed less time than the label claimed).
 const maxPointsPerSeries = 240
 
+// A ranged query must always carry a window: without one the plan cannot prune
+// chunks/index ranges and the caller pays for full history. Default matches the
+// shortest graph range; the cap keeps a bad caller from scanning months.
+const (
+	defaultRange = time.Hour
+	maxRange     = 7 * 24 * time.Hour
+)
+
 func (s *DB) QueryMetrics(ctx context.Context, f MetricFilter) ([]Metric, error) {
+	query, args, err := buildMetricsQuery(f)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	return scanMetrics(rows)
+}
+
+// buildMetricsQuery emits only the clauses the caller actually needs. The old
+// fixed shape wrapped every filter in `$n IS NULL OR ...`, which stops the
+// planner from using the index for a known target and (under the generic plan
+// pgx prepares) falls back to a wide ts-only bitmap scan: measured 106ms vs
+// 36ms for one target over 24h. Time bounds are mandatory (defaulted/capped
+// here) for the same reason.
+//
+// The body stays a group-by: array_agg/DISTINCT ON were benchmarked against
+// this on 24h across all targets (DISTINCT ON 711ms vs 206ms), because the
+// bucket arithmetic is not sortable by the index and DISTINCT ON needs an extra
+// sort. Bucket = range/240 caps each series at 240 points.
+func buildMetricsQuery(f MetricFilter) (string, []any, error) {
 	if f.Limit <= 0 || f.Limit > 5000 {
 		f.Limit = 1000
 	}
 	target, err := nullableUUID(f.TargetID)
 	if err != nil {
-		return nil, err
+		return "", nil, err
 	}
-	// floor(epoch/bucket) is plain-Postgres arithmetic, so the range still works
-	// on a stock PG fallback where time_bucket() does not exist.
-	bucket := int64(0)
-	if f.To.After(f.From) {
-		if b := f.To.Sub(f.From) / maxPointsPerSeries; b > time.Second {
-			bucket = int64(b.Seconds())
-		}
+	to := f.To
+	if to.IsZero() {
+		to = time.Now()
 	}
-	rows, err := s.pool.Query(ctx, `
+	from := f.From
+	if from.IsZero() {
+		from = to.Add(-defaultRange)
+	}
+	if to.Sub(from) > maxRange {
+		from = to.Add(-maxRange)
+	}
+
+	bucket := int64(1)
+	if b := to.Sub(from) / maxPointsPerSeries; b > time.Second {
+		bucket = int64(b.Seconds())
+	}
+
+	args := []any{}
+	where := []string{}
+	add := func(v any) string {
+		args = append(args, v)
+		return fmt.Sprintf("$%d", len(args))
+	}
+	if target != nil {
+		where = append(where, "target_id = "+add(target)+"::uuid")
+	}
+	if names := metricNames(f.Metric); len(names) > 0 {
+		where = append(where, "metric = ANY("+add(names)+"::text[])")
+	}
+	where = append(where, "ts >= "+add(from)+"::timestamptz", "ts <= "+add(to)+"::timestamptz")
+	bucketArg := add(bucket)
+	limitArg := add(f.Limit)
+
+	// rn is a per-series cap, not a global one: a global LIMIT ordered by ts
+	// would silently drop whole series on a busy target.
+	query := fmt.Sprintf(`
 		SELECT target_id, metric, value, labels, ts
 		FROM (
 			SELECT target_id, metric,
@@ -104,21 +164,26 @@ func (s *DB) QueryMetrics(ctx context.Context, f MetricFilter) ([]Metric, error)
 					ORDER BY max(ts) DESC
 				) AS rn
 			FROM metrics
-			WHERE ($1::uuid IS NULL OR target_id = $1::uuid)
-			  AND ($2 = '' OR metric = ANY(string_to_array($2, ',')))
-			  AND ($3::timestamptz IS NULL OR ts >= $3)
-			  AND ($4::timestamptz IS NULL OR ts <= $4)
+			WHERE %[1]s
 			GROUP BY target_id, metric, labels,
-				floor(extract(epoch FROM ts) / GREATEST($6, 1))
+				floor(extract(epoch FROM ts) / GREATEST(%[2]s::bigint, 1))
 		) t
-		WHERE rn <= $5
-		ORDER BY ts DESC`,
-		target, f.Metric, nullableTime(f.From), nullableTime(f.To), f.Limit, bucket)
-	if err != nil {
-		return nil, err
+		WHERE rn <= %[3]s
+		ORDER BY ts DESC`, strings.Join(where, " AND "), bucketArg, limitArg)
+	return query, args, nil
+}
+
+// metricNames splits the CSV filter and drops empties, so `metric=` (or a
+// trailing comma) is "no filter" instead of an empty-string series match.
+func metricNames(csv string) []string {
+	parts := strings.Split(csv, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part = strings.TrimSpace(part); part != "" {
+			out = append(out, part)
+		}
 	}
-	defer rows.Close()
-	return scanMetrics(rows)
+	return out
 }
 
 // nullableUUID turns an empty target filter into SQL NULL and rejects a
@@ -139,13 +204,27 @@ func (s *DB) LatestMetrics(ctx context.Context, targetID string) ([]Metric, erro
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.pool.Query(ctx, `
-		SELECT DISTINCT ON (target_id, metric, labels) target_id, metric, value, labels, ts
-		FROM metrics
-		WHERE ($1::uuid IS NULL OR target_id = $1::uuid)
-		  AND ts >= now() - $2::interval
-		ORDER BY target_id, metric, labels, ts DESC`,
-		target, latestWindow)
+	// Two shapes instead of `$1 IS NULL OR target_id = $1`: the OR wrapper
+	// prevents an index scan on target_id and forces a generic plan, and this
+	// runs every 10s from three pages. Without a target the ts index bounds the
+	// 2h window instead.
+	var rows pgx.Rows
+	if target == nil {
+		rows, err = s.pool.Query(ctx, `
+			SELECT DISTINCT ON (target_id, metric, labels) target_id, metric, value, labels, ts
+			FROM metrics
+			WHERE ts >= now() - $1::interval
+			ORDER BY target_id, metric, labels, ts DESC`,
+			latestWindow)
+	} else {
+		rows, err = s.pool.Query(ctx, `
+			SELECT DISTINCT ON (target_id, metric, labels) target_id, metric, value, labels, ts
+			FROM metrics
+			WHERE target_id = $1::uuid
+			  AND ts >= now() - $2::interval
+			ORDER BY target_id, metric, labels, ts DESC`,
+			target, latestWindow)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -204,11 +283,4 @@ func scanMetrics(rows pgx.Rows) ([]Metric, error) {
 		out = append(out, m)
 	}
 	return out, rows.Err()
-}
-
-func nullableTime(t time.Time) any {
-	if t.IsZero() {
-		return nil
-	}
-	return t
 }

@@ -63,6 +63,14 @@ const builders: Record<string, (points: Metric[]) => ChartSpec[]> = {
   other: buildOtherCharts,
 }
 
+function metricNames(groups: MetricGroup[]): string[] {
+  return groups.flatMap((group) =>
+    group.metrics
+      .map((metric) => metric.name)
+      .filter((metric) => !hiddenMetrics.has(metric))
+  )
+}
+
 export function Graph() {
   const [devices, setDevices] = useState<Device[]>([])
   const [targetId, setTargetId] = useState("")
@@ -81,44 +89,69 @@ export function Graph() {
     pointsRef.current = points
   }, [points])
 
-  const load = useCallback(async () => {
+  // Fetch inputs live in refs. Keeping them out of the callback deps means a
+  // range click only re-fetches points instead of replaying targets/available,
+  // and a device pick only re-fetches device metadata. targetId state stays for
+  // the select UI.
+  const targetIdRef = useRef("")
+  const availableRef = useRef<MetricGroup[]>([])
+  const rangeRef = useRef(range)
+
+  const load = useCallback(async (mode: "all" | "device" | "points") => {
+    // A range click can land before the first metadata fetch has stored names;
+    // an empty metric list means "every metric" to the API, so in that case
+    // refresh the metadata instead of over-fetching.
+    if (mode === "points" && !availableRef.current.length) mode = "all"
     const id = ++requestId.current
     setLoading(true)
     const to = new Date()
     try {
-      const nextDevices = await fetchDevices()
-      if (id !== requestId.current) return
-      setDevices(nextDevices)
-      const selected = targetId || nextDevices[0]?.id
+      if (mode === "all") {
+        const nextDevices = await fetchDevices()
+        if (id !== requestId.current) return
+        setDevices(nextDevices)
+        if (!targetIdRef.current) {
+          const first = nextDevices[0]?.id ?? ""
+          targetIdRef.current = first
+          setTargetId(first)
+        }
+      }
+      let groups = availableRef.current
+      if (mode !== "points") {
+        if (!targetIdRef.current) {
+          availableRef.current = []
+          setAvailable([])
+          setPoints([])
+          return
+        }
+        groups = await fetchAvailableMetrics(targetIdRef.current)
+        if (id !== requestId.current) return
+        availableRef.current = groups
+        setAvailable(groups)
+        setSelectedGroups((current) =>
+          current.length
+            ? current.filter((name) =>
+                groups.some((group) => group.group === name)
+              )
+            : []
+        )
+      }
+      const selected = targetIdRef.current
       if (!selected) {
-        setAvailable([])
         setPoints([])
         return
       }
-      if (!targetId) setTargetId(selected)
-      const nextAvailable = await fetchAvailableMetrics(selected)
-      if (id !== requestId.current) return
-      const names = nextAvailable.flatMap((group) =>
-        group.metrics
-          .map((metric) => metric.name)
-          .filter((metric) => !hiddenMetrics.has(metric))
-      )
+      const names = metricNames(groups)
       const historical = await fetchMetrics({
         targetId: selected,
         metric: names,
-        from: new Date(to.getTime() - range).toISOString(),
+        from: new Date(to.getTime() - rangeRef.current).toISOString(),
         to: to.toISOString(),
-        limit: 5000,
+        // 240 buckets per series is the backend cap; the floor keeps small
+        // devices from being truncated by an overly tight limit.
+        limit: Math.min(5000, Math.max(1000, names.length * 240)),
       })
       if (id !== requestId.current) return
-      setAvailable(nextAvailable)
-      setSelectedGroups((current) =>
-        current.length
-          ? current.filter((name) =>
-              nextAvailable.some((group) => group.group === name)
-            )
-          : []
-      )
       setPoints(historical)
       setError(null)
       setStale(false)
@@ -131,10 +164,10 @@ export function Graph() {
     } finally {
       if (id === requestId.current) setLoading(false)
     }
-  }, [range, targetId])
+  }, [])
 
   useEffect(() => {
-    const timer = window.setTimeout(() => void load(), 0)
+    const timer = window.setTimeout(() => void load("all"), 0)
     return () => window.clearTimeout(timer)
   }, [load])
 
@@ -283,7 +316,9 @@ export function Graph() {
         ? "interfaces"
         : (metricGroups.get(point.metric) ?? "other")
       if (!selectedGroups.includes(group)) continue
-      byGroup.set(group, [...(byGroup.get(group) ?? []), point])
+      const bucket = byGroup.get(group)
+      if (bucket) bucket.push(point)
+      else byGroup.set(group, [point])
     }
     const out: ChartSpec[] = []
     const query = onuSearch.trim().toLowerCase()
@@ -326,8 +361,11 @@ export function Graph() {
             id="graph-device"
             value={targetId}
             onChange={(event) => {
-              setTargetId(event.target.value)
+              const next = event.target.value
+              targetIdRef.current = next
+              setTargetId(next)
               setSelectedInterfaces([])
+              void load("device")
             }}
           >
             <option value="">Select device</option>
@@ -345,7 +383,11 @@ export function Graph() {
               <button
                 className={`min-w-12 rounded-md px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${range === item.value ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:bg-background/60 hover:text-foreground"}`}
                 key={item.label}
-                onClick={() => setRange(item.value)}
+                onClick={() => {
+                  rangeRef.current = item.value
+                  setRange(item.value)
+                  void load("points")
+                }}
                 type="button"
               >
                 {item.label}
@@ -597,7 +639,7 @@ export function Graph() {
       toolbar={
         <button
           className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border bg-background px-3.5 py-2 text-sm font-medium shadow-xs transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:scale-[0.98] disabled:opacity-50"
-          onClick={() => void load()}
+          onClick={() => void load("all")}
           disabled={loading}
           type="button"
         >

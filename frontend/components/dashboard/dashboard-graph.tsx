@@ -156,16 +156,23 @@ export function DashboardGraph({
   // effect does not rerun on every render.
   const selectedKey = selectedGroups.join(",")
 
+  const groupByMetric = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const group of groups)
+      for (const metric of group.metrics) map.set(metric.name, group.group)
+    return map
+  }, [groups])
+
   const charts = useMemo(() => {
     if (!selectedKey) return []
     const wanted = new Set(selectedKey.split(","))
     const byGroup = new Map<string, Metric[]>()
     for (const point of points) {
-      const group = groups.find((item) =>
-        item.metrics.some((metric) => metric.name === point.metric)
-      )?.group
+      const group = groupByMetric.get(point.metric)
       if (!group || !wanted.has(group)) continue
-      byGroup.set(group, [...(byGroup.get(group) ?? []), point])
+      const bucket = byGroup.get(group)
+      if (bucket) bucket.push(point)
+      else byGroup.set(group, [point])
     }
     return [...byGroup.entries()].flatMap(([group, values]) => {
       const build = builders[group]
@@ -182,7 +189,7 @@ export function DashboardGraph({
       }
       return buildOtherCharts(values)
     })
-  }, [points, groups, selectedKey, config?.interfaces])
+  }, [points, groupByMetric, selectedKey, config?.interfaces])
 
   const update = (next: GraphConfig | null) => {
     setConfig(next)
