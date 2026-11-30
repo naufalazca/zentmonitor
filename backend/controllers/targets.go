@@ -18,6 +18,7 @@ type targetRequest struct {
 	IntervalSeconds int             `json:"interval_seconds"`
 	TimeoutSeconds  int             `json:"timeout_seconds"`
 	Enabled         *bool           `json:"enabled"`
+	CorporateID     *string         `json:"corporate_id"`
 	// ConfirmRemovedInterfaces lets a client acknowledge that shrinking the
 	// SNMP interface allowlist deletes the removed interfaces' metrics.
 	ConfirmRemovedInterfaces []string `json:"confirm_removed_interfaces"`
@@ -31,6 +32,7 @@ func (req targetRequest) toTarget() models.Target {
 		IntervalSeconds: req.IntervalSeconds,
 		TimeoutSeconds:  req.TimeoutSeconds,
 		Enabled:         true,
+		CorporateID:     req.CorporateID,
 	}
 	if req.Enabled != nil {
 		t.Enabled = *req.Enabled
@@ -39,7 +41,7 @@ func (req targetRequest) toTarget() models.Target {
 }
 
 func (s *Server) listTargets(w http.ResponseWriter, r *http.Request) {
-	list, err := s.Targets.List(r.Context())
+	list, err := s.Targets.List(r.Context(), corporateScope(r))
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -51,6 +53,12 @@ func (s *Server) getTarget(w http.ResponseWriter, r *http.Request) {
 	t, err := s.Targets.Get(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		writeServiceError(w, err)
+		return
+	}
+	// A client must not read a target outside its corporate; 404 keeps the
+	// existence of other corporates' targets private.
+	if !canAccessTarget(r, t) {
+		writeError(w, http.StatusNotFound, "not found")
 		return
 	}
 	writeJSON(w, http.StatusOK, t)

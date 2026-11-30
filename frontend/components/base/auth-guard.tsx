@@ -6,7 +6,8 @@ import { useEffect, useState } from "react"
 import { isLoggedIn, UNAUTHORIZED_EVENT } from "@/lib/api"
 
 // Client-side gate only: the static export cannot run middleware, so this just
-// keeps the UI honest. The Go API enforces auth on every /api request.
+// keeps the UI honest. The Go API enforces auth (and role) on every /api request,
+// so hiding controls here is convenience, not the security boundary.
 export function AuthGuard({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const [ready, setReady] = useState(false)

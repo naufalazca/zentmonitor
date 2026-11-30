@@ -9,6 +9,7 @@ import { DeviceFormDialog } from "@/components/devices/device-form-dialog"
 import { Header } from "@/components/base/header"
 import { Sidebar } from "@/components/base/sidebar"
 import { fetchDevices, type Device } from "@/lib/api"
+import { useSession } from "@/hooks/use-session"
 
 const statusStyles = {
   up: "bg-emerald-500/10 text-emerald-700",
@@ -23,6 +24,9 @@ function DevicesContent() {
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<Device | null>(null)
   const [deleting, setDeleting] = useState<Device | null>(null)
+  const session = useSession()
+  const editable = session?.role === "superadmin" || session?.role === "manager"
+  const deletable = session?.role === "superadmin"
   const fetching = useRef(false)
   const modalOpen = formOpen || deleting !== null
   const load = useCallback(async () => {
@@ -81,15 +85,17 @@ function DevicesContent() {
                   <RefreshCw className="size-4" />
                   Refresh
                 </Button>
-                <Button
-                  onClick={() => {
-                    setEditing(null)
-                    setFormOpen(true)
-                  }}
-                >
-                  <Plus className="size-4" />
-                  Add device
-                </Button>
+                {editable ? (
+                  <Button
+                    onClick={() => {
+                      setEditing(null)
+                      setFormOpen(true)
+                    }}
+                  >
+                    <Plus className="size-4" />
+                    Add device
+                  </Button>
+                ) : null}
               </div>
             </div>
             {error ? (
@@ -101,79 +107,89 @@ function DevicesContent() {
               <div className="rounded-lg border bg-background p-8 text-center text-sm text-muted-foreground">
                 Loading devices…
               </div>
-            ) : devices.length === 0 ? (
-              <div className="rounded-lg border bg-background p-10 text-center">
-                <p className="font-medium">Belum ada device</p>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Add a target to start monitoring.
-                </p>
-                <Button className="mt-4" onClick={() => setFormOpen(true)}>
-                  Add device
-                </Button>
-              </div>
-            ) : (
-              <div className="overflow-x-auto rounded-lg border bg-background">
-                <table className="w-full min-w-[760px] text-left text-sm">
-                  <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
-                    <tr>
-                      <th className="px-4 py-3 font-medium">Name</th>
-                      <th className="px-4 py-3 font-medium">Host</th>
-                      <th className="px-4 py-3 font-medium">Kind</th>
-                      <th className="px-4 py-3 font-medium">Status</th>
-                      <th className="px-4 py-3 font-medium">Interval</th>
-                      <th className="px-4 py-3 font-medium">Enabled</th>
-                      <th className="px-4 py-3 font-medium">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {devices.map((device) => (
-                      <tr key={device.id}>
-                        <td className="px-4 py-3 font-medium">{device.name}</td>
-                        <td className="px-4 py-3 text-muted-foreground">
-                          {String(
-                            device.config?.host ?? device.config?.path ?? ""
-                          )}
-                        </td>
-                        <td className="px-4 py-3 uppercase">{device.kind}</td>
-                        <td className="px-4 py-3">
-                          <span
-                            className={`rounded px-2 py-1 text-xs font-medium ${statusStyles[device.status]}`}
-                          >
-                            {device.status}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3">
-                          {device.interval_seconds}s
-                        </td>
-                        <td className="px-4 py-3">
-                          {device.enabled ? "Yes" : "No"}
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="flex gap-1">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => openEdit(device)}
-                              aria-label={`Edit ${device.name}`}
-                            >
-                              <Pencil className="size-4" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setDeleting(device)}
-                              aria-label={`Delete ${device.name}`}
-                            >
-                              <Trash2 className="size-4" />
-                            </Button>
-                          </div>
-                        </td>
+              ) : devices.length === 0 ? (
+                <div className="rounded-lg border bg-background p-10 text-center">
+                  <p className="font-medium">Belum ada device</p>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Add a target to start monitoring.
+                  </p>
+                  {editable ? (
+                    <Button className="mt-4" onClick={() => setFormOpen(true)}>
+                      Add device
+                    </Button>
+                  ) : null}
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-lg border bg-background">
+                  <table className="w-full min-w-[760px] text-left text-sm">
+                    <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
+                      <tr>
+                        <th className="px-4 py-3 font-medium">Name</th>
+                        <th className="px-4 py-3 font-medium">Host</th>
+                        <th className="px-4 py-3 font-medium">Kind</th>
+                        <th className="px-4 py-3 font-medium">Status</th>
+                        <th className="px-4 py-3 font-medium">Interval</th>
+                        <th className="px-4 py-3 font-medium">Enabled</th>
+                        {editable ? (
+                          <th className="px-4 py-3 font-medium">Actions</th>
+                        ) : null}
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+                    </thead>
+                    <tbody className="divide-y">
+                      {devices.map((device) => (
+                        <tr key={device.id}>
+                          <td className="px-4 py-3 font-medium">
+                            {device.name}
+                          </td>
+                          <td className="px-4 py-3 text-muted-foreground">
+                            {String(
+                              device.config?.host ?? device.config?.path ?? ""
+                            )}
+                          </td>
+                          <td className="px-4 py-3 uppercase">{device.kind}</td>
+                          <td className="px-4 py-3">
+                            <span
+                              className={`rounded px-2 py-1 text-xs font-medium ${statusStyles[device.status]}`}
+                            >
+                              {device.status}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3">
+                            {device.interval_seconds}s
+                          </td>
+                          <td className="px-4 py-3">
+                            {device.enabled ? "Yes" : "No"}
+                          </td>
+                          {editable ? (
+                            <td className="px-4 py-3">
+                              <div className="flex gap-1">
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => openEdit(device)}
+                                  aria-label={`Edit ${device.name}`}
+                                >
+                                  <Pencil className="size-4" />
+                                </Button>
+                                {deletable ? (
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => setDeleting(device)}
+                                    aria-label={`Delete ${device.name}`}
+                                  >
+                                    <Trash2 className="size-4" />
+                                  </Button>
+                                ) : null}
+                              </div>
+                            </td>
+                          ) : null}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
           </div>
         </main>
       </div>

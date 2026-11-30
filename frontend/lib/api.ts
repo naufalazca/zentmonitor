@@ -26,6 +26,7 @@ export type Target = {
   interval_seconds: number
   timeout_seconds: number
   enabled: boolean
+  corporate_id?: string | null
   created_at: string
 }
 
@@ -37,7 +38,7 @@ export type DeviceInput = Pick<
   | "interval_seconds"
   | "timeout_seconds"
   | "enabled"
->
+> & { corporate_id?: string | null }
 
 export type DiscoveryInterface = {
   index: string
@@ -82,50 +83,89 @@ export type Device = Target & {
 
 const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080"
 
-const AUTH_KEY = "zentmonitor:auth"
+export type Role = "superadmin" | "manager" | "client"
+
+export type Session = {
+  username: string
+  role: Role
+  corporateId: string | null
+}
+
+const AUTH_KEY = "zentmonitor:token"
+const SESSION_KEY = "zentmonitor:session"
 export const UNAUTHORIZED_EVENT = "zentmonitor:unauthorized"
 
-function encodeBasic(username: string, password: string): string {
-  const bytes = new TextEncoder().encode(`${username}:${password}`)
-  let binary = ""
-  for (const byte of bytes) binary += String.fromCharCode(byte)
-  return btoa(binary)
+export const ROLE_LABELS: Record<Role, string> = {
+  superadmin: "Superadmin",
+  manager: "Manager",
+  client: "Client",
 }
 
 function authHeader(): string | undefined {
   if (typeof window === "undefined") return undefined
   const token = window.sessionStorage.getItem(AUTH_KEY)
-  return token ? `Basic ${token}` : undefined
+  return token ? `Bearer ${token}` : undefined
 }
 
 export function isLoggedIn(): boolean {
   return authHeader() !== undefined
 }
 
+// getSession reads the cached login result. The role here only drives which
+// controls the UI shows; the Go API re-checks the JWT role on every request.
+export function getSession(): Session | null {
+  if (typeof window === "undefined") return null
+  const raw = window.sessionStorage.getItem(SESSION_KEY)
+  if (!raw) return null
+  try {
+    return JSON.parse(raw) as Session
+  } catch {
+    return null
+  }
+}
+
 function clearAuth() {
   if (typeof window === "undefined") return
   window.sessionStorage.removeItem(AUTH_KEY)
+  window.sessionStorage.removeItem(SESSION_KEY)
   window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
 }
 
-export async function login(username: string, password: string): Promise<void> {
-  const token = encodeBasic(username, password)
-  const previous =
-    typeof window === "undefined"
-      ? null
-      : window.sessionStorage.getItem(AUTH_KEY)
+export async function login(username: string, password: string): Promise<Session> {
+  const response = await fetch(`${baseUrl}/api/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password }),
+    cache: "no-store",
+  })
+  const parsed: unknown = await response.json().catch(() => null)
+  if (!response.ok) {
+    const object =
+      parsed && typeof parsed === "object"
+        ? (parsed as Record<string, unknown>)
+        : null
+    const message =
+      object && typeof object.error === "string"
+        ? object.error
+        : `Login gagal (${response.status})`
+    throw new ApiError(message, response.status, object)
+  }
+  const body = parsed as {
+    token: string
+    username: string
+    role: Role
+    corporate_id: string | null
+  }
+  const session: Session = {
+    username: body.username,
+    role: body.role,
+    corporateId: body.corporate_id ?? null,
+  }
   if (typeof window !== "undefined") {
-    window.sessionStorage.setItem(AUTH_KEY, token)
+    window.sessionStorage.setItem(AUTH_KEY, body.token)
+    window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(session))
   }
-  try {
-    await send<{ ok: boolean }>("POST", "/api/login")
-  } catch (error) {
-    if (typeof window !== "undefined") {
-      if (previous) window.sessionStorage.setItem(AUTH_KEY, previous)
-      else window.sessionStorage.removeItem(AUTH_KEY)
-    }
-    throw error
-  }
+  return session
 }
 
 export function logout(): void {
@@ -330,6 +370,55 @@ export async function updateDevice(
 
 export async function deleteDevice(id: string): Promise<void> {
   await send<unknown>("DELETE", `/api/targets/${encodeURIComponent(id)}`)
+}
+
+export type Corporate = {
+  id: string
+  name: string
+  created_at: string
+}
+
+export async function fetchCorporates(): Promise<Corporate[]> {
+  const body = await get<unknown>("/api/corporates")
+  if (!Array.isArray(body)) throw new Error("Invalid API response")
+  return body as Corporate[]
+}
+
+export async function createCorporate(name: string): Promise<Corporate> {
+  return send<Corporate>("POST", "/api/corporates", { name })
+}
+
+export async function deleteCorporate(id: string): Promise<void> {
+  await send<unknown>("DELETE", `/api/corporates/${encodeURIComponent(id)}`)
+}
+
+export type User = {
+  id: string
+  username: string
+  role: Role
+  corporate_id: string | null
+  created_at: string
+}
+
+export type UserInput = {
+  username: string
+  password?: string
+  role: Role
+  corporate_id: string | null
+}
+
+export async function fetchUsers(): Promise<User[]> {
+  const body = await get<unknown>("/api/users")
+  if (!Array.isArray(body)) throw new Error("Invalid API response")
+  return body as User[]
+}
+
+export async function createUser(input: UserInput): Promise<User> {
+  return send<User>("POST", "/api/users", input)
+}
+
+export async function deleteUser(id: string): Promise<void> {
+  await send<unknown>("DELETE", `/api/users/${encodeURIComponent(id)}`)
 }
 
 export type OLTCredential = {

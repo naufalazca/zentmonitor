@@ -29,6 +29,7 @@ type Target struct {
 	IntervalSeconds int             `json:"interval_seconds"`
 	TimeoutSeconds  int             `json:"timeout_seconds"`
 	Enabled         bool            `json:"enabled"`
+	CorporateID     *string         `json:"corporate_id"`
 	CreatedAt       time.Time       `json:"created_at"`
 }
 

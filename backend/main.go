@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -48,6 +51,21 @@ func run() error {
 	st := models.NewDB(pool)
 	defer st.Close()
 
+	users := services.NewUserService(st)
+	if seeded, err := users.SeedSuperadmin(ctx, cfg.SeedSuperadminUsername, cfg.SeedSuperadminPassword); err != nil {
+		slog.Warn("superadmin seed skipped", "err", err)
+	} else if seeded {
+		slog.Warn("superadmin seeded; change its password before production",
+			"username", cfg.SeedSuperadminUsername)
+	} else if n, err := st.CountUsers(ctx); err == nil && n == 0 {
+		slog.Warn("no users exist and no AUTH_PASSWORD set; login is impossible until you seed an account")
+	}
+
+	jwtSecret, err := jwtSecret(cfg.JWTSecret)
+	if err != nil {
+		return err
+	}
+
 	p := poller.New(st, cfg.PollerWorkers)
 	pollerDone := make(chan struct{})
 	go func() {
@@ -66,8 +84,8 @@ func run() error {
 			Discovery:    services.NewDiscoveryService(),
 			Credentials:  services.NewOLTCredentialService(st),
 			PageLayout:   services.NewPageLayoutService(st),
-			AuthUsername: cfg.AuthUsername,
-			AuthPassword: cfg.AuthPassword,
+			Auth:         services.NewAuthService(st, jwtSecret),
+			Users:        users,
 			DBHealth:     st.Health,
 			PollerHealth: p.Health,
 			HTTP:         hm,
@@ -94,4 +112,20 @@ func run() error {
 	_ = srv.Shutdown(shutdownCtx)
 	<-pollerDone
 	return nil
+}
+
+// jwtSecret prefers the configured secret and otherwise generates a random one
+// so dev runs without JWT_SECRET. Production is rejected earlier in config.Load,
+// so this only ever mints a throwaway dev secret; RNG failure is fatal rather
+// than falling back to a forgeable constant.
+func jwtSecret(configured string) ([]byte, error) {
+	if configured != "" {
+		return []byte(configured), nil
+	}
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return nil, fmt.Errorf("generate dev jwt secret: %w", err)
+	}
+	slog.Warn("JWT_SECRET not set; generated a random secret (tokens reset on restart). Set JWT_SECRET for production.")
+	return []byte(hex.EncodeToString(buf)), nil
 }

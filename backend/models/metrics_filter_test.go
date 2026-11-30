@@ -76,6 +76,31 @@ func TestBuildMetricsQueryShape(t *testing.T) {
 	}
 }
 
+// A corporate scope must appear as a target_id subquery so a client cannot read
+// another corporate's series by passing a known target id.
+func TestBuildMetricsQueryCorporateScope(t *testing.T) {
+	corp := "f8bbf7d4-1e38-4739-943d-908fccd29603"
+	q, args, err := buildMetricsQuery(MetricFilter{
+		TargetID:    "f8bbf7d4-1e38-4739-943d-908fccd29602",
+		CorporateID: corp,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(q, "target_id IN (SELECT id FROM targets WHERE corporate_id =") {
+		t.Fatalf("corporate scope missing:\n%s", q)
+	}
+	found := false
+	for _, a := range args {
+		if a == corp {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("corporate id not bound as an arg: %#v", args)
+	}
+}
+
 func TestEffectiveBucket(t *testing.T) {
 	to := time.Unix(2000000000, 0).UTC()
 	cases := []struct {

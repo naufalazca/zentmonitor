@@ -3,18 +3,22 @@
 import {
   Activity,
   Bell,
+  Building2,
   ChevronDown,
   Gauge,
   KeyRound,
   Network,
   PanelLeftOpen,
   SlidersHorizontal,
+  Users,
   X,
 } from "lucide-react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { useEffect, useState } from "react"
 
+import { useSession } from "@/hooks/use-session"
+import { ROLE_LABELS } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
 type SidebarProps = {
@@ -34,6 +38,10 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
     (item) => item.href.startsWith("/") && pathname === item.href
   )
   const [open, setOpen] = useState(true)
+  const session = useSession()
+  const roleLabel = session ? ROLE_LABELS[session.role] : null
+  const canSeeCredentials = session?.role !== "client"
+  const canManageUsers = session?.role === "superadmin"
 
   return (
     <nav aria-label="Main navigation" className="flex h-full flex-col p-4">
@@ -42,6 +50,11 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
           Workspace
         </p>
         <p className="mt-1 text-sm font-medium">Operations</p>
+        {roleLabel ? (
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            Signed in as {roleLabel}
+          </p>
+        ) : null}
       </div>
 
       <div className="space-y-1">
@@ -112,20 +125,56 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
           </div>
         )}
 
-        <Link
-          aria-current={pathname === "/credentials" ? "page" : undefined}
-          className={cn(
-            "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-            pathname === "/credentials"
-              ? "bg-primary/10 font-semibold text-primary hover:bg-primary/15"
-              : "font-medium text-foreground"
-          )}
-          href="/credentials"
-          onClick={onNavigate}
-        >
-          <KeyRound aria-hidden="true" className="size-4" />
-          Credentials
-        </Link>
+        {canSeeCredentials ? (
+          <Link
+            aria-current={pathname === "/credentials" ? "page" : undefined}
+            className={cn(
+              "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+              pathname === "/credentials"
+                ? "bg-primary/10 font-semibold text-primary hover:bg-primary/15"
+                : "font-medium text-foreground"
+            )}
+            href="/credentials"
+            onClick={onNavigate}
+          >
+            <KeyRound aria-hidden="true" className="size-4" />
+            Credentials
+          </Link>
+        ) : null}
+
+        {canManageUsers ? (
+          <Link
+            aria-current={pathname === "/users" ? "page" : undefined}
+            className={cn(
+              "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+              pathname === "/users"
+                ? "bg-primary/10 font-semibold text-primary hover:bg-primary/15"
+                : "font-medium text-foreground"
+            )}
+            href="/users"
+            onClick={onNavigate}
+          >
+            <Users aria-hidden="true" className="size-4" />
+            Users
+          </Link>
+        ) : null}
+
+        {canManageUsers ? (
+          <Link
+            aria-current={pathname === "/corporates" ? "page" : undefined}
+            className={cn(
+              "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+              pathname === "/corporates"
+                ? "bg-primary/10 font-semibold text-primary hover:bg-primary/15"
+                : "font-medium text-foreground"
+            )}
+            href="/corporates"
+            onClick={onNavigate}
+          >
+            <Building2 aria-hidden="true" className="size-4" />
+            Corporates
+          </Link>
+        ) : null}
 
         <div className="my-4 border-t" />
         <p className="px-3 pb-2 text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">

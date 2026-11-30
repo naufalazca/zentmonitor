@@ -65,8 +65,11 @@ func (s *DB) DeleteInterfaceMetrics(ctx context.Context, targetID string, ifInde
 }
 
 type MetricFilter struct {
-	TargetID      string
-	Metric        string
+	TargetID string
+	Metric   string
+	// CorporateID scopes the query to one corporate's targets (client role).
+	// Empty means no scope (global roles).
+	CorporateID   string
 	From          time.Time
 	To            time.Time
 	Limit         int
@@ -179,6 +182,9 @@ func buildMetricsQuery(f MetricFilter) (string, []any, error) {
 	if target != nil {
 		where = append(where, "target_id = "+add(target)+"::uuid")
 	}
+	if corp := f.CorporateID; corp != "" {
+		where = append(where, "target_id IN (SELECT id FROM targets WHERE corporate_id = "+add(corp)+"::uuid)")
+	}
 	if names := metricNames(f.Metric); len(names) > 0 {
 		where = append(where, "metric = ANY("+add(names)+"::text[])")
 	}
@@ -236,6 +242,12 @@ func nullableUUID(id string) (any, error) {
 }
 
 func (s *DB) LatestMetrics(ctx context.Context, targetID string) ([]Metric, error) {
+	return s.LatestMetricsScoped(ctx, targetID, "")
+}
+
+// LatestMetricsScoped narrows the latest-value query to one corporate when
+// corporateID is set (client role). Empty corporateID returns global results.
+func (s *DB) LatestMetricsScoped(ctx context.Context, targetID, corporateID string) ([]Metric, error) {
 	target, err := nullableUUID(targetID)
 	if err != nil {
 		return nil, err
@@ -245,14 +257,36 @@ func (s *DB) LatestMetrics(ctx context.Context, targetID string) ([]Metric, erro
 	// runs every 10s from three pages. Without a target the ts index bounds the
 	// 2h window instead.
 	var rows pgx.Rows
-	if target == nil {
+	switch {
+	case corporateID != "":
+		// Clients always carry a corporate scope; fold it into the predicate so
+		// a client cannot read another corporate's series by guessing target ids.
+		if target == nil {
+			rows, err = s.pool.Query(ctx, `
+				SELECT DISTINCT ON (target_id, metric, labels) target_id, metric, value, labels, ts
+				FROM metrics
+				WHERE ts >= now() - $1::interval
+				  AND target_id IN (SELECT id FROM targets WHERE corporate_id = $2::uuid)
+				ORDER BY target_id, metric, labels, ts DESC`,
+				latestWindow, corporateID)
+		} else {
+			rows, err = s.pool.Query(ctx, `
+				SELECT DISTINCT ON (target_id, metric, labels) target_id, metric, value, labels, ts
+				FROM metrics
+				WHERE target_id = $1::uuid
+				  AND ts >= now() - $2::interval
+				  AND target_id IN (SELECT id FROM targets WHERE corporate_id = $3::uuid)
+				ORDER BY target_id, metric, labels, ts DESC`,
+				target, latestWindow, corporateID)
+		}
+	case target == nil:
 		rows, err = s.pool.Query(ctx, `
 			SELECT DISTINCT ON (target_id, metric, labels) target_id, metric, value, labels, ts
 			FROM metrics
 			WHERE ts >= now() - $1::interval
 			ORDER BY target_id, metric, labels, ts DESC`,
 			latestWindow)
-	} else {
+	default:
 		rows, err = s.pool.Query(ctx, `
 			SELECT DISTINCT ON (target_id, metric, labels) target_id, metric, value, labels, ts
 			FROM metrics

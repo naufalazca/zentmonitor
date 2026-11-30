@@ -11,8 +11,9 @@ import (
 func (s *Server) queryMetrics(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := models.MetricFilter{
-		TargetID: q.Get("target_id"),
-		Metric:   q.Get("metric"),
+		TargetID:    q.Get("target_id"),
+		Metric:      q.Get("metric"),
+		CorporateID: corporateScope(r),
 	}
 	var err error
 	if f.From, err = parseTime(q.Get("from")); err != nil {
@@ -57,7 +58,7 @@ func (s *Server) availableMetrics(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "target_id is required")
 		return
 	}
-	list, err := s.Metrics.Available(r.Context(), targetID)
+	list, err := s.Metrics.Available(r.Context(), targetID, corporateScope(r))
 	if err != nil {
 		writeServiceError(w, err)
 		return
@@ -66,7 +67,7 @@ func (s *Server) availableMetrics(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) latestMetrics(w http.ResponseWriter, r *http.Request) {
-	list, err := s.Metrics.Latest(r.Context(), r.URL.Query().Get("target_id"))
+	list, err := s.Metrics.Latest(r.Context(), r.URL.Query().Get("target_id"), corporateScope(r))
 	if err != nil {
 		writeServiceError(w, err)
 		return

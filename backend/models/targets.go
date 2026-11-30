@@ -13,10 +13,26 @@ var ErrNotFound = errors.New("not found")
 // 400 instead of surfacing the ::uuid cast failure as a 500.
 var ErrInvalidTargetID = errors.New("invalid target_id")
 
-const targetCols = `id, name, kind, config, interval_seconds, timeout_seconds, enabled, created_at`
+const targetCols = `id, name, kind, config, interval_seconds, timeout_seconds, enabled, corporate_id, created_at`
 
 func (s *DB) ListTargets(ctx context.Context) ([]Target, error) {
-	rows, err := s.pool.Query(ctx, `SELECT `+targetCols+` FROM targets ORDER BY created_at`)
+	return s.listTargets(ctx, "")
+}
+
+// ListTargetsByCorporate scopes the list to one corporate; an empty id returns
+// every target (global roles).
+func (s *DB) ListTargetsByCorporate(ctx context.Context, corporateID string) ([]Target, error) {
+	return s.listTargets(ctx, corporateID)
+}
+
+func (s *DB) listTargets(ctx context.Context, corporateID string) ([]Target, error) {
+	var rows pgx.Rows
+	var err error
+	if corporateID == "" {
+		rows, err = s.pool.Query(ctx, `SELECT `+targetCols+` FROM targets ORDER BY created_at`)
+	} else {
+		rows, err = s.pool.Query(ctx, `SELECT `+targetCols+` FROM targets WHERE corporate_id = $1 ORDER BY created_at`, corporateID)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -35,20 +51,20 @@ func (s *DB) GetTarget(ctx context.Context, id string) (Target, error) {
 
 func (s *DB) CreateTarget(ctx context.Context, t Target) (Target, error) {
 	row := s.pool.QueryRow(ctx, `
-		INSERT INTO targets (name, kind, config, interval_seconds, timeout_seconds, enabled)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		INSERT INTO targets (name, kind, config, interval_seconds, timeout_seconds, enabled, corporate_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		RETURNING `+targetCols,
-		t.Name, t.Kind, []byte(t.Config), t.IntervalSeconds, t.TimeoutSeconds, t.Enabled)
+		t.Name, t.Kind, []byte(t.Config), t.IntervalSeconds, t.TimeoutSeconds, t.Enabled, t.CorporateID)
 	return scanTarget(row)
 }
 
 func (s *DB) UpdateTarget(ctx context.Context, t Target) (Target, error) {
 	row := s.pool.QueryRow(ctx, `
 		UPDATE targets
-		SET name=$1, kind=$2, config=$3, interval_seconds=$4, timeout_seconds=$5, enabled=$6
-		WHERE id=$7
+		SET name=$1, kind=$2, config=$3, interval_seconds=$4, timeout_seconds=$5, enabled=$6, corporate_id=$7
+		WHERE id=$8
 		RETURNING `+targetCols,
-		t.Name, t.Kind, []byte(t.Config), t.IntervalSeconds, t.TimeoutSeconds, t.Enabled, t.ID)
+		t.Name, t.Kind, []byte(t.Config), t.IntervalSeconds, t.TimeoutSeconds, t.Enabled, t.CorporateID, t.ID)
 	out, err := scanTarget(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, ErrNotFound
@@ -70,7 +86,7 @@ func (s *DB) DeleteTarget(ctx context.Context, id string) error {
 func scanTarget(row pgx.Row) (Target, error) {
 	var t Target
 	var cfg []byte
-	err := row.Scan(&t.ID, &t.Name, &t.Kind, &cfg, &t.IntervalSeconds, &t.TimeoutSeconds, &t.Enabled, &t.CreatedAt)
+	err := row.Scan(&t.ID, &t.Name, &t.Kind, &cfg, &t.IntervalSeconds, &t.TimeoutSeconds, &t.Enabled, &t.CorporateID, &t.CreatedAt)
 	t.Config = cfg
 	return t, err
 }
@@ -80,7 +96,7 @@ func scanTargets(rows pgx.Rows) ([]Target, error) {
 	for rows.Next() {
 		var t Target
 		var cfg []byte
-		if err := rows.Scan(&t.ID, &t.Name, &t.Kind, &cfg, &t.IntervalSeconds, &t.TimeoutSeconds, &t.Enabled, &t.CreatedAt); err != nil {
+		if err := rows.Scan(&t.ID, &t.Name, &t.Kind, &cfg, &t.IntervalSeconds, &t.TimeoutSeconds, &t.Enabled, &t.CorporateID, &t.CreatedAt); err != nil {
 			return nil, err
 		}
 		t.Config = cfg

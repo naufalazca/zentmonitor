@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"strings"
 
 	"zentmonitor/models"
 )
@@ -50,8 +51,10 @@ type UpdateResult struct {
 	Warnings []string
 }
 
-func (s *TargetService) List(ctx context.Context) ([]models.Target, error) {
-	return s.db.ListTargets(ctx)
+// List returns targets, scoped to a single corporate when corporateID is set
+// (client role). An empty id returns every target for global roles.
+func (s *TargetService) List(ctx context.Context, corporateID string) ([]models.Target, error) {
+	return s.db.ListTargetsByCorporate(ctx, corporateID)
 }
 
 func (s *TargetService) Get(ctx context.Context, id string) (models.Target, error) {
@@ -59,6 +62,7 @@ func (s *TargetService) Get(ctx context.Context, id string) (models.Target, erro
 }
 
 func (s *TargetService) Create(ctx context.Context, t models.Target) (models.Target, error) {
+	t.CorporateID = normalizeCorporate(t.CorporateID)
 	if err := normalizeTarget(&t); err != nil {
 		return models.Target{}, err
 	}
@@ -83,6 +87,13 @@ func (s *TargetService) Update(ctx context.Context, t models.Target, confirm []s
 	if t.Kind == "" {
 		t.Kind = existing.Kind
 	}
+	// Absent corporate_id (nil) means "unchanged": preserve the current owner.
+	// An explicit empty string clears it (Unassigned). Without this, any partial
+	// PUT would silently move the device out of its corporate.
+	if t.CorporateID == nil {
+		t.CorporateID = existing.CorporateID
+	}
+	t.CorporateID = normalizeCorporate(t.CorporateID)
 	if err := normalizeTarget(&t); err != nil {
 		return UpdateResult{}, err
 	}
@@ -204,4 +215,17 @@ func (s *TargetService) triggerReload() {
 	if s.reload != nil {
 		s.reload()
 	}
+}
+
+// normalizeCorporate trims a corporate id and treats an explicit empty string as
+// an unassign (NULL). A nil pointer means "not provided" and stays nil.
+func normalizeCorporate(id *string) *string {
+	if id == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*id)
+	if trimmed == "" {
+		return nil
+	}
+	return &trimmed
 }

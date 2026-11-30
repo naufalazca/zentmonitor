@@ -16,28 +16,43 @@ type Config struct {
 	PollerWorkers  int
 	MigrateOnStart bool
 	WebDir         string
-	AuthUsername   string
-	AuthPassword   string
+	// AppEnv is "production" or "" (dev). Production requires JWT_SECRET.
+	AppEnv string
+	// JWTSecret signs login tokens. When empty in dev a random secret is
+	// generated at startup (tokens reset on restart); production refuses to
+	// start without it.
+	JWTSecret string
+	// SeedSuperadminUsername/Password create the first superadmin on startup when
+	// the users table is empty. Both empty skips seeding.
+	SeedSuperadminUsername string
+	SeedSuperadminPassword string
 }
 
 func Load() (Config, error) {
 	loadDotEnv(".env")
 	c := Config{
-		DatabaseURL:    buildDSN(),
-		HTTPAddr:       env("HTTP_ADDR", ":8080"),
-		PollerWorkers:  envInt("POLLER_WORKERS", 8),
-		MigrateOnStart: envBool("MIGRATE_ON_START", true),
-		WebDir:         env("WEB_DIR", ""),
-		AuthUsername:   env("AUTH_USERNAME", ""),
-		AuthPassword:   env("AUTH_PASSWORD", ""),
+		DatabaseURL:            buildDSN(),
+		HTTPAddr:               env("HTTP_ADDR", ":8080"),
+		PollerWorkers:          envInt("POLLER_WORKERS", 8),
+		MigrateOnStart:         envBool("MIGRATE_ON_START", true),
+		WebDir:                 env("WEB_DIR", ""),
+		AppEnv:                 env("APP_ENV", ""),
+		JWTSecret:              env("JWT_SECRET", ""),
+		SeedSuperadminUsername: env("AUTH_USERNAME", "admin"),
+		SeedSuperadminPassword: env("AUTH_PASSWORD", ""),
 	}
 	if c.PollerWorkers < 1 {
 		return c, fmt.Errorf("POLLER_WORKERS must be >= 1")
 	}
-	if (c.AuthUsername == "") != (c.AuthPassword == "") {
-		return c, fmt.Errorf("AUTH_USERNAME and AUTH_PASSWORD must be set together (both empty disables auth)")
+	if c.IsProduction() && c.JWTSecret == "" {
+		return c, fmt.Errorf("JWT_SECRET must be set when APP_ENV=production")
 	}
 	return c, nil
+}
+
+// IsProduction reports whether the server runs in a production environment.
+func (c Config) IsProduction() bool {
+	return strings.EqualFold(strings.TrimSpace(c.AppEnv), "production")
 }
 
 // buildDSN assembles a pgx DSN from simple, individual env vars so nobody has

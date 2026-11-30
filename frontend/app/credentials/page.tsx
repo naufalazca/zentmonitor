@@ -7,6 +7,7 @@ import { Header } from "@/components/base/header"
 import { Sidebar } from "@/components/base/sidebar"
 import { CredentialFormDialog } from "@/components/credentials/credential-form-dialog"
 import { Button } from "@/components/ui/button"
+import { useSession } from "@/hooks/use-session"
 import {
   deleteCredential,
   fetchCredentials,
@@ -19,6 +20,9 @@ function CredentialsContent() {
   const [error, setError] = useState("")
   const [formOpen, setFormOpen] = useState(false)
   const [editing, setEditing] = useState<OLTCredential | null>(null)
+  const session = useSession()
+  const editable = session?.role === "superadmin" || session?.role === "manager"
+  const deletable = session?.role === "superadmin"
   const fetching = useRef(false)
 
   const load = useCallback(async () => {
@@ -76,15 +80,17 @@ function CredentialsContent() {
                   <RefreshCw className="size-4" />
                   Refresh
                 </Button>
-                <Button
-                  onClick={() => {
-                    setEditing(null)
-                    setFormOpen(true)
-                  }}
-                >
-                  <Plus className="size-4" />
-                  Add credential
-                </Button>
+                {editable ? (
+                  <Button
+                    onClick={() => {
+                      setEditing(null)
+                      setFormOpen(true)
+                    }}
+                  >
+                    <Plus className="size-4" />
+                    Add credential
+                  </Button>
+                ) : null}
               </div>
             </div>
             {error ? (
@@ -102,9 +108,11 @@ function CredentialsContent() {
                 <p className="mt-1 text-sm text-muted-foreground">
                   Add one, then select it in a script device.
                 </p>
-                <Button className="mt-4" onClick={() => setFormOpen(true)}>
-                  Add credential
-                </Button>
+                {editable ? (
+                  <Button className="mt-4" onClick={() => setFormOpen(true)}>
+                    Add credential
+                  </Button>
+                ) : null}
               </div>
             ) : (
               <div className="overflow-x-auto rounded-lg border bg-background">
@@ -116,7 +124,9 @@ function CredentialsContent() {
                       <th className="px-4 py-3 font-medium">Host</th>
                       <th className="px-4 py-3 font-medium">Port</th>
                       <th className="px-4 py-3 font-medium">Username</th>
-                      <th className="px-4 py-3 font-medium">Actions</th>
+                      {editable ? (
+                        <th className="px-4 py-3 font-medium">Actions</th>
+                      ) : null}
                     </tr>
                   </thead>
                   <tbody className="divide-y">
@@ -134,27 +144,31 @@ function CredentialsContent() {
                           {item.username}
                         </td>
                         <td className="px-4 py-3">
-                          <div className="flex gap-1">
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              aria-label={`Edit ${item.name}`}
-                              onClick={() => {
-                                setEditing(item)
-                                setFormOpen(true)
-                              }}
-                            >
-                              <Pencil className="size-4" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              aria-label={`Delete ${item.name}`}
-                              onClick={() => void remove(item)}
-                            >
-                              <Trash2 className="size-4" />
-                            </Button>
-                          </div>
+                          {editable ? (
+                            <div className="flex gap-1">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={`Edit ${item.name}`}
+                                onClick={() => {
+                                  setEditing(item)
+                                  setFormOpen(true)
+                                }}
+                              >
+                                <Pencil className="size-4" />
+                              </Button>
+                              {deletable ? (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  aria-label={`Delete ${item.name}`}
+                                  onClick={() => void remove(item)}
+                                >
+                                  <Trash2 className="size-4" />
+                                </Button>
+                              ) : null}
+                            </div>
+                          ) : null}
                         </td>
                       </tr>
                     ))}

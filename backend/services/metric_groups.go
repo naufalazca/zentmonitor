@@ -74,8 +74,8 @@ func groupMetrics(list []models.Metric) []MetricGroup {
 	return out
 }
 
-func (s *MetricService) Available(ctx context.Context, targetID string) ([]MetricGroup, error) {
-	list, err := s.db.LatestMetrics(ctx, targetID)
+func (s *MetricService) Available(ctx context.Context, targetID, corporateID string) ([]MetricGroup, error) {
+	list, err := s.db.LatestMetricsScoped(ctx, targetID, corporateID)
 	if err != nil {
 		return nil, err
 	}

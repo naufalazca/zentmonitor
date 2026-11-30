@@ -18,13 +18,13 @@ import (
 )
 
 type Server struct {
-	Targets      *services.TargetService
-	Metrics      *services.MetricService
-	Discovery    *services.DiscoveryService
-	Credentials  *services.OLTCredentialService
-	PageLayout   *services.PageLayoutService
-	AuthUsername string
-	AuthPassword string
+	Targets     *services.TargetService
+	Metrics     *services.MetricService
+	Discovery   *services.DiscoveryService
+	Credentials *services.OLTCredentialService
+	PageLayout  *services.PageLayoutService
+	Auth        *services.AuthService
+	Users       *services.UserService
 
 	DBHealth     func(context.Context) models.DBHealth
 	PollerHealth func(time.Time) poller.PollerHealth
@@ -41,7 +41,7 @@ func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 	if hm == nil {
 		hm = NewHTTPMetrics()
 	}
-	// Placed before basicAuth so rejected 401s are counted too.
+	// Placed before jwtAuth so rejected 401s are counted too.
 	r.Use(hm.middleware)
 
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -49,52 +49,65 @@ func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 	})
 
 	r.Group(func(r chi.Router) {
-		if s.AuthUsername != "" && s.AuthPassword != "" {
-			r.Use(func(next http.Handler) http.Handler {
-				return basicAuth(next, s.AuthUsername, s.AuthPassword)
-			})
-		}
-
 		r.Route("/api", func(r chi.Router) {
-			// Reached only after basicAuth, so a 200 here means the sent
-			// credentials are valid; the frontend uses it to gate navigation.
-			r.Post("/login", func(w http.ResponseWriter, r *http.Request) {
-				writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-			})
+			// Login is public; it issues the bearer token every other route needs.
+			r.Post("/login", s.login)
 
-			r.Route("/targets", func(r chi.Router) {
-				r.Get("/", s.listTargets)
-				r.Post("/", s.createTarget)
-				r.Route("/{id}", func(r chi.Router) {
-					r.Get("/", s.getTarget)
-					r.Put("/", s.updateTarget)
-					r.Delete("/", s.deleteTarget)
+			r.Group(func(r chi.Router) {
+				r.Use(jwtAuth(s.Auth))
+
+				r.Route("/targets", func(r chi.Router) {
+					r.Get("/", s.listTargets)
+					r.With(RequireRole(models.RoleSuperadmin, models.RoleManager)).Post("/", s.createTarget)
+					r.Route("/{id}", func(r chi.Router) {
+						r.Get("/", s.getTarget)
+						r.With(RequireRole(models.RoleSuperadmin, models.RoleManager)).Put("/", s.updateTarget)
+						r.With(RequireRole(models.RoleSuperadmin)).Delete("/", s.deleteTarget)
+					})
+				})
+
+				r.Route("/olt-credentials", func(r chi.Router) {
+					r.Use(RequireRole(models.RoleSuperadmin, models.RoleManager))
+					r.Get("/", s.listOLTCredentials)
+					r.Post("/", s.createOLTCredential)
+					r.Route("/{id}", func(r chi.Router) {
+						r.Get("/", s.getOLTCredential)
+						r.Put("/", s.updateOLTCredential)
+						r.With(RequireRole(models.RoleSuperadmin)).Delete("/", s.deleteOLTCredential)
+					})
+				})
+
+				r.Route("/metrics", func(r chi.Router) {
+					r.Get("/", s.queryMetrics)
+					r.Get("/latest", s.latestMetrics)
+					r.Get("/available", s.availableMetrics)
+				})
+
+				r.Route("/page-layouts/{page}", func(r chi.Router) {
+					r.Get("/", s.getPageLayout)
+					r.With(RequireRole(models.RoleSuperadmin, models.RoleManager)).Put("/", s.savePageLayout)
+				})
+
+				r.With(RequireRole(models.RoleSuperadmin, models.RoleManager)).Post("/discover", s.discover)
+				// Monitoring reports only server/db/poller health, no device or
+				// corporate data, so every authenticated role may read it.
+				r.Get("/monitoring", s.monitoring)
+
+				r.Route("/users", func(r chi.Router) {
+					r.Use(RequireRole(models.RoleSuperadmin))
+					r.Get("/", s.listUsers)
+					r.Post("/", s.createUser)
+					r.Delete("/{id}", s.deleteUser)
+				})
+
+				r.Route("/corporates", func(r chi.Router) {
+					// Managers may read corporates to assign a device; only
+					// superadmin can create or delete them.
+					r.With(RequireRole(models.RoleSuperadmin, models.RoleManager)).Get("/", s.listCorporates)
+					r.With(RequireRole(models.RoleSuperadmin)).Post("/", s.createCorporate)
+					r.With(RequireRole(models.RoleSuperadmin)).Delete("/{id}", s.deleteCorporate)
 				})
 			})
-
-			r.Route("/olt-credentials", func(r chi.Router) {
-				r.Get("/", s.listOLTCredentials)
-				r.Post("/", s.createOLTCredential)
-				r.Route("/{id}", func(r chi.Router) {
-					r.Get("/", s.getOLTCredential)
-					r.Put("/", s.updateOLTCredential)
-					r.Delete("/", s.deleteOLTCredential)
-				})
-			})
-
-			r.Route("/metrics", func(r chi.Router) {
-				r.Get("/", s.queryMetrics)
-				r.Get("/latest", s.latestMetrics)
-				r.Get("/available", s.availableMetrics)
-			})
-
-			r.Route("/page-layouts/{page}", func(r chi.Router) {
-				r.Get("/", s.getPageLayout)
-				r.Put("/", s.savePageLayout)
-			})
-
-			r.Post("/discover", s.discover)
-			r.Get("/monitoring", s.monitoring)
 		})
 	})
 

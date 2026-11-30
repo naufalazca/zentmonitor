@@ -24,7 +24,9 @@ import {
   ApiError,
   createDevice,
   discoverDevice,
+  fetchCorporates,
   fetchCredentials,
+  type Corporate,
   type Device,
   type DeviceInput,
   type OLTCredential,
@@ -58,6 +60,7 @@ function initialForm(device: Device | null): FormState {
     interval_seconds: device?.interval_seconds ?? 60,
     timeout_seconds: device?.timeout_seconds ?? 10,
     enabled: device?.enabled ?? true,
+    corporate_id: device?.corporate_id ?? "",
   }
 }
 
@@ -93,6 +96,7 @@ export function DeviceFormDialog({
   } | null>(null)
   const [warning, setWarning] = useState("")
   const [credentials, setCredentials] = useState<OLTCredential[]>([])
+  const [corporates, setCorporates] = useState<Corporate[]>([])
 
   useEffect(() => {
     if (!open) return
@@ -117,6 +121,21 @@ export function DeviceFormDialog({
       })
       .catch(() => {
         if (active) setCredentials([])
+      })
+    return () => {
+      active = false
+    }
+  }, [open])
+
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    fetchCorporates()
+      .then((list) => {
+        if (active) setCorporates(list)
+      })
+      .catch(() => {
+        if (active) setCorporates([])
       })
     return () => {
       active = false
@@ -321,6 +340,31 @@ export function DeviceFormDialog({
               />
             </div>
           ) : null}
+          <div className="grid gap-2">
+            <Label>Corporate</Label>
+            <Select
+              value={form.corporate_id ?? NONE}
+              onValueChange={(value) => {
+                const id = value && value !== NONE ? value : ""
+                setForm({ ...form, corporate_id: id })
+              }}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE}>Unassigned</SelectItem>
+                {corporates.map((item) => (
+                  <SelectItem key={item.id} value={item.id}>
+                    {item.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              Clients only see devices assigned to their corporate.
+            </p>
+          </div>
           {form.kind === "icmp" ? (
             <>
               <div className="grid gap-2">

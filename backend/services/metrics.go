@@ -28,8 +28,10 @@ func (s *MetricService) Query(ctx context.Context, f models.MetricFilter) ([]mod
 	return withDisplay(list), nil
 }
 
-func (s *MetricService) Latest(ctx context.Context, targetID string) ([]models.Metric, error) {
-	list, err := s.db.LatestMetrics(ctx, targetID)
+// Latest returns the newest values per series, scoped to one corporate when
+// corporateID is set (client role).
+func (s *MetricService) Latest(ctx context.Context, targetID, corporateID string) ([]models.Metric, error) {
+	list, err := s.db.LatestMetricsScoped(ctx, targetID, corporateID)
 	if err != nil {
 		return nil, err
 	}

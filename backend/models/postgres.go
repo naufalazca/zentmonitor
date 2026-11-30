@@ -2,8 +2,10 @@ package models
 
 import (
 	"context"
+	"errors"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -35,4 +37,17 @@ func NewDB(pool *pgxpool.Pool) *DB {
 
 func (s *DB) Close() {
 	s.pool.Close()
+}
+
+// asUniqueViolation reports a postgres 23505 (unique constraint) error.
+func asUniqueViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+}
+
+// asForeignKeyViolation reports a postgres 23503 (foreign key) error, e.g. a
+// user pointing at a corporate that does not exist.
+func asForeignKeyViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503"
 }

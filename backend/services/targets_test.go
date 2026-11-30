@@ -37,3 +37,19 @@ func TestAllConfirmed(t *testing.T) {
 		t.Fatal("full confirmation should pass")
 	}
 }
+
+// An omitted corporate_id (nil) must stay nil so Update can keep the existing
+// owner; an explicit empty string is an unassign; a value is trimmed.
+func TestNormalizeCorporate(t *testing.T) {
+	if got := normalizeCorporate(nil); got != nil {
+		t.Errorf("nil: got %v want nil (omitted = unchanged)", got)
+	}
+	if got := normalizeCorporate(strp("")); got != nil {
+		t.Errorf("empty: got %v want nil (explicit unassign)", got)
+	}
+	if got := normalizeCorporate(strp("  corp-1  ")); got == nil || *got != "corp-1" {
+		t.Errorf("trim: got %v want corp-1", got)
+	}
+}
+
+func strp(s string) *string { return &s }

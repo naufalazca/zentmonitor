@@ -3,8 +3,8 @@
 Data-monitoring poller + REST backend + web UI. One Go binary runs an
 in-process poller (ICMP / SNMP / Python-script collectors) and serves both the
 HTTP API and the statically exported Next.js frontend from a single origin.
-Auth is a single shared Basic-auth account (`AUTH_USERNAME`/`AUTH_PASSWORD`)
-guarding `/api`; the UI has a matching `/login` page.
+Auth is per-user JWT with three roles (`superadmin`, `manager`, `client`);
+`client` users only see devices in their own corporate.
 
 ## Layout
 
@@ -71,8 +71,10 @@ The DSN is assembled from individual vars (no hand-written URL needed):
 | `POLLER_WORKERS` | `8` | |
 | `MIGRATE_ON_START` | `true` | |
 | `WEB_DIR` | — | dir of exported UI to serve; empty disables static serving |
-| `AUTH_USERNAME` | — | Basic-auth user for `/api`; empty disables auth |
-| `AUTH_PASSWORD` | — | Basic-auth password; must be set together with the user |
+| `APP_ENV` | — | set to `production` to require `JWT_SECRET`; dev may leave it empty |
+| `JWT_SECRET` | — | signs login tokens; required when `APP_ENV=production` (dev falls back to a random secret that resets sessions on restart) |
+| `AUTH_USERNAME` | `admin` | username of the first superadmin, seeded only when the users table is empty |
+| `AUTH_PASSWORD` | — | password of the seeded superadmin; change after first login |
 
 ## Docker
 
@@ -84,13 +86,15 @@ Compose reads `deployments/.env` from the current directory, so run from
 
 ```bash
 cd deployments
-cp .env.example .env   # edit DB_PASSWORD, AUTH_* dll
+cp .env.example .env   # edit DB_PASSWORD, AUTH_*, JWT_SECRET dll
 docker compose up -d --build
 curl localhost:8080/healthz
 ```
 
-Compose refuses to start when `DB_PASSWORD`, `AUTH_USERNAME` or `AUTH_PASSWORD`
-is unset (fail-fast `:?` interpolation).
+Compose fails to start when `DB_PASSWORD`, `AUTH_USERNAME` or `AUTH_PASSWORD` is
+unset (fail-fast `:?` interpolation). The bundled compose sets `APP_ENV=production`,
+so the server also refuses to start without `JWT_SECRET`. The `AUTH_*` pair only
+seeds the first superadmin; manage further users via `/api/users`.
 
 Production: set `SERVER_IMAGE` to the GHCR image, then `docker compose pull &&
 docker compose up -d` (still inside `deployments/`).
@@ -142,22 +146,29 @@ DB tidak diekspos publik; untuk admin/psql akses lewat `127.0.0.1:5433`
 | Method | Path | Purpose |
 |--------|------|---------|
 | GET | `/healthz` | liveness (public) |
-| POST | `/api/login` | validate Basic credentials (200 / 401) |
-| GET/POST | `/api/targets` | list / create targets |
-| GET/PUT/DELETE | `/api/targets/{id}` | read / update / delete |
+| POST | `/api/login` | exchange `{username,password}` for a JWT (200 / 401) |
+| GET/POST | `/api/targets` | list / create targets (create: superadmin, manager) |
+| GET/PUT/DELETE | `/api/targets/{id}` | read / update (superadmin, manager) / delete (superadmin) |
 | GET | `/api/metrics?target_id=&metric=&from=&to=&limit=&bucket_seconds=` | time-series (RFC3339 times; `bucket_seconds` 60/300/600, response header `X-Effective-Bucket-Seconds` reports the bucket actually used) |
 | GET | `/api/metrics/latest?target_id=` | latest value per metric |
 | GET | `/api/monitoring` | server/database/poller health snapshot (always 200) |
-| GET/POST | `/api/olt-credentials` | list / create OLT credentials |
-| GET/PUT/DELETE | `/api/olt-credentials/{id}` | read / update / delete |
+| GET/POST | `/api/olt-credentials` | list / create OLT credentials (superadmin, manager) |
+| GET/PUT/DELETE | `/api/olt-credentials/{id}` | read / update / delete (delete: superadmin) |
+| GET/POST/DELETE | `/api/users` | user management (superadmin only) |
+| GET/POST/DELETE | `/api/corporates` | corporate management (superadmin only) |
 
-`/api` requires Basic auth (`AUTH_USERNAME`/`AUTH_PASSWORD`); `/healthz` and the
-static UI stay public. The browser login page stores credentials in
-`sessionStorage` and sends them on every API call.
+Every `/api` route except `/api/login` requires `Authorization: Bearer <token>`;
+`/healthz` and the static UI stay public. Roles: `superadmin` (full access),
+`manager` (create/read/update, no delete), `client` (read-only, scoped to its
+`corporate_id`). The browser stores the token in `sessionStorage` and sends it on
+every API call.
 
 ```bash
-curl -i localhost:8080/api/targets                        # 401
-curl -u admin:change-me localhost:8080/api/targets        # 200
+curl -i localhost:8080/api/targets                                   # 401
+TOKEN=$(curl -s -X POST localhost:8080/api/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"change-me"}' | jq -r .token)
+curl -H "Authorization: Bearer $TOKEN" localhost:8080/api/targets    # 200
 ```
 
 Create an ICMP target.
@@ -240,8 +251,9 @@ to the OLT, not to the database.
 
 ## Notes / TODO
 
-- Retention/compression policies, alerting, and multi-user auth (JWT+RBAC) are
-  deferred. Current auth is one shared Basic-auth account.
+- Retention/compression policies and alerting are deferred. Auth is per-user JWT
+  with three RBAC roles; there is no password-change endpoint yet (rotate a
+  user by deleting and re-creating it).
 - The frontend is a static export; switching to SSR/server actions means a
   different runtime (e.g. a separate standalone server) instead of this binary.
 - `metrics` becomes a TimescaleDB hypertable when the extension is available;

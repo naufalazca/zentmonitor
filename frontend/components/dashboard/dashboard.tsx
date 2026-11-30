@@ -8,6 +8,7 @@ import {
   type Device,
   type PageWidget,
 } from "@/lib/api"
+import { useSession } from "@/hooks/use-session"
 
 import { WidgetBoard } from "../base/widget-board"
 import { DeviceStats, DeviceTable, HealthWidget } from "./widgets"
@@ -63,6 +64,9 @@ export function Dashboard() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [stale, setStale] = useState(false)
+  const session = useSession()
+  const canEditLayout =
+    session?.role === "superadmin" || session?.role === "manager"
   const fetching = useRef(false)
   const hasDevices = useRef(false)
 
@@ -100,6 +104,7 @@ export function Dashboard() {
   return (
     <WidgetBoard
       description="Susun ulang widget sesuai kebutuhan."
+      editable={canEditLayout}
       createWidget={(widget) =>
         widget.type === "graph"
           ? { id: newGraphId(), type: "graph", config: defaultGraphConfig }

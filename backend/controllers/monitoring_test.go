@@ -10,6 +10,7 @@ import (
 
 	"zentmonitor/models"
 	"zentmonitor/poller"
+	"zentmonitor/services"
 )
 
 func TestMonitoringStatus(t *testing.T) {
@@ -27,8 +28,7 @@ func TestMonitoringStatus(t *testing.T) {
 	}
 	for _, c := range cases {
 		s := &Server{
-			AuthUsername: "admin",
-			AuthPassword: "secret",
+			Auth:         services.NewAuthService(nil, []byte(testSecret)),
 			DBHealth:     func(context.Context) models.DBHealth { return c.db },
 			PollerHealth: func(time.Time) poller.PollerHealth { return c.poll },
 			HTTP:         NewHTTPMetrics(),
@@ -43,7 +43,7 @@ func TestMonitoringStatus(t *testing.T) {
 		}
 
 		req = httptest.NewRequest(http.MethodGet, "/api/monitoring", nil)
-		req.SetBasicAuth("admin", "secret")
+		req.Header.Set("Authorization", "Bearer "+mintToken(t, "superadmin", nil, time.Now().Add(time.Hour)))
 		rec = httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
