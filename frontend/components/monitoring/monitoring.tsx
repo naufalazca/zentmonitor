@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import {
   CheckCircle2,
   Database,
+  HardDrive,
   RefreshCw,
   Server,
   Timer,
@@ -16,6 +17,34 @@ function num(value: unknown, digits = 0): string {
   return typeof value === "number" && Number.isFinite(value)
     ? value.toFixed(digits)
     : "—"
+}
+
+// count formats an integer count with thousands separators (53060 → 53.060).
+function count(value: unknown): string {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.round(value).toLocaleString("id-ID")
+    : "—"
+}
+
+// bytes renders a byte count in the largest unit that keeps it readable.
+function bytes(value: unknown): string {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
+    return "—"
+  }
+  const units = ["B", "KB", "MB", "GB", "TB"]
+  let n = value
+  let i = 0
+  while (n >= 1024 && i < units.length - 1) {
+    n /= 1024
+    i += 1
+  }
+  return `${n.toFixed(i === 0 ? 0 : 2)} ${units[i]}`
+}
+
+// rate renders rows/second plus the implied per-day volume, because "364/s"
+// alone hides whether that is 4 MB or 4 GB a day.
+function rowsPerDay(perSecond: number): string {
+  return `${count(perSecond * 86400)} rows/day`
 }
 
 function relativeTime(value: string | null) {
@@ -89,6 +118,28 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
   )
 }
 
+// Stat is the big-number variant used by the storage band: the number is the
+// headline, the hint carries the qualifier (approximate / per day).
+function Stat({
+  label,
+  value,
+  hint,
+}: {
+  label: string
+  value: React.ReactNode
+  hint?: string
+}) {
+  return (
+    <div>
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className="mt-1 text-2xl font-semibold tabular-nums">{value}</dd>
+      {hint ? (
+        <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>
+      ) : null}
+    </div>
+  )
+}
+
 export function Monitoring() {
   const [data, setData] = useState<MonitoringResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -128,6 +179,10 @@ export function Monitoring() {
   const requests = data?.requests
   const database = data?.database
   const poller = data?.poller
+  const stats = database?.stats
+  const insertRate = stats?.insert_rate ?? 0
+  const bytesPerRow =
+    stats && stats.rows > 0 ? stats.total_bytes / stats.rows : 0
 
   const dbOk = Boolean(
     database?.reachable &&
@@ -167,6 +222,52 @@ export function Monitoring() {
           {data !== null && " — showing stale data"}
         </div>
       )}
+
+      <section className="rounded-xl border bg-background p-5 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <HardDrive className="size-4 text-muted-foreground" />
+            <p className="text-sm text-muted-foreground">Data metrics</p>
+          </div>
+          <span className="text-xs text-muted-foreground">
+            {stats?.chunks ?? 0} chunk
+            {stats?.compressed_chunks
+              ? ` · ${stats.compressed_chunks} terkompresi`
+              : ""}
+          </span>
+        </div>
+        <dl className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <Stat
+            label="Jumlah baris"
+            value={count(stats?.rows)}
+            hint={
+              stats?.rows_approximate
+                ? "perkiraan dari statistik chunk"
+                : undefined
+            }
+          />
+          <Stat
+            label="Insert rate"
+            value={`${num(insertRate, 1)} /s`}
+            hint={rowsPerDay(insertRate)}
+          />
+          <Stat
+            label="Total ukuran"
+            value={bytes(stats?.total_bytes)}
+            hint={bytesPerRow ? `${bytes(bytesPerRow)} / baris` : undefined}
+          />
+          <Stat
+            label="Tambah / hari"
+            value={bytes(insertRate * 86400 * bytesPerRow)}
+            hint="estimasi: insert rate × ukuran per baris"
+          />
+        </dl>
+        {stats?.error ? (
+          <p className="mt-3 text-xs break-words text-red-600 dark:text-red-400">
+            {stats.error}
+          </p>
+        ) : null}
+      </section>
 
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Card

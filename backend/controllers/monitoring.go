@@ -23,11 +23,12 @@ type monitoringRequests struct {
 }
 
 type monitoringDatabase struct {
-	Reachable   bool   `json:"reachable"`
-	LatencyMS   int64  `json:"latency_ms"`
-	TimescaleDB bool   `json:"timescaledb"`
-	Hypertable  bool   `json:"metrics_hypertable"`
-	Error       string `json:"error"`
+	Reachable   bool           `json:"reachable"`
+	LatencyMS   int64          `json:"latency_ms"`
+	TimescaleDB bool           `json:"timescaledb"`
+	Hypertable  bool           `json:"metrics_hypertable"`
+	Stats       models.DBStats `json:"stats"`
+	Error       string         `json:"error"`
 }
 
 type monitoringPoller struct {
@@ -67,7 +68,7 @@ func (s *Server) monitoring(w http.ResponseWriter, r *http.Request) {
 		hs = s.HTTP.Snapshot()
 	}
 
-	degraded := !dbH.Reachable || dbH.Error != "" ||
+	degraded := !dbH.Reachable || dbH.Error != "" || dbH.Stats.Error != "" ||
 		(dbH.TimescaleDB && !dbH.Hypertable) || !pH.Healthy
 	status := "ok"
 	if degraded {
@@ -93,6 +94,7 @@ func (s *Server) monitoring(w http.ResponseWriter, r *http.Request) {
 			LatencyMS:   dbH.LatencyMS,
 			TimescaleDB: dbH.TimescaleDB,
 			Hypertable:  dbH.Hypertable,
+			Stats:       dbH.Stats,
 			Error:       dbH.Error,
 		},
 		Poller: monitoringPoller{

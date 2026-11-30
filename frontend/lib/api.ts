@@ -200,6 +200,15 @@ export type MonitoringResponse = {
     latency_ms: number
     timescaledb: boolean
     metrics_hypertable: boolean
+    stats: {
+      rows: number
+      rows_approximate: boolean
+      insert_rate: number
+      total_bytes: number
+      chunks: number
+      compressed_chunks: number
+      error?: string
+    }
     error?: string
   }
   poller: {
