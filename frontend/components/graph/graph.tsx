@@ -32,12 +32,10 @@ import { buildInterfaceCharts } from "./interface_graph"
 import { buildHealthCharts } from "./health_graph"
 import { buildOltCards, buildOltCharts } from "./olt_graph"
 import { buildOtherCharts } from "./other_graph"
-
-const ranges = [
-  { label: "1h", value: 60 * 60 * 1000 },
-  { label: "6h", value: 6 * 60 * 60 * 1000 },
-  { label: "24h", value: 24 * 60 * 60 * 1000 },
-] as const
+import {
+  MetricRangeControls,
+  defaultBucketForRange,
+} from "./metric-range-controls"
 
 const graphWidgetTypes: GraphWidgetType[] = ["charts", "olt", "memory"]
 
@@ -79,7 +77,11 @@ export function Graph() {
   const [selectedInterfaces, setSelectedInterfaces] = useState<string[]>([])
   const [onuSearch, setOnuSearch] = useState("")
   const [points, setPoints] = useState<Metric[]>([])
-  const [range, setRange] = useState(ranges[0].value)
+  const [range, setRange] = useState(60 * 60 * 1000)
+  const [bucketSeconds, setBucketSeconds] = useState(60)
+  const [effectiveBucketSeconds, setEffectiveBucketSeconds] = useState<
+    number | undefined
+  >(undefined)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [stale, setStale] = useState(false)
@@ -96,6 +98,7 @@ export function Graph() {
   const targetIdRef = useRef("")
   const availableRef = useRef<MetricGroup[]>([])
   const rangeRef = useRef(range)
+  const bucketRef = useRef(bucketSeconds)
 
   const load = useCallback(async (mode: "all" | "device" | "points") => {
     // A range click can land before the first metadata fetch has stored names;
@@ -142,17 +145,17 @@ export function Graph() {
         return
       }
       const names = metricNames(groups)
-      const historical = await fetchMetrics({
+      const result = await fetchMetrics({
         targetId: selected,
         metric: names,
         from: new Date(to.getTime() - rangeRef.current).toISOString(),
         to: to.toISOString(),
-        // 240 buckets per series is the backend cap; the floor keeps small
-        // devices from being truncated by an overly tight limit.
-        limit: Math.min(5000, Math.max(1000, names.length * 240)),
+        bucketSeconds: bucketRef.current,
+        limit: Math.min(20000, Math.max(1000, names.length * 2000)),
       })
       if (id !== requestId.current) return
-      setPoints(historical)
+      setPoints(result.points)
+      setEffectiveBucketSeconds(result.bucketSeconds)
       setError(null)
       setStale(false)
     } catch (reason) {
@@ -376,25 +379,24 @@ export function Graph() {
             ))}
           </select>
         </label>
-        <fieldset className="grid gap-2">
-          <legend className="text-sm font-medium">Range</legend>
-          <div className="flex min-h-11 rounded-lg border bg-muted/40 p-1">
-            {ranges.map((item) => (
-              <button
-                className={`min-w-12 rounded-md px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${range === item.value ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:bg-background/60 hover:text-foreground"}`}
-                key={item.label}
-                onClick={() => {
-                  rangeRef.current = item.value
-                  setRange(item.value)
-                  void load("points")
-                }}
-                type="button"
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-        </fieldset>
+        <MetricRangeControls
+          bucketSeconds={bucketSeconds}
+          effectiveBucketSeconds={effectiveBucketSeconds}
+          onBucketChange={(seconds) => {
+            bucketRef.current = seconds
+            setBucketSeconds(seconds)
+            void load("points")
+          }}
+          onRangeChange={(ms) => {
+            const nextBucket = defaultBucketForRange(ms)
+            rangeRef.current = ms
+            bucketRef.current = nextBucket
+            setRange(ms)
+            setBucketSeconds(nextBucket)
+            void load("points")
+          }}
+          rangeMs={range}
+        />
       </div>
       <fieldset className="mt-5 border-t pt-4">
         <legend className="text-sm font-medium">Metrics to display</legend>

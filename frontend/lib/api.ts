@@ -153,6 +153,15 @@ async function send<T>(
   path: string,
   body?: unknown
 ): Promise<T> {
+  const response = await sendRaw(method, path, body)
+  return (await response.json().catch(() => null)) as T
+}
+
+async function sendRaw(
+  method: string,
+  path: string,
+  body?: unknown
+): Promise<Response> {
   const headers: Record<string, string> = {}
   if (body !== undefined) headers["Content-Type"] = "application/json"
   const authorization = authHeader()
@@ -164,8 +173,8 @@ async function send<T>(
     body: body === undefined ? undefined : JSON.stringify(body),
     cache: "no-store",
   })
-  const parsed: unknown = await response.json().catch(() => null)
   if (!response.ok) {
+    const parsed: unknown = await response.json().catch(() => null)
     if (response.status === 401) clearAuth()
     const object =
       parsed && typeof parsed === "object"
@@ -177,7 +186,7 @@ async function send<T>(
         : `Request failed (${response.status})`
     throw new ApiError(message, response.status, object)
   }
-  return parsed as T
+  return response
 }
 
 async function get<T>(path: string): Promise<T> {
@@ -242,13 +251,19 @@ export async function fetchAvailableMetrics(
   return body as MetricGroup[]
 }
 
+export type MetricsResponse = {
+  points: Metric[]
+  bucketSeconds: number
+}
+
 export async function fetchMetrics(params: {
   targetId: string
   metric: string | string[]
   from: string
   to: string
   limit?: number
-}): Promise<Metric[]> {
+  bucketSeconds?: number
+}): Promise<MetricsResponse> {
   const query = new URLSearchParams({
     target_id: params.targetId,
     metric: Array.isArray(params.metric)
@@ -258,9 +273,20 @@ export async function fetchMetrics(params: {
     to: params.to,
     limit: String(params.limit ?? 5000),
   })
-  const body = await get<unknown>(`/api/metrics?${query.toString()}`)
+  if (params.bucketSeconds) {
+    query.set("bucket_seconds", String(params.bucketSeconds))
+  }
+  const response = await sendRaw("GET", `/api/metrics?${query.toString()}`)
+  const body: unknown = await response.json().catch(() => null)
   if (!Array.isArray(body)) throw new Error("Invalid API response")
-  return body as Metric[]
+  const header = Number(response.headers.get("X-Effective-Bucket-Seconds"))
+  return {
+    points: body as Metric[],
+    bucketSeconds:
+      Number.isFinite(header) && header > 0
+        ? header
+        : (params.bucketSeconds ?? 60),
+  }
 }
 
 export async function discoverDevice(input: {

@@ -173,6 +173,15 @@ function formatTime(value: number) {
   }).format(value)
 }
 
+function formatDateTime(value: number) {
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(value)
+}
+
 function formatValue(value: number) {
   const units = ["", "k", "M", "G", "T"]
   let scaled = Math.abs(value)
@@ -302,6 +311,14 @@ function ChartCard({
     })
   }
 
+  // Spans longer than a day need the date on the axis; the time-only label
+  // made a 30d chart look like a single day.
+  const first = chart.data[0]?.timestamp
+  const last = chart.data[chart.data.length - 1]?.timestamp
+  const longSpan =
+    first !== undefined && last !== undefined && last - first > 24 * 60 * 60 * 1000
+  const formatTick = longSpan ? formatDateTime : formatTime
+
   return (
     <Card className="min-w-0 transition-shadow hover:shadow-md">
       <CardHeader>
@@ -328,7 +345,7 @@ function ChartCard({
                 domain={["dataMin", "dataMax"]}
                 minTickGap={24}
                 tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-                tickFormatter={formatTime}
+                tickFormatter={formatTick}
                 tickLine={false}
                 type="number"
               />
@@ -366,7 +383,7 @@ function ChartCard({
                   color: "var(--popover-foreground)",
                   padding: "2px 0",
                 }}
-                labelFormatter={(value) => formatTime(Number(value))}
+                labelFormatter={(value) => formatTick(Number(value))}
                 labelStyle={{
                   color: "var(--muted-foreground)",
                   fontWeight: 600,

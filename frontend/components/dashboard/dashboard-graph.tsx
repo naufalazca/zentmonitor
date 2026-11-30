@@ -11,7 +11,16 @@ import {
   type MetricGroup,
 } from "@/lib/api"
 
-import { ChartGrid, type ChartSpec } from "../graph/chart"
+import {
+  ChartGrid,
+  type ChartSpec,
+} from "../graph/chart"
+import {
+  INTERVAL_OPTIONS,
+  MetricRangeControls,
+  RANGE_OPTIONS,
+  defaultBucketForRange,
+} from "../graph/metric-range-controls"
 import { buildSystemCharts } from "../graph/system_graph"
 import { buildCpuCharts } from "../graph/cpu_graph"
 import { buildMemoryCharts } from "../graph/memory_graph"
@@ -24,7 +33,12 @@ type GraphConfig = {
   deviceId: string
   groups: string[]
   interfaces: string[]
+  rangeMs?: number
+  bucketSeconds?: number
 }
+
+const defaultRangeMs = RANGE_OPTIONS[0].value
+const defaultBucketSeconds = INTERVAL_OPTIONS[0].value
 
 const storageKey = (id: string) => `zentmonitor:dashboard-graph:${id}`
 
@@ -58,6 +72,14 @@ function readConfig(id: string): GraphConfig | null {
       interfaces: Array.isArray(value.interfaces)
         ? value.interfaces.filter((id): id is string => typeof id === "string")
         : [],
+      rangeMs: RANGE_OPTIONS.some((option) => option.value === value.rangeMs)
+        ? (value.rangeMs as number)
+        : defaultRangeMs,
+      bucketSeconds: INTERVAL_OPTIONS.some(
+        (option) => option.value === value.bucketSeconds
+      )
+        ? (value.bucketSeconds as number)
+        : defaultBucketSeconds,
     }
   } catch {
     return null
@@ -83,8 +105,13 @@ export function DashboardGraph({
   const [points, setPoints] = useState<Metric[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [effectiveBucketSeconds, setEffectiveBucketSeconds] = useState<
+    number | undefined
+  >(undefined)
 
   const deviceId = config?.deviceId ?? ""
+  const rangeMs = config?.rangeMs ?? defaultRangeMs
+  const bucketSeconds = config?.bucketSeconds ?? defaultBucketSeconds
   const selectedGroups = useMemo(
     () => config?.groups ?? [],
     [config]
@@ -125,17 +152,19 @@ export function DashboardGraph({
           .filter((group) => selectedGroups.includes(group.group))
           .flatMap((group) => group.metrics.map((metric) => metric.name))
         const to = new Date()
-        const history = names.length
+        const result = names.length
           ? await fetchMetrics({
               targetId: deviceId,
               metric: names,
-              from: new Date(to.getTime() - 60 * 60 * 1000).toISOString(),
+              from: new Date(to.getTime() - rangeMs).toISOString(),
               to: to.toISOString(),
-              limit: 2000,
+              bucketSeconds,
+              limit: Math.min(20000, Math.max(1000, names.length * 2000)),
             })
-          : []
+          : null
         if (cancelled) return
-        setPoints(history)
+        setPoints(result?.points ?? [])
+        setEffectiveBucketSeconds(result?.bucketSeconds)
         setError(null)
       } catch (reason) {
         if (cancelled) return
@@ -150,7 +179,7 @@ export function DashboardGraph({
     return () => {
       cancelled = true
     }
-  }, [deviceId, groups, selectedGroups])
+  }, [deviceId, groups, selectedGroups, rangeMs, bucketSeconds])
 
   // selectedGroups is derived from config; keep a stable key so the fetch
   // effect does not rerun on every render.
@@ -192,10 +221,15 @@ export function DashboardGraph({
   }, [points, groupByMetric, selectedKey, config?.interfaces])
 
   const update = (next: GraphConfig | null) => {
-    setConfig(next)
+    const value = next && {
+      ...next,
+      rangeMs: next.rangeMs ?? defaultRangeMs,
+      bucketSeconds: next.bucketSeconds ?? defaultBucketSeconds,
+    }
+    setConfig(value)
     try {
-      if (next)
-        window.localStorage.setItem(storageKey(id), JSON.stringify(next))
+      if (value)
+        window.localStorage.setItem(storageKey(id), JSON.stringify(value))
       else window.localStorage.removeItem(storageKey(id))
     } catch {
       // Private mode or full storage: the widget still works for this session.
@@ -211,6 +245,8 @@ export function DashboardGraph({
       deviceId,
       groups,
       interfaces: config?.interfaces ?? [],
+      rangeMs,
+      bucketSeconds,
     })
   }
 
@@ -222,6 +258,28 @@ export function DashboardGraph({
       interfaces: current.includes(id)
         ? current.filter((item) => item !== id)
         : [...current, id],
+      rangeMs,
+      bucketSeconds,
+    })
+  }
+
+  const changeRange = (ms: number) => {
+    update({
+      deviceId,
+      groups: selectedGroups,
+      interfaces: config?.interfaces ?? [],
+      rangeMs: ms,
+      bucketSeconds: defaultBucketForRange(ms),
+    })
+  }
+
+  const changeBucket = (seconds: number) => {
+    update({
+      deviceId,
+      groups: selectedGroups,
+      interfaces: config?.interfaces ?? [],
+      rangeMs,
+      bucketSeconds: seconds,
     })
   }
 
@@ -273,6 +331,18 @@ export function DashboardGraph({
           </button>
         )}
       </div>
+
+      {!editing && config?.deviceId && config.groups.length > 0 && (
+        <div className="mt-3">
+          <MetricRangeControls
+            bucketSeconds={bucketSeconds}
+            effectiveBucketSeconds={effectiveBucketSeconds}
+            onBucketChange={changeBucket}
+            onRangeChange={changeRange}
+            rangeMs={rangeMs}
+          />
+        </div>
+      )}
 
       {error && (
         <p className="mt-3 text-sm text-red-700 dark:text-red-300" role="alert">

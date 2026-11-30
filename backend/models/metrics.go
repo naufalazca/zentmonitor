@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -64,26 +65,75 @@ func (s *DB) DeleteInterfaceMetrics(ctx context.Context, targetID string, ifInde
 }
 
 type MetricFilter struct {
-	TargetID string
-	Metric   string
-	From     time.Time
-	To       time.Time
-	Limit    int
+	TargetID      string
+	Metric        string
+	From          time.Time
+	To            time.Time
+	Limit         int
+	BucketSeconds int
 }
 
 // maxPointsPerSeries is the number of buckets a ranged query may return per
-// series. The graph UI asks for a 1h/6h/24h window; raw points would be 8640
-// per series at 24h on a 10s scrape, so the window is bucketed down instead of
-// truncated (truncating silently showed less time than the label claimed).
-const maxPointsPerSeries = 240
+// series. Raw points would be 8640 per series at 24h on a 10s scrape, so the
+// window is bucketed down instead of truncated (truncating silently showed less
+// time than the label claimed).
+const maxPointsPerSeries = 2000
 
 // A ranged query must always carry a window: without one the plan cannot prune
 // chunks/index ranges and the caller pays for full history. Default matches the
 // shortest graph range; the cap keeps a bad caller from scanning months.
 const (
 	defaultRange = time.Hour
-	maxRange     = 7 * 24 * time.Hour
+	maxRange     = 30 * 24 * time.Hour
 )
+
+// window defaults and caps the query window. Shared by the query builder and
+// the controller so the advertised effective bucket matches the real bucket.
+func (f MetricFilter) window() (from, to time.Time) {
+	to = f.To
+	if to.IsZero() {
+		to = time.Now()
+	}
+	from = f.From
+	if from.IsZero() {
+		from = to.Add(-defaultRange)
+	}
+	if to.Sub(from) > maxRange {
+		from = to.Add(-maxRange)
+	}
+	return from, to
+}
+
+// EffectiveBucketSeconds is the bucket the query will actually use. The
+// controller advertises it so the UI can show a clamped interval instead of
+// pretending a finer bucket than the point budget allows.
+func (f MetricFilter) EffectiveBucketSeconds() int64 {
+	from, to := f.window()
+	return effectiveBucket(from, to, f.BucketSeconds)
+}
+
+// effectiveBucket never returns more than maxPointsPerSeries points/range.
+// Requested 0 means the historic 60s default. Buckets under 10 minutes snap up
+// to whole minutes so labels read as 1m/5m instead of 2s/11s.
+func effectiveBucket(from, to time.Time, requested int) int64 {
+	if requested <= 0 {
+		requested = 60
+	}
+	minBucket := int64(1)
+	if span := to.Sub(from); span > 0 {
+		minBucket = int64(math.Ceil(span.Seconds() / maxPointsPerSeries))
+		if minBucket < 1 {
+			minBucket = 1
+		}
+	}
+	if minBucket < 600 {
+		minBucket = ((minBucket + 59) / 60) * 60
+	}
+	if int64(requested) > minBucket {
+		return int64(requested)
+	}
+	return minBucket
+}
 
 func (s *DB) QueryMetrics(ctx context.Context, f MetricFilter) ([]Metric, error) {
 	query, args, err := buildMetricsQuery(f)
@@ -110,29 +160,15 @@ func (s *DB) QueryMetrics(ctx context.Context, f MetricFilter) ([]Metric, error)
 // bucket arithmetic is not sortable by the index and DISTINCT ON needs an extra
 // sort. Bucket = range/240 caps each series at 240 points.
 func buildMetricsQuery(f MetricFilter) (string, []any, error) {
-	if f.Limit <= 0 || f.Limit > 5000 {
-		f.Limit = 1000
+	if f.Limit <= 0 || f.Limit > 20000 {
+		f.Limit = 5000
 	}
 	target, err := nullableUUID(f.TargetID)
 	if err != nil {
 		return "", nil, err
 	}
-	to := f.To
-	if to.IsZero() {
-		to = time.Now()
-	}
-	from := f.From
-	if from.IsZero() {
-		from = to.Add(-defaultRange)
-	}
-	if to.Sub(from) > maxRange {
-		from = to.Add(-maxRange)
-	}
-
-	bucket := int64(1)
-	if b := to.Sub(from) / maxPointsPerSeries; b > time.Second {
-		bucket = int64(b.Seconds())
-	}
+	from, to := f.window()
+	bucket := effectiveBucket(from, to, f.BucketSeconds)
 
 	args := []any{}
 	where := []string{}

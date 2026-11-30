@@ -31,11 +31,23 @@ func (s *Server) queryMetrics(w http.ResponseWriter, r *http.Request) {
 		}
 		f.Limit = n
 	}
+	switch b := q.Get("bucket_seconds"); b {
+	case "", "60":
+		f.BucketSeconds = 60
+	case "300":
+		f.BucketSeconds = 300
+	case "600":
+		f.BucketSeconds = 600
+	default:
+		writeError(w, http.StatusBadRequest, "invalid bucket_seconds")
+		return
+	}
 	list, err := s.Metrics.Query(r.Context(), f)
 	if err != nil {
 		writeServiceError(w, err)
 		return
 	}
+	w.Header().Set("X-Effective-Bucket-Seconds", strconv.FormatInt(f.EffectiveBucketSeconds(), 10))
 	writeJSON(w, http.StatusOK, list)
 }
 

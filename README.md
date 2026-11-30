@@ -145,7 +145,7 @@ DB tidak diekspos publik; untuk admin/psql akses lewat `127.0.0.1:5433`
 | POST | `/api/login` | validate Basic credentials (200 / 401) |
 | GET/POST | `/api/targets` | list / create targets |
 | GET/PUT/DELETE | `/api/targets/{id}` | read / update / delete |
-| GET | `/api/metrics?target_id=&metric=&from=&to=&limit=` | time-series (RFC3339 times) |
+| GET | `/api/metrics?target_id=&metric=&from=&to=&limit=&bucket_seconds=` | time-series (RFC3339 times; `bucket_seconds` 60/300/600, response header `X-Effective-Bucket-Seconds` reports the bucket actually used) |
 | GET | `/api/metrics/latest?target_id=` | latest value per metric |
 | GET | `/api/monitoring` | server/database/poller health snapshot (always 200) |
 | GET/POST | `/api/olt-credentials` | list / create OLT credentials |

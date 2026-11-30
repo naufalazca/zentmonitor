@@ -63,7 +63,7 @@ func TestBuildMetricsQueryShape(t *testing.T) {
 
 	// Range beyond the cap is clamped to maxRange.
 	q, args, err = buildMetricsQuery(MetricFilter{
-		From: to.Add(-30 * 24 * time.Hour),
+		From: to.Add(-60 * 24 * time.Hour),
 		To:   to,
 	})
 	if err != nil {
@@ -73,5 +73,52 @@ func TestBuildMetricsQueryShape(t *testing.T) {
 	wantFrom := to.Add(-maxRange)
 	if !gotFrom.Equal(wantFrom) {
 		t.Fatalf("range clamp: got %v want %v\n%s", gotFrom, wantFrom, q)
+	}
+}
+
+func TestEffectiveBucket(t *testing.T) {
+	to := time.Unix(2000000000, 0).UTC()
+	cases := []struct {
+		name      string
+		rangeSpan time.Duration
+		requested int
+		want      int64
+	}{
+		{"1h/1m", time.Hour, 60, 60},
+		{"6h/1m", 6 * time.Hour, 60, 60},
+		{"12h/5m", 12 * time.Hour, 300, 300},
+		{"24h/5m", 24 * time.Hour, 300, 300},
+		{"3d/5m", 3 * 24 * time.Hour, 300, 300},
+		{"7d/1m", 7 * 24 * time.Hour, 60, 360},
+		{"30d/5m", 30 * 24 * time.Hour, 300, 1296},
+		{"30d/600", 30 * 24 * time.Hour, 600, 1296},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			from := to.Add(-tc.rangeSpan)
+			if got := effectiveBucket(from, to, tc.requested); got != tc.want {
+				t.Fatalf("effectiveBucket(%v, %v, %d) = %d, want %d",
+					from, to, tc.requested, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestEffectiveBucketClampKeepsWindow(t *testing.T) {
+	to := time.Unix(2000000000, 0).UTC()
+	f := MetricFilter{
+		From:          to.Add(-60 * 24 * time.Hour),
+		To:            to,
+		BucketSeconds: 60,
+	}
+	from, winTo := f.window()
+	if !winTo.Equal(to) {
+		t.Fatalf("clamp must not move to: got %v want %v", winTo, to)
+	}
+	if !from.Equal(to.Add(-maxRange)) {
+		t.Fatalf("clamp must cap from at maxRange: got %v want %v", from, to.Add(-maxRange))
+	}
+	if got := f.EffectiveBucketSeconds(); got != 1296 {
+		t.Fatalf("30d effective bucket = %d, want 1296", got)
 	}
 }
