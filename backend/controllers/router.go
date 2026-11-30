@@ -136,8 +136,13 @@ func staticFallback(webDir string) http.HandlerFunc {
 
 		for _, candidate := range candidates {
 			if st, err := os.Stat(candidate); err == nil && st.Mode().IsRegular() {
+				// Hashed build assets can be cached forever; the HTML shell must
+				// revalidate or a browser keeps serving an old page that points at
+				// a previous chunk set and the new UI never appears.
 				if strings.HasPrefix(clean, "/_next/static/") {
 					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				} else {
+					w.Header().Set("Cache-Control", "no-cache")
 				}
 				w.Header().Set("X-Content-Type-Options", "nosniff")
 				http.ServeFile(w, r, candidate)

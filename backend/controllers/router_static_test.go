@@ -51,3 +51,26 @@ func TestStaticFallback(t *testing.T) {
 		}
 	}
 }
+
+// The HTML shell must revalidate and hashed assets must not, otherwise a
+// browser keeps an old page that references a stale chunk set and a deploy
+// looks like it never happened.
+func TestStaticCacheHeaders(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "monitoring.html"), []byte("shell"), 0o644)
+	os.MkdirAll(filepath.Join(dir, "_next", "static"), 0o755)
+	os.WriteFile(filepath.Join(dir, "_next", "static", "a.js"), []byte("js"), 0o644)
+
+	h := staticFallback(dir)
+	get := func(path string) http.Header {
+		rec := httptest.NewRecorder()
+		h(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		return rec.Header()
+	}
+	if got := get("/monitoring").Get("Cache-Control"); got != "no-cache" {
+		t.Errorf("html shell Cache-Control=%q want no-cache", got)
+	}
+	if got := get("/_next/static/a.js").Get("Cache-Control"); got == "no-cache" || got == "" {
+		t.Errorf("hashed asset Cache-Control=%q want immutable", got)
+	}
+}
