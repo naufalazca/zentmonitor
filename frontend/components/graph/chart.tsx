@@ -1,6 +1,6 @@
 "use client"
 
-import { useSyncExternalStore, useState } from "react"
+import { useMemo, useSyncExternalStore, useState } from "react"
 import {
   CartesianGrid,
   Line,
@@ -168,8 +168,10 @@ export function makeChart(metrics: Metric[]): Chart {
 
 function formatTime(value: number) {
   return new Intl.DateTimeFormat(undefined, {
-    hour: "numeric",
+    hour: "2-digit",
     minute: "2-digit",
+    hour12: false,
+    timeZone: "Asia/Jakarta",
   }).format(value)
 }
 
@@ -179,7 +181,26 @@ function formatDateTime(value: number) {
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
+    hour12: false,
+    timeZone: "Asia/Jakarta",
   }).format(value)
+}
+
+// Tooltip wants a fully unambiguous label: date, 24-hour clock, and the zone.
+// Pin both to the monitoring locale (WIB, GMT+7) instead of the browser's, so a
+// reader in another zone still sees the time the device actually recorded.
+const tooltipDate = new Intl.DateTimeFormat("en-GB", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+  timeZone: "Asia/Jakarta",
+})
+
+function formatTooltipTime(value: number) {
+  return `${tooltipDate.format(value)} (GMT+7)`
 }
 
 function formatValue(value: number) {
@@ -264,6 +285,63 @@ function subscribePointerChange(onChange: () => void) {
   return () => query.removeEventListener("change", onChange)
 }
 
+// Tooltip that says so when the hovered timestamp has no samples (a gap), and
+// otherwise lists the visible series values.
+function ChartTooltip({
+  name,
+  formatLabel,
+  active,
+  payload,
+  label,
+}: {
+  name: string
+  formatLabel: (value: number) => string
+  active?: boolean
+  payload?: readonly { name?: string; value?: number; color?: string; dataKey?: string | number }[]
+  label?: number | string
+}) {
+  if (!active) return null
+  const rows = (payload ?? []).filter(
+    (item) =>
+      item.value !== null &&
+      item.value !== undefined &&
+      Number.isFinite(Number(item.value)) &&
+      !String(item.dataKey ?? "").startsWith("__gap")
+  )
+  return (
+    <div
+      className="rounded-[10px] border border-border bg-popover px-2.5 py-2 text-xs text-popover-foreground shadow-lg"
+      style={{ maxWidth: "min(280px, calc(100vw - 48px))", overflowWrap: "anywhere" }}
+    >
+      <p className="mb-0.5 font-semibold text-muted-foreground">
+        {formatLabel(Number(label))}
+      </p>
+      {rows.length === 0 ? (
+        <p className="text-muted-foreground">Data tidak tersedia</p>
+      ) : (
+        rows.map((item, index) => (
+          <div
+            className="flex items-center justify-between gap-3 py-0.5"
+            key={String(item.dataKey ?? index)}
+          >
+            <span className="flex min-w-0 items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className="size-2 shrink-0 rounded-full"
+                style={{ backgroundColor: item.color }}
+              />
+              <span className="truncate">{item.name}</span>
+            </span>
+            <span className="shrink-0 tabular-nums">
+              {formatChartValue(name, Number(item.value))}
+            </span>
+          </div>
+        ))
+      )}
+    </div>
+  )
+}
+
 function SeriesSwatch({
   color,
   dash,
@@ -318,6 +396,44 @@ function ChartCard({
   const longSpan =
     first !== undefined && last !== undefined && last - first > 24 * 60 * 60 * 1000
   const formatTick = longSpan ? formatDateTime : formatTime
+  const hasData = chart.data.some((row) =>
+    chart.series.some((series) => Number.isFinite(row[series.key]))
+  )
+
+  // A missing sample span is an outage, not a trend. Insert a null row at each
+  // hole's midpoint so the line simply stops at the gap edges instead of
+  // drawing one long diagonal across it that looks like real traffic.
+  const data = useMemo(() => {
+    const rows = chart.data
+      .map((row) => ({ ...row }))
+      .sort((a, b) => Number(a.timestamp) - Number(b.timestamp))
+    const steps = rows
+      .slice(1)
+      .map((row, i) => Number(row.timestamp) - Number(rows[i].timestamp))
+      .filter((step) => Number.isFinite(step) && step > 0)
+      .sort((a, b) => a - b)
+    const median = steps[Math.floor(steps.length / 2)] ?? 0
+    const gapLimit = Math.max(median * 3, 60_000)
+    const inserts = new Map<number, Record<string, number>>()
+    for (const series of chart.series) {
+      let lastIdx = -1
+      for (let i = 0; i < rows.length; i++) {
+        if (!Number.isFinite(rows[i][series.key])) continue
+        if (lastIdx >= 0) {
+          const from = Number(rows[lastIdx].timestamp)
+          const to = Number(rows[i].timestamp)
+          if (to - from > gapLimit) {
+            const mid = (from + to) / 2
+            if (!inserts.has(mid)) inserts.set(mid, { timestamp: mid })
+          }
+        }
+        lastIdx = i
+      }
+    }
+    return rows
+      .concat([...inserts.values()])
+      .sort((a, b) => Number(a.timestamp) - Number(b.timestamp))
+  }, [chart])
 
   return (
     <Card className="min-w-0 transition-shadow hover:shadow-md">
@@ -330,9 +446,27 @@ function ChartCard({
       <CardContent className="p-0">
         <div className="overflow-x-auto overscroll-x-contain p-2 sm:p-4">
           <div className="h-[260px] w-[640px] sm:h-[320px] sm:w-full">
+          {!hasData ? (
+            <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground">
+              <svg aria-hidden="true" className="h-8 w-24" viewBox="0 0 96 32">
+                <line
+                  stroke="#dc2626"
+                  strokeDasharray="4 4"
+                  strokeLinecap="round"
+                  strokeWidth={2}
+                  x1="2"
+                  x2="94"
+                  y1="16"
+                  y2="16"
+                />
+                <circle cx="48" cy="16" fill="#dc2626" r="4" />
+              </svg>
+              Tidak ada data
+            </div>
+          ) : (
           <ResponsiveContainer height="100%" width="100%">
             <LineChart
-              data={chart.data}
+              data={data}
               margin={{ top: 8, right: 8, left: 0, bottom: 4 }}
             >
               <CartesianGrid
@@ -357,38 +491,13 @@ function ChartCard({
                 width={56}
               />
               <Tooltip
-                contentStyle={{
-                  backgroundColor: "var(--popover)",
-                  border: "1px solid var(--border)",
-                  borderRadius: "10px",
-                  color: "var(--popover-foreground)",
-                  boxShadow: "0 8px 24px rgb(0 0 0 / 18%)",
-                  fontSize: 12,
-                  lineHeight: 1.4,
-                  maxWidth: "min(280px, calc(100vw - 48px))",
-                  padding: "8px 10px",
-                  whiteSpace: "normal",
-                  overflowWrap: "anywhere",
-                }}
+                content={<ChartTooltip formatLabel={formatTooltipTime} name={name} />}
                 cursor={{
                   stroke: "var(--muted-foreground)",
                   strokeDasharray: "4 4",
                 }}
-                formatter={(value, series) => [
-                  formatChartValue(name, Number(value)),
-                  String(series),
-                ]}
+                filterNull={false}
                 isAnimationActive={false}
-                itemStyle={{
-                  color: "var(--popover-foreground)",
-                  padding: "2px 0",
-                }}
-                labelFormatter={(value) => formatTick(Number(value))}
-                labelStyle={{
-                  color: "var(--muted-foreground)",
-                  fontWeight: 600,
-                  marginBottom: 2,
-                }}
                 shared
                 trigger={hover ? "hover" : "click"}
                 wrapperStyle={{ outline: "none", zIndex: 20 }}
@@ -400,6 +509,7 @@ function ChartCard({
                 return (
                   <Line
                     activeDot={{ r: 5, strokeWidth: 2, fill: color }}
+                    connectNulls={false}
                     dataKey={series.key}
                     dot={false}
                     hide={hidden.has(series.key)}
@@ -408,12 +518,13 @@ function ChartCard({
                     stroke={color}
                     strokeDasharray={dash || undefined}
                     strokeWidth={2}
-                    type="monotone"
+                    type="linear"
                   />
                 )
               })}
             </LineChart>
           </ResponsiveContainer>
+          )}
           </div>
         </div>
         {chart.series.length > 1 && (
