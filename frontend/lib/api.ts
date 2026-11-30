@@ -385,8 +385,6 @@ export async function deleteCredential(id: string): Promise<void> {
 export type SimpleDashboardWidget = "stats" | "devices" | "health"
 export type DashboardWidgetType = SimpleDashboardWidget | `graph:${string}`
 
-export type GraphWidgetType = "charts" | "olt" | "memory"
-
 export type PageLayout<T extends string = string> = {
   widgets: T[]
   updated_at?: string

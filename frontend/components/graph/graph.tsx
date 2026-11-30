@@ -8,12 +8,9 @@ import {
   fetchDevices,
   fetchMetrics,
   type Device,
-  type GraphWidgetType,
   type Metric,
   type MetricGroup,
 } from "@/lib/api"
-
-import { WidgetBoard } from "../base/widget-board"
 
 import { Card, StatCard } from "./card"
 import {
@@ -36,14 +33,6 @@ import {
   MetricRangeControls,
   defaultBucketForRange,
 } from "./metric-range-controls"
-
-const graphWidgetTypes: GraphWidgetType[] = ["charts", "olt", "memory"]
-
-const graphLabels: Record<GraphWidgetType, string> = {
-  charts: "Metric charts",
-  olt: "OLT summary",
-  memory: "Memory capacity",
-}
 
 // formatSpeed turns a bit/s value into a human Gbps/Mbps label.
 function formatSpeed(bps: number): string {
@@ -617,28 +606,16 @@ export function Graph() {
     ) : null
 
   return (
-    <WidgetBoard
-      before={before}
-      description={
-        selectedDevice
-          ? `${selectedDevice.name} · ${availableGroups.length} metric groups`
-          : "Pilih device untuk melihat metric."
-      }
-      labels={graphLabels}
-      page="graph"
-      editable={false}
-      renderWidget={(widget) => {
-        switch (widget) {
-          case "charts":
-            return chartsWidget
-          case "olt":
-            return oltWidget
-          case "memory":
-            return memoryWidget
-        }
-      }}
-      title="Metric graph"
-      toolbar={
+    <section className="space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Metric graph</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {selectedDevice
+              ? `${selectedDevice.name} · ${availableGroups.length} metric groups`
+              : "Pilih device untuk melihat metric."}
+          </p>
+        </div>
         <button
           className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border bg-background px-3.5 py-2 text-sm font-medium shadow-xs transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:scale-[0.98] disabled:opacity-50"
           onClick={() => void load("all")}
@@ -651,8 +628,11 @@ export function Graph() {
           />{" "}
           Refresh
         </button>
-      }
-      widgets={graphWidgetTypes}
-    />
+      </div>
+      {before}
+      {oltWidget}
+      {chartsWidget}
+      {memoryWidget}
+    </section>
   )
 }

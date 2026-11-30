@@ -18,10 +18,10 @@ type PageLayout struct {
 }
 
 // defaultPageWidgets maps a page to the widget order used when the table has no
-// row for it, e.g. a database migrated from before the page existed.
+// row for it, e.g. a database migrated from before the page existed. Only the
+// dashboard uses page layouts; the graph page renders a fixed order.
 var defaultPageWidgets = map[string][]string{
 	"dashboard": {"stats", "devices", "health"},
-	"graph":     {"charts", "olt", "memory"},
 }
 
 // DefaultPageWidgets returns a copy of the default order for a page, or an
