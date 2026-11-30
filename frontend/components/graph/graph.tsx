@@ -15,6 +15,7 @@ import {
 
 import { WidgetBoard } from "../base/widget-board"
 
+import { Card, StatCard } from "./card"
 import {
   ChartGrid,
   formatBytes,
@@ -312,186 +313,189 @@ export function Graph() {
   const selectedDevice = devices.find((device) => device.id === targetId)
 
   const controls = (
-    <div className="rounded-xl border bg-background p-4 shadow-xs sm:p-5">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-          <label
-            className="grid max-w-xl flex-1 gap-2 text-sm font-medium"
-            htmlFor="graph-device"
+    <Card className="p-4 transition-shadow hover:shadow-sm sm:p-5">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <label
+          className="grid max-w-xl flex-1 gap-2 text-sm font-medium"
+          htmlFor="graph-device"
+        >
+          Device
+          <select
+            className="min-h-11 rounded-md border bg-background px-3.5 py-2 text-sm font-normal transition-colors hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            id="graph-device"
+            value={targetId}
+            onChange={(event) => {
+              setTargetId(event.target.value)
+              setSelectedInterfaces([])
+            }}
           >
-            Device
-            <select
-              className="min-h-11 rounded-md border bg-background px-3.5 py-2 text-sm font-normal focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-              id="graph-device"
-              value={targetId}
-              onChange={(event) => {
-                setTargetId(event.target.value)
-                setSelectedInterfaces([])
-              }}
-            >
-              <option value="">Select device</option>
-              {devices.map((device) => (
-                <option key={device.id} value={device.id}>
-                  {device.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <fieldset className="grid gap-2">
-            <legend className="text-sm font-medium">Range</legend>
-            <div className="flex min-h-11 rounded-md border p-1">
-              {ranges.map((item) => (
-                <button
-                  className={`min-w-12 rounded px-3 text-sm font-medium focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${range === item.value ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted"}`}
-                  key={item.label}
-                  onClick={() => setRange(item.value)}
-                  type="button"
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          </fieldset>
-        </div>
-        <fieldset className="mt-5 border-t pt-4">
-          <legend className="text-sm font-medium">Metrics to display</legend>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {availableGroups.map(({ group, label }) => (
-              <label
-                className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm transition-colors ${selectedGroups.includes(group) ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted"}`}
-                key={group}
+            <option value="">Select device</option>
+            {devices.map((device) => (
+              <option key={device.id} value={device.id}>
+                {device.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <fieldset className="grid gap-2">
+          <legend className="text-sm font-medium">Range</legend>
+          <div className="flex min-h-11 rounded-lg border bg-muted/40 p-1">
+            {ranges.map((item) => (
+              <button
+                className={`min-w-12 rounded-md px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${range === item.value ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:bg-background/60 hover:text-foreground"}`}
+                key={item.label}
+                onClick={() => setRange(item.value)}
+                type="button"
               >
-                <input
-                  className="size-4 accent-primary"
-                  type="checkbox"
-                  checked={selectedGroups.includes(group)}
-                  onChange={() =>
-                    setSelectedGroups((current) =>
-                      current.includes(group)
-                        ? current.filter((item) => item !== group)
-                        : [...current, group]
-                    )
-                  }
-                />
-                {label}
-              </label>
+                {item.label}
+              </button>
             ))}
           </div>
-          {selectedGroups.includes("olt") && (
-            <div className="mt-4 border-t pt-4">
-              <label
-                className="grid gap-2 text-sm font-medium"
-                htmlFor="onu-search"
-              >
-                Search ONU
-                <input
-                  className="min-h-11 rounded-md border bg-background px-3.5 py-2 text-sm font-normal focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                  id="onu-search"
-                  placeholder="Filter RX Power by ONU name"
-                  type="search"
-                  value={onuSearch}
-                  onChange={(event) => setOnuSearch(event.target.value)}
-                />
-              </label>
-            </div>
-          )}
-          {availableGroups.some(({ group }) => group === "interfaces") &&
-            selectedGroups.includes("interfaces") && (
-              <div className="mt-4 border-t pt-4">
-                <p className="text-sm font-medium">Interfaces to display</p>
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {interfaces.map(([id, label]) => (
-                    <label
-                      className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm transition-colors ${selectedInterfaces.includes(id) ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted"}`}
-                      key={id}
-                    >
-                      <input
-                        className="size-4 accent-primary"
-                        type="checkbox"
-                        checked={selectedInterfaces.includes(id)}
-                        onChange={() =>
-                          setSelectedInterfaces((current) =>
-                            current.includes(id)
-                              ? current.filter((item) => item !== id)
-                              : [...current, id]
-                          )
-                        }
-                      />
-                      {label}
-                    </label>
-                  ))}
-                </div>
-                {(statuses.length > 0 || speeds.length > 0) && (
-                  <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {interfaces
-                      .filter(
-                        ([id]) =>
-                          statuses.some((item) => item.id === id) ||
-                          speeds.some((item) => item.id === id)
-                      )
-                      .map(([id, label]) => {
-                        const status = statuses.find((item) => item.id === id)
-                        const speed = speeds.find((item) => item.id === id)
-                        return (
-                          <div
-                            className="rounded-md border px-3 py-3 text-sm"
-                            key={id}
-                          >
-                            <p className="font-medium">{label}</p>
-                            <p className="mt-1 text-muted-foreground">
-                              Speed: {speed ? formatSpeed(speed.speed) : "-"}
-                            </p>
-                            <p className="mt-1 text-muted-foreground">
-                              Status:{" "}
-                              <span
-                                className={
-                                  status?.up
-                                    ? "font-semibold text-green-600"
-                                    : "font-semibold text-red-600"
-                                }
-                              >
-                                {status?.up ? "UP" : "DOWN"}
-                              </span>
-                            </p>
-                          </div>
-                        )
-                      })}
-                  </div>
-                )}
-              </div>
-            )}
-          {selectedGroups.includes("health") &&
-            (hasReachable || healthStates.length > 0) && (
-              <div className="mt-4 grid gap-3 border-t pt-4 sm:grid-cols-2 lg:grid-cols-3">
-                {healthStates.map(({ label, value }) => (
-                  <div
-                    className="rounded-md border px-3 py-3 text-sm"
-                    key={label}
-                  >
-                    <p className="font-medium">{label}</p>
-                    <p className="mt-1 font-semibold">
-                      {value === 1 ? "ON" : "OFF"}
-                    </p>
-                  </div>
-                ))}
-                {hasReachable && (
-                  <div className="rounded-md border px-3 py-3 text-sm">
-                    <p className="font-medium">Reachable</p>
-                    <p
-                      className={`mt-1 font-semibold ${reachable ? "text-green-600" : "text-red-600"}`}
-                    >
-                      {reachable ? "UP" : "DOWN"}
-                    </p>
-                  </div>
-                )}
-              </div>
-            )}
-          {!availableGroups.length && (
-            <p className="mt-3 text-sm text-muted-foreground">
-              No metrics available for this device.
-            </p>
-          )}
         </fieldset>
       </div>
+      <fieldset className="mt-5 border-t pt-4">
+        <legend className="text-sm font-medium">Metrics to display</legend>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {availableGroups.map(({ group, label }) => (
+            <label
+              className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm transition-colors select-none active:scale-[0.98] ${selectedGroups.includes(group) ? "border-primary bg-primary/10 text-primary" : "hover:border-foreground/20 hover:bg-muted"}`}
+              key={group}
+            >
+              <input
+                className="size-4 accent-primary"
+                type="checkbox"
+                checked={selectedGroups.includes(group)}
+                onChange={() =>
+                  setSelectedGroups((current) =>
+                    current.includes(group)
+                      ? current.filter((item) => item !== group)
+                      : [...current, group]
+                  )
+                }
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+        {selectedGroups.includes("olt") && (
+          <div className="mt-4 border-t pt-4">
+            <label
+              className="grid gap-2 text-sm font-medium"
+              htmlFor="onu-search"
+            >
+              Search ONU
+              <input
+                className="min-h-11 rounded-md border bg-background px-3.5 py-2 text-sm font-normal transition-colors hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                id="onu-search"
+                placeholder="Filter RX Power by ONU name"
+                type="search"
+                value={onuSearch}
+                onChange={(event) => setOnuSearch(event.target.value)}
+              />
+            </label>
+          </div>
+        )}
+        {availableGroups.some(({ group }) => group === "interfaces") &&
+          selectedGroups.includes("interfaces") && (
+            <div className="mt-4 border-t pt-4">
+              <p className="text-sm font-medium">Interfaces to display</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {interfaces.map(([id, label]) => (
+                  <label
+                    className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm transition-colors select-none active:scale-[0.98] ${selectedInterfaces.includes(id) ? "border-primary bg-primary/10 text-primary" : "hover:border-foreground/20 hover:bg-muted"}`}
+                    key={id}
+                  >
+                    <input
+                      className="size-4 accent-primary"
+                      type="checkbox"
+                      checked={selectedInterfaces.includes(id)}
+                      onChange={() =>
+                        setSelectedInterfaces((current) =>
+                          current.includes(id)
+                            ? current.filter((item) => item !== id)
+                            : [...current, id]
+                        )
+                      }
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+              {(statuses.length > 0 || speeds.length > 0) && (
+                <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {interfaces
+                    .filter(
+                      ([id]) =>
+                        statuses.some((item) => item.id === id) ||
+                        speeds.some((item) => item.id === id)
+                    )
+                    .map(([id, label]) => {
+                      const status = statuses.find((item) => item.id === id)
+                      const speed = speeds.find((item) => item.id === id)
+                      return (
+                        <StatCard
+                          className="bg-muted/30 p-3 hover:bg-muted/60"
+                          hint={
+                            <span
+                              className={
+                                status?.up
+                                  ? "font-semibold text-green-600 dark:text-green-400"
+                                  : "font-semibold text-red-600 dark:text-red-400"
+                              }
+                            >
+                              Status: {status?.up ? "UP" : "DOWN"}
+                            </span>
+                          }
+                          key={id}
+                          label={label}
+                          value={`Speed: ${speed ? formatSpeed(speed.speed) : "-"}`}
+                          valueClassName="text-sm font-medium text-muted-foreground"
+                        />
+                      )
+                    })}
+                </div>
+              )}
+            </div>
+          )}
+        {selectedGroups.includes("health") &&
+          (hasReachable || healthStates.length > 0) && (
+            <div className="mt-4 grid gap-3 border-t pt-4 sm:grid-cols-2 lg:grid-cols-3">
+              {healthStates.map(({ label, value }) => (
+                <StatCard
+                  className="bg-muted/30 p-3 hover:bg-muted/60"
+                  key={label}
+                  label={label}
+                  value={value === 1 ? "ON" : "OFF"}
+                  valueClassName="text-sm font-semibold"
+                />
+              ))}
+              {hasReachable && (
+                <StatCard
+                  className="bg-muted/30 p-3 hover:bg-muted/60"
+                  label="Reachable"
+                  value={
+                    <span
+                      className={
+                        reachable
+                          ? "text-green-600 dark:text-green-400"
+                          : "text-red-600 dark:text-red-400"
+                      }
+                    >
+                      {reachable ? "UP" : "DOWN"}
+                    </span>
+                  }
+                  valueClassName="text-sm font-semibold"
+                />
+              )}
+            </div>
+          )}
+        {!availableGroups.length && (
+          <p className="mt-3 text-sm text-muted-foreground">
+            No metrics available for this device.
+          </p>
+        )}
+      </fieldset>
+    </Card>
   )
 
   const before = (
@@ -511,12 +515,12 @@ export function Graph() {
 
   const chartsWidget = !charts.length ? (
     oltCards.length > 0 ? null : (
-      <div className="grid gap-5 xl:grid-cols-2">
-        <div className="flex min-h-[392px] items-center justify-center rounded-xl border bg-background px-5 text-center text-sm text-muted-foreground">
+      <div className="grid gap-4 sm:gap-5 xl:grid-cols-2">
+        <Card className="flex min-h-[260px] items-center justify-center px-5 text-center text-sm text-muted-foreground sm:min-h-[392px]">
           {loading
             ? "Loading metric data…"
             : "Belum ada metric untuk device ini"}
-        </div>
+        </Card>
       </div>
     )
   ) : (
@@ -527,15 +531,7 @@ export function Graph() {
     oltCards.length > 0 ? (
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {oltCards.map((card) => (
-          <div
-            className="rounded-xl border bg-background p-4 shadow-xs"
-            key={card.label}
-          >
-            <p className="text-xs text-muted-foreground">{card.label}</p>
-            <p className="mt-1 text-2xl font-semibold tracking-tight">
-              {card.value}
-            </p>
-          </div>
+          <StatCard key={card.label} label={card.label} value={card.value} />
         ))}
       </div>
     ) : null
@@ -549,25 +545,27 @@ export function Graph() {
           const free = Math.max(total - used, 0)
           const pct = total > 0 ? (used / total) * 100 : 0
           return (
-            <div
-              className="rounded-xl border bg-background p-4 shadow-xs"
+            <Card
+              className="flex flex-col gap-3 p-4 transition-shadow hover:shadow-md"
               key={volume.name}
             >
-              <p className="text-sm font-semibold">{volume.name}</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {formatBytes(used)} of {formatBytes(total)} used
-              </p>
-              <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-muted">
+              <div>
+                <p className="truncate text-sm font-semibold">{volume.name}</p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {formatBytes(used)} of {formatBytes(total)} used
+                </p>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
                 <div
-                  className="h-full rounded-full bg-primary"
+                  className="h-full rounded-full bg-primary transition-[width]"
                   style={{ width: `${Math.min(pct, 100)}%` }}
                 />
               </div>
-              <div className="mt-2 flex justify-between text-xs text-muted-foreground">
+              <div className="flex justify-between text-xs text-muted-foreground tabular-nums">
                 <span>{pct.toFixed(0)}% used</span>
                 <span>{formatBytes(free)} free</span>
               </div>
-            </div>
+            </Card>
           )
         })}
       </div>
@@ -596,7 +594,7 @@ export function Graph() {
       title="Metric graph"
       toolbar={
         <button
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border bg-background px-3.5 py-2 text-sm font-medium shadow-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border bg-background px-3.5 py-2 text-sm font-medium shadow-xs transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:scale-[0.98] disabled:opacity-50"
           onClick={() => void load()}
           disabled={loading}
           type="button"

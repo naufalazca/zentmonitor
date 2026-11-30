@@ -1,8 +1,8 @@
 "use client"
 
+import { useSyncExternalStore, useState } from "react"
 import {
   CartesianGrid,
-  Legend,
   Line,
   LineChart,
   ResponsiveContainer,
@@ -12,6 +12,14 @@ import {
 } from "recharts"
 
 import { type Metric } from "@/lib/api"
+
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "./card"
 
 // Optical power is polled under the health group but is per-interface (keyed by
 // ifIndex). Surface it with the interfaces instead of the health roll-up.
@@ -28,16 +36,24 @@ export const hiddenMetrics = new Set([
   "mtxrHlProcessorFrequency",
 ])
 
+// Hues are spaced far apart so adjacent series never look alike, in both light
+// and dark themes. Beyond the palette, dash patterns keep series distinct.
 const colors = [
   "#2563eb",
-  "#7c3aed",
-  "#db2777",
-  "#0891b2",
-  "#ca8a04",
-  "#dc2626",
+  "#f97316",
   "#16a34a",
-  "#ea580c",
+  "#dc2626",
+  "#9333ea",
+  "#0891b2",
+  "#eab308",
+  "#db2777",
+  "#65a30d",
+  "#0f766e",
 ]
+
+// A different dash per series keeps near-identical lines readable even where
+// they overlap, instead of the last-drawn line hiding the ones below it.
+const dashes = ["", "6 3", "2 3", "10 3 2 3"]
 
 export type Chart = { data: Record<string, number>[]; series: Series[] }
 type Series = { key: string; label: string }
@@ -150,7 +166,11 @@ function formatValue(value: number) {
     scaled /= 1000
     unit++
   }
-  return `${value < 0 ? "-" : ""}${scaled.toFixed(scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2).replace(/\\.?0+$/, "")} ${units[unit]}`.trim()
+  const text = scaled
+    .toFixed(scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2)
+    .replace(/(\.\d*?)0+$/, "$1")
+    .replace(/\.$/, "")
+  return `${value < 0 ? "-" : ""}${text} ${units[unit]}`.trim()
 }
 
 export function formatBytes(value: number) {
@@ -210,88 +230,202 @@ export function toCharts(
     }))
 }
 
-export function ChartGrid({ charts }: { charts: ChartSpec[] }) {
-  if (!charts.length) return null
+function isFinePointer() {
+  return window.matchMedia("(hover: hover) and (pointer: fine)").matches
+}
+
+function subscribePointerChange(onChange: () => void) {
+  const query = window.matchMedia("(hover: hover) and (pointer: fine)")
+  query.addEventListener("change", onChange)
+  return () => query.removeEventListener("change", onChange)
+}
+
+function SeriesSwatch({
+  color,
+  dash,
+  muted,
+}: {
+  color: string
+  dash: string
+  muted: boolean
+}) {
   return (
-    <div className="grid gap-5 xl:grid-cols-2">
-      {charts.map(({ name, chart }) => (
-        <article
-          className="min-w-0 overflow-hidden rounded-xl border bg-background shadow-xs"
-          key={name}
-        >
-          <div className="border-b px-5 py-4">
-            <h2 className="font-semibold">{name}</h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {chart.series.length} series
-            </p>
-          </div>
-          <div className="h-[320px] w-full p-4">
-            <ResponsiveContainer height="100%" width="100%">
-              <LineChart
-                data={chart.data}
-                margin={{ top: 8, right: 12, left: 4, bottom: 8 }}
-              >
-                <CartesianGrid stroke="var(--border)" strokeDasharray="3 3" />
-                <XAxis
-                  dataKey="timestamp"
-                  domain={["dataMin", "dataMax"]}
-                  tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
-                  tickFormatter={formatTime}
-                  tickLine={{ stroke: "var(--muted-foreground)" }}
-                  type="number"
-                />
-                <YAxis
-                  tick={{ fill: "var(--muted-foreground)", fontSize: 12 }}
-                  tickFormatter={(value) =>
-                    formatChartValue(name, Number(value))
-                  }
-                  tickLine={{ stroke: "var(--muted-foreground)" }}
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: "var(--popover)",
-                    border: "1px solid var(--border)",
-                    borderRadius: "8px",
-                    color: "var(--popover-foreground)",
-                    boxShadow: "0 4px 12px rgb(0 0 0 / 15%)",
-                  }}
-                  cursor={{
-                    stroke: "var(--muted-foreground)",
-                    strokeDasharray: "4 4",
-                  }}
-                  formatter={(value, series) => [
-                    formatChartValue(name, Number(value)),
-                    String(series),
-                  ]}
-                  itemStyle={{ color: "var(--popover-foreground)" }}
-                  labelFormatter={(value) => formatTime(Number(value))}
-                  labelStyle={{
-                    color: "var(--muted-foreground)",
-                    fontWeight: 600,
-                  }}
-                />
-                <Legend />
-                {chart.series.map((series, index) => (
+    <svg aria-hidden="true" className="h-2 w-5 shrink-0" viewBox="0 0 20 8">
+      <line
+        stroke={muted ? "var(--muted-foreground)" : color}
+        strokeDasharray={dash || undefined}
+        strokeLinecap="round"
+        strokeWidth={2.5}
+        x1="1"
+        x2="19"
+        y1="4"
+        y2="4"
+      />
+    </svg>
+  )
+}
+
+function ChartCard({
+  name,
+  chart,
+  hover,
+}: {
+  name: string
+  chart: Chart
+  hover: boolean
+}) {
+  // Lines for related metrics sit almost on top of each other, so let anyone
+  // tab or tap a legend entry to hide the rest and read one series at a time.
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())
+
+  const toggle = (key: string) => {
+    setHidden((current) => {
+      const next = new Set(current)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
+  return (
+    <Card className="min-w-0 transition-shadow hover:shadow-md">
+      <CardHeader>
+        <CardTitle>{name}</CardTitle>
+        <CardDescription>
+          {chart.series.length - hidden.size}/{chart.series.length} shown
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="p-0">
+        <div className="overflow-x-auto overscroll-x-contain p-2 sm:p-4">
+          <div className="h-[260px] w-[640px] sm:h-[320px] sm:w-full">
+          <ResponsiveContainer height="100%" width="100%">
+            <LineChart
+              data={chart.data}
+              margin={{ top: 8, right: 8, left: 0, bottom: 4 }}
+            >
+              <CartesianGrid
+                stroke="var(--border)"
+                strokeDasharray="3 3"
+                vertical={false}
+              />
+              <XAxis
+                dataKey="timestamp"
+                domain={["dataMin", "dataMax"]}
+                minTickGap={24}
+                tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                tickFormatter={formatTime}
+                tickLine={false}
+                type="number"
+              />
+              <YAxis
+                tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                tickCount={5}
+                tickFormatter={(value) => formatChartValue(name, Number(value))}
+                tickLine={false}
+                width={56}
+              />
+              <Tooltip
+                allowEscapeViewBox={{ x: true, y: true }}
+                contentStyle={{
+                  backgroundColor: "var(--popover)",
+                  border: "1px solid var(--border)",
+                  borderRadius: "10px",
+                  color: "var(--popover-foreground)",
+                  boxShadow: "0 8px 24px rgb(0 0 0 / 18%)",
+                  fontSize: 12,
+                  lineHeight: 1.4,
+                  maxWidth: "min(280px, calc(100vw - 48px))",
+                  padding: "8px 10px",
+                  whiteSpace: "normal",
+                  overflowWrap: "anywhere",
+                }}
+                cursor={{
+                  stroke: "var(--muted-foreground)",
+                  strokeDasharray: "4 4",
+                }}
+                formatter={(value, series) => [
+                  formatChartValue(name, Number(value)),
+                  String(series),
+                ]}
+                isAnimationActive={false}
+                itemStyle={{
+                  color: "var(--popover-foreground)",
+                  padding: "2px 0",
+                }}
+                labelFormatter={(value) => formatTime(Number(value))}
+                labelStyle={{
+                  color: "var(--muted-foreground)",
+                  fontWeight: 600,
+                  marginBottom: 2,
+                }}
+                shared
+                trigger={hover ? "hover" : "click"}
+                wrapperStyle={{ outline: "none", zIndex: 20 }}
+              />
+              {chart.series.map((series, index) => {
+                const color = colors[index % colors.length]
+                const dash =
+                  dashes[Math.floor(index / colors.length) % dashes.length]
+                return (
                   <Line
+                    activeDot={{ r: 5, strokeWidth: 2, fill: color }}
                     dataKey={series.key}
                     dot={false}
+                    hide={hidden.has(series.key)}
                     key={series.key}
                     name={series.label}
-                    stroke={
-                      name === "Traffic"
-                        ? series.label.startsWith("RX")
-                          ? "#16a34a"
-                          : "#f97316"
-                        : colors[index % colors.length]
-                    }
+                    stroke={color}
+                    strokeDasharray={dash || undefined}
                     strokeWidth={2}
                     type="monotone"
                   />
-                ))}
-              </LineChart>
-            </ResponsiveContainer>
+                )
+              })}
+            </LineChart>
+          </ResponsiveContainer>
           </div>
-        </article>
+        </div>
+        {chart.series.length > 1 && (
+          <div className="flex flex-wrap gap-1.5 border-t px-3 py-2.5 sm:px-4">
+            {chart.series.map((series, index) => {
+              const color = colors[index % colors.length]
+              const dash =
+                dashes[Math.floor(index / colors.length) % dashes.length]
+              const off = hidden.has(series.key)
+              return (
+                <button
+                  aria-pressed={!off}
+                  className={`inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${off ? "border-transparent text-muted-foreground line-through hover:bg-muted" : "bg-muted/30 hover:bg-muted"}`}
+                  key={series.key}
+                  onClick={() => toggle(series.key)}
+                  title={series.label}
+                  type="button"
+                >
+                  <SeriesSwatch color={color} dash={dash} muted={off} />
+                  <span className="truncate">{series.label}</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+export function ChartGrid({ charts }: { charts: ChartSpec[] }) {
+  // Fine pointers get hover; touch screens get tap-to-pin so the tooltip stays
+  // readable instead of disappearing under the finger.
+  const hover = useSyncExternalStore(
+    subscribePointerChange,
+    isFinePointer,
+    () => true
+  )
+  if (!charts.length) return null
+  return (
+    <div className="grid gap-4 sm:gap-5 xl:grid-cols-2">
+      {charts.map(({ name, chart }) => (
+        <ChartCard chart={chart} hover={hover} key={name} name={name} />
       ))}
     </div>
   )
