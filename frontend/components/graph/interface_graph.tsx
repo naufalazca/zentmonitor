@@ -1,17 +1,10 @@
 import { type Metric } from "@/lib/api"
-import { groupBy, opticalMetrics, toCharts, type ChartSpec } from "./chart"
+import { makeChart, type ChartSpec } from "./chart"
 
-// Interface charts are always scoped to the selected ifIndexes. Order is fixed:
-// Traffic, then Optical Power (SFP only), then Error Rates, then any remaining
-// per-interface metric.
-const names = {
-  traffic: "Traffic",
-  optical: "Optical Power",
-  errorRates: "Error Rates",
-  interfaces: "Interfaces",
-}
-const order = ["traffic", "optical", "errorRates"]
-
+// One PRTG-style sensor per interface: a single chart carrying that interface's
+// traffic, optical power and error series together. Throughput and error counts
+// land on separate Y axes (see axisFor), so a busy link and its error counter
+// stay legible on the same plot instead of fighting over one scale.
 const skip = new Set(["ifSpeed", "ifHighSpeed", "ifOperStatus"])
 
 export function buildInterfaceCharts(
@@ -19,15 +12,28 @@ export function buildInterfaceCharts(
   selectedInterfaces: string[]
 ): ChartSpec[] {
   const selected = new Set(selectedInterfaces)
-  const grouped = groupBy(points, (p) => {
-    if (skip.has(p.metric)) return null
-    const ifIndex = p.labels?.ifIndex
-    if (ifIndex === undefined || !selected.has(String(ifIndex))) return null
-    const m = p.metric
-    if (opticalMetrics.has(m)) return "optical"
-    if (m === "ifInErrors" || m === "ifOutErrors") return "errorRates"
-    if (m === "ifInOctets" || m === "ifOutOctets") return "traffic"
-    return m
+  const byInterface = new Map<string, Metric[]>()
+  for (const point of points) {
+    if (skip.has(point.metric)) continue
+    const ifIndex = point.labels?.ifIndex
+    if (ifIndex === undefined || !selected.has(String(ifIndex))) continue
+    const id = String(ifIndex)
+    const bucket = byInterface.get(id)
+    if (bucket) bucket.push(point)
+    else byInterface.set(id, [point])
+  }
+
+  const ids = [...byInterface.keys()].sort((a, b) => Number(a) - Number(b))
+  return ids.map((id) => {
+    const ifPoints = byInterface.get(id)!
+    const name = ifPoints.find((point) => typeof point.labels?.name === "string")
+      ?.labels?.name
+    const label = typeof name === "string" && name ? name : `Interface ${id}`
+    const chart = makeChart(ifPoints)
+    // The card title already names the interface, so strip the " · <label>"
+    // suffix from each legend entry.
+    for (const series of chart.series)
+      series.label = series.label.replace(` · ${label}`, "")
+    return { name: label, chart }
   })
-  return toCharts(grouped, names, order)
 }

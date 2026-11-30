@@ -3,8 +3,10 @@
 import { useMemo, useSyncExternalStore, useState } from "react"
 import {
   CartesianGrid,
+  Label,
   Line,
   LineChart,
+  ReferenceDot,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -56,7 +58,8 @@ const colors = [
 const dashes = ["", "6 3", "2 3", "10 3 2 3"]
 
 export type Chart = { data: Record<string, number>[]; series: Series[] }
-type Series = { key: string; label: string }
+type Axis = "rate" | "count"
+type Series = { key: string; label: string; axis: Axis; unit: string }
 export type ChartSpec = { name: string; chart: Chart }
 
 // ifIn* is traffic received by the device (download); ifOut* is sent (upload).
@@ -98,6 +101,25 @@ function isCounter(metric: string) {
   // ifInOctets/ifOutOctets are converted to bps by the poller before storage,
   // so they must not be diffed again here. Errors are still raw counters.
   return ["ifInErrors", "ifOutErrors"].includes(metric)
+}
+
+// PRTG runs a left axis for throughput and a right axis for packet counts. Any
+// series whose values are not a rate (line speed, octets already turned to bps)
+// goes left; error counters and other pure counts go right. This keeps a
+// traffic+error interface sensor readable on one chart, PRTG-style.
+export function axisFor(metric: string): Axis {
+  if (/error/i.test(metric)) return "count"
+  return "rate"
+}
+
+// Per-series unit for axis labels, legend suffixes and the Max callout.
+export function unitFor(metric: string, display?: string): string {
+  const text = `${metric} ${display ?? ""}`
+  if (/optical|power|dbm|mtxroptical/i.test(text)) return "dBm"
+  if (/latency|jitter|rtt/i.test(text)) return "ms"
+  if (/error/i.test(text)) return "/s"
+  if (/octet|byte|speed|traffic/i.test(text)) return "bps"
+  return ""
 }
 
 export function isTotalBytes(metric: string) {
@@ -147,7 +169,12 @@ export function makeChart(metrics: Metric[]): Chart {
     const key = `${point.metric}|${identity}`
     let series = keys.get(key)
     if (!series) {
-      series = { key: `series_${keys.size}`, label: seriesName(point) }
+      series = {
+        key: `series_${keys.size}`,
+        label: seriesName(point),
+        axis: axisFor(point.metric),
+        unit: unitFor(point.metric, point.display),
+      }
       keys.set(key, series)
     } else {
       // The label may improve over time (older rows stored the ONU model name,
@@ -230,17 +257,6 @@ export function formatBytes(value: number) {
   return `${value < 0 ? "-" : ""}${text} ${units[unit]}`
 }
 
-function formatChartValue(groupName: string, value: number) {
-  if (/traffic/i.test(groupName)) return `${formatValue(value)}bps`
-  if (/bytes/i.test(groupName)) return `${formatValue(value * 8)}bps`
-  if (/optical/i.test(groupName)) return `${value.toFixed(2)} dBm`
-  if (/rx power|dbm/i.test(groupName)) return `${value.toFixed(2)} dBm`
-  if (!/latency|jitter/i.test(groupName)) return formatValue(value)
-  const milliseconds = value > 1000 ? value / 1e6 : value
-  const decimals = milliseconds < 1 ? 3 : 2
-  return `${milliseconds.toFixed(decimals)} ms`
-}
-
 // groupBy buckets points under a caller-chosen key; returning null drops the
 // point. Keeps every group component's shaping logic to a one-liner.
 export function groupBy(
@@ -285,16 +301,26 @@ function subscribePointerChange(onChange: () => void) {
   return () => query.removeEventListener("change", onChange)
 }
 
+// Format a value for the unit on its own series, so a traffic+error chart shows
+// bps and /s per row instead of forcing one group-wide format.
+function formatWithUnit(value: number, unit: string) {
+  if (unit === "dBm") return `${value.toFixed(2)} dBm`
+  if (unit === "ms") return `${formatValue(value)} ms`
+  if (unit === "/s") return `${formatValue(value)}/s`
+  if (unit === "bps") return `${formatValue(value)}bps`
+  return formatValue(value)
+}
+
 // Tooltip that says so when the hovered timestamp has no samples (a gap), and
 // otherwise lists the visible series values.
 function ChartTooltip({
-  name,
+  units,
   formatLabel,
   active,
   payload,
   label,
 }: {
-  name: string
+  units: Record<string, string>
   formatLabel: (value: number) => string
   active?: boolean
   payload?: readonly { name?: string; value?: number; color?: string; dataKey?: string | number }[]
@@ -333,7 +359,10 @@ function ChartTooltip({
               <span className="truncate">{item.name}</span>
             </span>
             <span className="shrink-0 tabular-nums">
-              {formatChartValue(name, Number(item.value))}
+              {formatWithUnit(
+                Number(item.value),
+                units[String(item.dataKey ?? "")] ?? ""
+              )}
             </span>
           </div>
         ))
@@ -399,6 +428,38 @@ function ChartCard({
   const hasData = chart.data.some((row) =>
     chart.series.some((series) => Number.isFinite(row[series.key]))
   )
+  const rateUnit =
+    chart.series.find((series) => series.axis === "rate" && series.unit)?.unit ??
+    ""
+  const hasCount = chart.series.some((series) => series.axis === "count")
+  const units = Object.fromEntries(
+    chart.series.map((series) => [series.key, series.unit])
+  )
+
+  // Highest visible sample, so the chart can pin a PRTG-style "Max" callout on
+  // the peak instead of leaving the reader to eyeball it.
+  const peak = useMemo(() => {
+    let best:
+      | { key: string; axis: Axis; unit: string; timestamp: number; value: number }
+      | null = null
+    for (const row of chart.data) {
+      for (const series of chart.series) {
+        if (hidden.has(series.key)) continue
+        const value = row[series.key]
+        if (!Number.isFinite(value)) continue
+        if (!best || value > best.value)
+          best = {
+            key: series.key,
+            axis: series.axis,
+            unit: series.unit,
+            timestamp: Number(row.timestamp),
+            value,
+          }
+      }
+    }
+    return best
+  }, [chart, hidden])
+  const peakLabel = chart.series.find((series) => series.key === peak?.key)?.label
 
   // A missing sample span is an outage, not a trend. Insert a null row at each
   // hole's midpoint so the line simply stops at the gap edges instead of
@@ -467,13 +528,9 @@ function ChartCard({
           <ResponsiveContainer height="100%" width="100%">
             <LineChart
               data={data}
-              margin={{ top: 8, right: 8, left: 0, bottom: 4 }}
+              margin={{ top: 16, right: 16, left: 0, bottom: 4 }}
             >
-              <CartesianGrid
-                stroke="var(--border)"
-                strokeDasharray="3 3"
-                vertical={false}
-              />
+              <CartesianGrid stroke="var(--border)" vertical />
               <XAxis
                 dataKey="timestamp"
                 domain={["dataMin", "dataMax"]}
@@ -484,14 +541,44 @@ function ChartCard({
                 type="number"
               />
               <YAxis
+                domain={rateUnit === "dBm" ? ["auto", "auto"] : [0, "auto"]}
                 tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
                 tickCount={5}
-                tickFormatter={(value) => formatChartValue(name, Number(value))}
+                tickFormatter={(value) => formatValue(Number(value))}
                 tickLine={false}
                 width={56}
-              />
+                yAxisId="rate"
+              >
+                {rateUnit && (
+                  <Label
+                    angle={-90}
+                    position="insideLeft"
+                    style={{ fill: "var(--muted-foreground)", fontSize: 11, textAnchor: "middle" }}
+                    value={rateUnit}
+                  />
+                )}
+              </YAxis>
+              {hasCount && (
+                <YAxis
+                  domain={[0, "auto"]}
+                  orientation="right"
+                  tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                  tickCount={5}
+                  tickFormatter={(value) => formatValue(Number(value))}
+                  tickLine={false}
+                  width={48}
+                  yAxisId="count"
+                >
+                  <Label
+                    angle={90}
+                    position="insideRight"
+                    style={{ fill: "var(--muted-foreground)", fontSize: 11, textAnchor: "middle" }}
+                    value="/s"
+                  />
+                </YAxis>
+              )}
               <Tooltip
-                content={<ChartTooltip formatLabel={formatTooltipTime} name={name} />}
+                content={<ChartTooltip formatLabel={formatTooltipTime} units={units} />}
                 cursor={{
                   stroke: "var(--muted-foreground)",
                   strokeDasharray: "4 4",
@@ -519,35 +606,92 @@ function ChartCard({
                     strokeDasharray={dash || undefined}
                     strokeWidth={2}
                     type="linear"
+                    yAxisId={series.axis}
                   />
                 )
               })}
+              {peak && !hidden.has(peak.key) && (
+                <ReferenceDot
+                  fill="var(--foreground)"
+                  ifOverflow="extendDomain"
+                  r={2.5}
+                  stroke="var(--background)"
+                  strokeWidth={1.5}
+                  x={peak.timestamp}
+                  y={peak.value}
+                  yAxisId={peak.axis}
+                >
+                  <Label
+                    offset={10}
+                    position="top"
+                    style={{ fill: "var(--muted-foreground)", fontSize: 10, fontWeight: 600 }}
+                    value={`Max ${formatValue(peak.value)} ${
+                      peak.unit || peakLabel || ""
+                    }`}
+                  />
+                </ReferenceDot>
+              )}
             </LineChart>
           </ResponsiveContainer>
           )}
           </div>
         </div>
         {chart.series.length > 1 && (
-          <div className="flex flex-wrap gap-1.5 border-t px-3 py-2.5 sm:px-4">
-            {chart.series.map((series, index) => {
-              const color = colors[index % colors.length]
-              const dash =
-                dashes[Math.floor(index / colors.length) % dashes.length]
-              const off = hidden.has(series.key)
-              return (
-                <button
-                  aria-pressed={!off}
-                  className={`inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-md border px-2 py-1 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${off ? "border-transparent text-muted-foreground line-through hover:bg-muted" : "bg-muted/30 hover:bg-muted"}`}
-                  key={series.key}
-                  onClick={() => toggle(series.key)}
-                  title={series.label}
-                  type="button"
-                >
-                  <SeriesSwatch color={color} dash={dash} muted={off} />
-                  <span className="truncate">{series.label}</span>
-                </button>
-              )
-            })}
+          <div className="border-t px-3 py-2.5 sm:px-4">
+            <div className="flex flex-wrap gap-x-5 gap-y-2">
+              {chart.series.map((series, index) => {
+                const color = colors[index % colors.length]
+                const dash =
+                  dashes[Math.floor(index / colors.length) % dashes.length]
+                const off = hidden.has(series.key)
+                return (
+                  <button
+                    aria-pressed={!off}
+                    className={`inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-md px-1 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${off ? "text-muted-foreground hover:bg-muted" : "hover:bg-muted"}`}
+                    key={series.key}
+                    onClick={() => toggle(series.key)}
+                    title={series.label}
+                    type="button"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`grid size-4 shrink-0 place-items-center rounded-[3px] border ${off ? "border-border bg-background" : "border-primary bg-primary text-primary-foreground"}`}
+                    >
+                      {!off && (
+                        <svg className="size-3" viewBox="0 0 16 16" fill="none">
+                          <path d="M3.5 8.5l3 3 6-7" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} />
+                        </svg>
+                      )}
+                    </span>
+                    <SeriesSwatch color={color} dash={dash} muted={off} />
+                    <span className={`truncate ${off ? "line-through" : ""}`}>
+                      {series.label}
+                    </span>
+                    <span className="text-muted-foreground">
+                      {series.unit ? `(${series.unit})` : ""}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+            <div className="mt-2 flex justify-end gap-3 text-xs">
+              <button
+                className="font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:underline"
+                onClick={() => setHidden(new Set())}
+                type="button"
+              >
+                Show all
+              </button>
+              <button
+                className="font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:underline"
+                onClick={() =>
+                  setHidden(new Set(chart.series.map((series) => series.key)))
+                }
+                type="button"
+              >
+                Hide all
+              </button>
+            </div>
           </div>
         )}
       </CardContent>
