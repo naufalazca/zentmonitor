@@ -65,6 +65,7 @@ func run() error {
 			Metrics:      services.NewMetricService(st),
 			Discovery:    services.NewDiscoveryService(),
 			Credentials:  services.NewOLTCredentialService(st),
+			PageLayout:   services.NewPageLayoutService(st),
 			AuthUsername: cfg.AuthUsername,
 			AuthPassword: cfg.AuthPassword,
 			DBHealth:     st.Health,

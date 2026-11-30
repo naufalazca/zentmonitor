@@ -356,6 +356,37 @@ export async function deleteCredential(id: string): Promise<void> {
   )
 }
 
+export type SimpleDashboardWidget = "stats" | "devices" | "health"
+export type DashboardWidgetType = SimpleDashboardWidget | `graph:${string}`
+
+export type GraphWidgetType = "charts" | "olt" | "memory"
+
+export type PageLayout<T extends string = string> = {
+  widgets: T[]
+  updated_at?: string
+}
+
+export async function fetchPageLayout<T extends string>(
+  page: string
+): Promise<PageLayout<T>> {
+  const body = await get<PageLayout<T>>(
+    `/api/page-layouts/${encodeURIComponent(page)}`
+  )
+  if (!Array.isArray(body.widgets)) throw new Error("Invalid API response")
+  return body
+}
+
+export async function savePageLayout<T extends string>(
+  page: string,
+  widgets: T[]
+): Promise<PageLayout<T>> {
+  return send<PageLayout<T>>(
+    "PUT",
+    `/api/page-layouts/${encodeURIComponent(page)}`,
+    { widgets }
+  )
+}
+
 export async function fetchDevices(): Promise<Device[]> {
   const [targets, metrics] = await Promise.all([
     get<unknown>("/api/targets"),

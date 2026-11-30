@@ -22,6 +22,7 @@ type Server struct {
 	Metrics      *services.MetricService
 	Discovery    *services.DiscoveryService
 	Credentials  *services.OLTCredentialService
+	PageLayout   *services.PageLayoutService
 	AuthUsername string
 	AuthPassword string
 
@@ -85,6 +86,11 @@ func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 				r.Get("/", s.queryMetrics)
 				r.Get("/latest", s.latestMetrics)
 				r.Get("/available", s.availableMetrics)
+			})
+
+			r.Route("/page-layouts/{page}", func(r chi.Router) {
+				r.Get("/", s.getPageLayout)
+				r.Put("/", s.savePageLayout)
 			})
 
 			r.Post("/discover", s.discover)

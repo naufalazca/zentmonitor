@@ -8,9 +8,12 @@ import {
   fetchDevices,
   fetchMetrics,
   type Device,
+  type GraphWidgetType,
   type Metric,
   type MetricGroup,
 } from "@/lib/api"
+
+import { WidgetBoard } from "../base/widget-board"
 
 import {
   ChartGrid,
@@ -33,6 +36,14 @@ const ranges = [
   { label: "6h", value: 6 * 60 * 60 * 1000 },
   { label: "24h", value: 24 * 60 * 60 * 1000 },
 ] as const
+
+const graphWidgetTypes: GraphWidgetType[] = ["charts", "olt", "memory"]
+
+const graphLabels: Record<GraphWidgetType, string> = {
+  charts: "Metric charts",
+  olt: "OLT summary",
+  memory: "Memory capacity",
+}
 
 // formatSpeed turns a bit/s value into a human Gbps/Mbps label.
 function formatSpeed(bps: number): string {
@@ -300,38 +311,8 @@ export function Graph() {
   )
   const selectedDevice = devices.find((device) => device.id === targetId)
 
-  return (
-    <section className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Metric graph
-          </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {selectedDevice?.name || "Select a device"} ·{" "}
-            {availableGroups.length} metric groups
-          </p>
-        </div>
-        <button
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border bg-background px-3.5 py-2 text-sm font-medium shadow-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
-          onClick={() => void load()}
-          disabled={loading}
-          type="button"
-        >
-          <RefreshCw
-            aria-hidden="true"
-            className={`size-4 ${loading ? "animate-spin" : ""}`}
-          />{" "}
-          Refresh
-        </button>
-      </div>
-      {error && (
-        <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300">
-          {error}
-          {stale && " Showing stale data."}
-        </div>
-      )}
-      <div className="rounded-xl border bg-background p-4 shadow-xs sm:p-5">
+  const controls = (
+    <div className="rounded-xl border bg-background p-4 shadow-xs sm:p-5">
         <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <label
             className="grid max-w-xl flex-1 gap-2 text-sm font-medium"
@@ -511,65 +492,123 @@ export function Graph() {
           )}
         </fieldset>
       </div>
-      {oltCards.length > 0 && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-          {oltCards.map((card) => (
+  )
+
+  const before = (
+    <>
+      {error && (
+        <div
+          className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300"
+          role="alert"
+        >
+          {error}
+          {stale && " Showing stale data."}
+        </div>
+      )}
+      {controls}
+    </>
+  )
+
+  const chartsWidget = !charts.length ? (
+    oltCards.length > 0 ? null : (
+      <div className="grid gap-5 xl:grid-cols-2">
+        <div className="flex min-h-[392px] items-center justify-center rounded-xl border bg-background px-5 text-center text-sm text-muted-foreground">
+          {loading
+            ? "Loading metric data…"
+            : "Belum ada metric untuk device ini"}
+        </div>
+      </div>
+    )
+  ) : (
+    <ChartGrid charts={charts} />
+  )
+
+  const oltWidget =
+    oltCards.length > 0 ? (
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        {oltCards.map((card) => (
+          <div
+            className="rounded-xl border bg-background p-4 shadow-xs"
+            key={card.label}
+          >
+            <p className="text-xs text-muted-foreground">{card.label}</p>
+            <p className="mt-1 text-2xl font-semibold tracking-tight">
+              {card.value}
+            </p>
+          </div>
+        ))}
+      </div>
+    ) : null
+
+  const memoryWidget =
+    selectedGroups.includes("memory") && capacities.length > 0 ? (
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {capacities.map((volume) => {
+          const total = volume.total ?? 0
+          const used = volume.used ?? 0
+          const free = Math.max(total - used, 0)
+          const pct = total > 0 ? (used / total) * 100 : 0
+          return (
             <div
               className="rounded-xl border bg-background p-4 shadow-xs"
-              key={card.label}
+              key={volume.name}
             >
-              <p className="text-xs text-muted-foreground">{card.label}</p>
-              <p className="mt-1 text-2xl font-semibold tracking-tight">
-                {card.value}
+              <p className="text-sm font-semibold">{volume.name}</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {formatBytes(used)} of {formatBytes(total)} used
               </p>
-            </div>
-          ))}
-        </div>
-      )}
-      {selectedGroups.includes("memory") && capacities.length > 0 && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {capacities.map((volume) => {
-            const total = volume.total ?? 0
-            const used = volume.used ?? 0
-            const free = Math.max(total - used, 0)
-            const pct = total > 0 ? (used / total) * 100 : 0
-            return (
-              <div
-                className="rounded-xl border bg-background p-4 shadow-xs"
-                key={volume.name}
-              >
-                <p className="text-sm font-semibold">{volume.name}</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {formatBytes(used)} of {formatBytes(total)} used
-                </p>
-                <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-muted">
-                  <div
-                    className="h-full rounded-full bg-primary"
-                    style={{ width: `${Math.min(pct, 100)}%` }}
-                  />
-                </div>
-                <div className="mt-2 flex justify-between text-xs text-muted-foreground">
-                  <span>{pct.toFixed(0)}% used</span>
-                  <span>{formatBytes(free)} free</span>
-                </div>
+              <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-muted">
+                <div
+                  className="h-full rounded-full bg-primary"
+                  style={{ width: `${Math.min(pct, 100)}%` }}
+                />
               </div>
-            )
-          })}
-        </div>
-      )}
-      {!charts.length ? (
-        oltCards.length > 0 ? null : (
-          <div className="grid gap-5 xl:grid-cols-2">
-            <div className="flex min-h-[392px] items-center justify-center rounded-xl border bg-background px-5 text-center text-sm text-muted-foreground">
-              {loading
-                ? "Loading metric data…"
-                : "Belum ada metric untuk device ini"}
+              <div className="mt-2 flex justify-between text-xs text-muted-foreground">
+                <span>{pct.toFixed(0)}% used</span>
+                <span>{formatBytes(free)} free</span>
+              </div>
             </div>
-          </div>
-        )
-      ) : (
-        <ChartGrid charts={charts} />
-      )}
-    </section>
+          )
+        })}
+      </div>
+    ) : null
+
+  return (
+    <WidgetBoard
+      before={before}
+      description={
+        selectedDevice
+          ? `${selectedDevice.name} · ${availableGroups.length} metric groups`
+          : "Pilih device untuk melihat metric."
+      }
+      labels={graphLabels}
+      page="graph"
+      renderWidget={(widget) => {
+        switch (widget) {
+          case "charts":
+            return chartsWidget
+          case "olt":
+            return oltWidget
+          case "memory":
+            return memoryWidget
+        }
+      }}
+      title="Metric graph"
+      toolbar={
+        <button
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border bg-background px-3.5 py-2 text-sm font-medium shadow-xs hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
+          onClick={() => void load()}
+          disabled={loading}
+          type="button"
+        >
+          <RefreshCw
+            aria-hidden="true"
+            className={`size-4 ${loading ? "animate-spin" : ""}`}
+          />{" "}
+          Refresh
+        </button>
+      }
+      widgets={graphWidgetTypes}
+    />
   )
 }
