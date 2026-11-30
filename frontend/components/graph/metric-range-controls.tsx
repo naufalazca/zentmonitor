@@ -9,19 +9,19 @@ import {
 } from "@/components/ui/select"
 
 export const RANGE_OPTIONS = [
-  { label: "1h", value: 60 * 60 * 1000 },
-  { label: "6h", value: 6 * 60 * 60 * 1000 },
-  { label: "12h", value: 12 * 60 * 60 * 1000 },
-  { label: "24h", value: 24 * 60 * 60 * 1000 },
-  { label: "3d", value: 3 * 24 * 60 * 60 * 1000 },
-  { label: "7d", value: 7 * 24 * 60 * 60 * 1000 },
-  { label: "30d", value: 30 * 24 * 60 * 60 * 1000 },
+  { label: "1 jam", value: 60 * 60 * 1000 },
+  { label: "6 jam", value: 6 * 60 * 60 * 1000 },
+  { label: "12 jam", value: 12 * 60 * 60 * 1000 },
+  { label: "1 hari", value: 24 * 60 * 60 * 1000 },
+  { label: "3 hari", value: 3 * 24 * 60 * 60 * 1000 },
+  { label: "7 hari", value: 7 * 24 * 60 * 60 * 1000 },
+  { label: "30 hari", value: 30 * 24 * 60 * 60 * 1000 },
 ] as const
 
 export const INTERVAL_OPTIONS = [
-  { label: "1m", value: 60 },
-  { label: "5m", value: 300 },
-  { label: "10m", value: 600 },
+  { label: "1 menit", value: 60 },
+  { label: "5 menit", value: 300 },
+  { label: "10 menit", value: 600 },
 ] as const
 
 const HOUR = 60 * 60 * 1000
@@ -34,13 +34,13 @@ export function defaultBucketForRange(rangeMs: number): number {
 export function formatInterval(seconds: number): string {
   if (seconds >= DAY / 1000) {
     const days = seconds / (DAY / 1000)
-    return `${Number.isInteger(days) ? days : days.toFixed(1)}d`
+    return `${Number.isInteger(days) ? days : days.toFixed(1)} hari`
   }
   if (seconds >= HOUR / 1000) {
     const hours = seconds / (HOUR / 1000)
-    return `${Number.isInteger(hours) ? hours : hours.toFixed(1)}h`
+    return `${Number.isInteger(hours) ? hours : hours.toFixed(1)} jam`
   }
-  return `${Math.max(1, Math.round(seconds / 60))}m`
+  return `${Math.max(1, Math.round(seconds / 60))} menit`
 }
 
 export function MetricRangeControls({
@@ -64,10 +64,10 @@ export function MetricRangeControls({
     effectiveBucketSeconds !== undefined &&
     effectiveBucketSeconds !== bucketSeconds
   const rangeLabel =
-    RANGE_OPTIONS.find((option) => option.value === rangeMs)?.label ?? "1h"
+    RANGE_OPTIONS.find((option) => option.value === rangeMs)?.label ?? "1 jam"
   const intervalLabel =
     INTERVAL_OPTIONS.find((option) => option.value === bucketSeconds)?.label ??
-    "1m"
+    "1 menit"
   const rangeLabelId = `${idPrefix}-range-label`
   const intervalLabelId = `${idPrefix}-interval-label`
 
@@ -75,7 +75,7 @@ export function MetricRangeControls({
     <div className="grid gap-3">
       <div className="flex flex-wrap items-end gap-3">
         <div className="grid gap-2 text-sm font-medium">
-          <span id={rangeLabelId}>Range</span>
+          <span id={rangeLabelId}>Rentang</span>
           <Select
             value={String(rangeMs)}
             onValueChange={(value) => {
