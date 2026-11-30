@@ -121,6 +121,16 @@ function UsersContent() {
               <div className="rounded-lg border bg-background p-8 text-center text-sm text-muted-foreground">
                 Loading users…
               </div>
+            ) : users.length === 0 ? (
+              <div className="rounded-lg border bg-background p-10 text-center">
+                <p className="font-medium">Belum ada user</p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Tambahkan user untuk mulai mengelola akses.
+                </p>
+                <Button className="mt-4" onClick={() => setFormOpen(true)}>
+                  Add user
+                </Button>
+              </div>
             ) : (
               <div className="overflow-x-auto rounded-lg border bg-background">
                 <table className="w-full min-w-[640px] text-left text-sm">

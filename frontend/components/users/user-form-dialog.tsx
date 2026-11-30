@@ -1,10 +1,11 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -73,6 +74,14 @@ export function UserFormDialog({ open, onOpenChange, onSaved }: Props) {
 
   const needsCorp = role === "client"
 
+  const corporateItems = useMemo(
+    () => ({
+      [NONE]: "Pilih corporate…",
+      ...Object.fromEntries(corporates.map((item) => [item.id, item.name])),
+    }),
+    [corporates]
+  )
+
   const submit = async () => {
     if (!username.trim()) return setError("username wajib diisi")
     if (password.length < 8) return setError("password minimal 8 karakter")
@@ -100,14 +109,18 @@ export function UserFormDialog({ open, onOpenChange, onSaved }: Props) {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Add user</DialogTitle>
+          <DialogTitle className="text-lg tracking-tight">Add user</DialogTitle>
+          <DialogDescription>
+            Buat akun baru dan tentukan aksesnya.
+          </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4 py-2">
+        <div className="grid gap-5">
           <div className="grid gap-2">
             <Label htmlFor="user-username">Username</Label>
             <Input
               id="user-username"
               autoComplete="off"
+              placeholder="mis. budi.santoso"
               value={username}
               onChange={(event) => setUsername(event.target.value)}
             />
@@ -118,6 +131,7 @@ export function UserFormDialog({ open, onOpenChange, onSaved }: Props) {
               id="user-password"
               type="password"
               autoComplete="new-password"
+              placeholder="Minimal 8 karakter"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
             />
@@ -125,12 +139,13 @@ export function UserFormDialog({ open, onOpenChange, onSaved }: Props) {
           <div className="grid gap-2">
             <Label>Role</Label>
             <Select
+              items={ROLE_LABELS}
               value={role}
               onValueChange={(value) => {
                 if (value) setRole(value as Role)
               }}
             >
-              <SelectTrigger>
+              <SelectTrigger className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -146,12 +161,13 @@ export function UserFormDialog({ open, onOpenChange, onSaved }: Props) {
             <div className="grid gap-2">
               <Label>Corporate</Label>
               <Select
+                items={corporateItems}
                 value={corporateId}
                 onValueChange={(value) => {
                   if (value) setCorporateId(value)
                 }}
               >
-                <SelectTrigger>
+                <SelectTrigger className="w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -168,10 +184,14 @@ export function UserFormDialog({ open, onOpenChange, onSaved }: Props) {
               </p>
             </div>
           ) : null}
-          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+          {error ? (
+            <p className="rounded-2xl bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
         </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+        <DialogFooter className="border-t border-border/60 pt-4">
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           <Button onClick={submit} disabled={saving}>

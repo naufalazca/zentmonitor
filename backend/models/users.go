@@ -151,6 +151,18 @@ func (s *DB) CreateCorporate(ctx context.Context, name string) (Corporate, error
 	return c, err
 }
 
+func (s *DB) UpdateCorporate(ctx context.Context, id, name string) (Corporate, error) {
+	var c Corporate
+	err := s.pool.QueryRow(ctx, `
+		UPDATE corporates SET name = $2 WHERE id = $1
+		RETURNING id, name, created_at`, id, name).
+		Scan(&c.ID, &c.Name, &c.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Corporate{}, ErrNotFound
+	}
+	return c, err
+}
+
 func (s *DB) DeleteCorporate(ctx context.Context, id string) error {
 	tag, err := s.pool.Exec(ctx, `DELETE FROM corporates WHERE id = $1`, id)
 	if asForeignKeyViolation(err) {

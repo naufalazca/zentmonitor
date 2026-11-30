@@ -1,11 +1,12 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -141,6 +142,33 @@ export function DeviceFormDialog({
       active = false
     }
   }, [open])
+
+  const kindItems: Record<string, string> = {
+    icmp: "ICMP",
+    snmp: "SNMP",
+    script: "Script",
+  }
+
+  const corporateItems = useMemo(
+    () => ({
+      [NONE]: "Unassigned",
+      ...Object.fromEntries(corporates.map((item) => [item.id, item.name])),
+    }),
+    [corporates]
+  )
+
+  const credentialItems = useMemo(
+    () => ({
+      [NONE]: "None",
+      ...Object.fromEntries(
+        credentials.map((item) => [
+          item.id,
+          `${item.name} · ${(item.kind || "cdata").toUpperCase()}`,
+        ])
+      ),
+    }),
+    [credentials]
+  )
 
   const config = form.config ?? {}
   const setConfig = (updates: TargetConfig) =>
@@ -291,13 +319,21 @@ export function DeviceFormDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{device ? "Edit device" : "Add device"}</DialogTitle>
+          <DialogTitle className="text-lg tracking-tight">
+            {device ? "Edit device" : "Add device"}
+          </DialogTitle>
+          <DialogDescription>
+            {device
+              ? "Perbarui konfigurasi polling perangkat."
+              : "Daftarkan perangkat baru untuk dipantau."}
+          </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-4 py-2">
+        <div className="grid gap-5">
           <div className="grid gap-2">
             <Label htmlFor="device-name">Name</Label>
             <Input
               id="device-name"
+              placeholder="mis. Core Switch Lt.2"
               value={form.name}
               onChange={(event) =>
                 setForm({ ...form, name: event.target.value })
@@ -307,6 +343,7 @@ export function DeviceFormDialog({
           <div className="grid gap-2">
             <Label>Kind</Label>
             <Select
+              items={kindItems}
               value={form.kind}
               onValueChange={(value) => {
                 if (!value) return
@@ -320,7 +357,7 @@ export function DeviceFormDialog({
                 })
               }}
             >
-              <SelectTrigger>
+              <SelectTrigger className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -335,6 +372,7 @@ export function DeviceFormDialog({
               <Label htmlFor="device-host">Host</Label>
               <Input
                 id="device-host"
+                placeholder="mis. 10.0.0.1 atau host.domain"
                 value={String(config.host ?? "")}
                 onChange={(event) => setConfig({ host: event.target.value })}
               />
@@ -343,13 +381,14 @@ export function DeviceFormDialog({
           <div className="grid gap-2">
             <Label>Corporate</Label>
             <Select
+              items={corporateItems}
               value={form.corporate_id ?? NONE}
               onValueChange={(value) => {
                 const id = value && value !== NONE ? value : ""
                 setForm({ ...form, corporate_id: id })
               }}
             >
-              <SelectTrigger>
+              <SelectTrigger className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -374,6 +413,7 @@ export function DeviceFormDialog({
                   type="number"
                   min="1"
                   max="20"
+                  placeholder="1–20"
                   value={config.count ?? ""}
                   onChange={(event) =>
                     setConfig({
@@ -391,6 +431,7 @@ export function DeviceFormDialog({
                   type="number"
                   min="24"
                   max="65500"
+                  placeholder="24–65500"
                   value={config.size ?? ""}
                   onChange={(event) =>
                     setConfig({
@@ -408,12 +449,13 @@ export function DeviceFormDialog({
               <div className="grid gap-2">
                 <Label>Version</Label>
                 <Select
+                  items={{ "1": "1", "2c": "2c" }}
                   value={String(config.version ?? "2c")}
                   onValueChange={(value) => {
                     if (value) setConfig({ version: value })
                   }}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -554,6 +596,7 @@ export function DeviceFormDialog({
                 <Label htmlFor="device-path">Python path</Label>
                 <Input
                   id="device-path"
+                  placeholder="scripts/olt_cdata/cdata.py"
                   value={String(config.path ?? "")}
                   onChange={(event) => setConfig({ path: event.target.value })}
                 />
@@ -561,6 +604,7 @@ export function DeviceFormDialog({
               <div className="grid gap-2">
                 <Label>OLT credential (C-DATA)</Label>
                 <Select
+                  items={credentialItems}
                   value={String(config.credential_id ?? NONE)}
                   onValueChange={(value) => {
                     const id = value && value !== NONE ? value : undefined
@@ -592,7 +636,7 @@ export function DeviceFormDialog({
                     })
                   }}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -643,8 +687,8 @@ export function DeviceFormDialog({
               />
             </div>
           </div>
-          <label className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
-            <span>Enabled</span>
+          <label className="flex items-center justify-between rounded-2xl bg-input/50 px-4 py-3 text-sm">
+            <span className="font-medium">Enabled</span>
             <Switch
               checked={form.enabled}
               onCheckedChange={(enabled) => setForm({ ...form, enabled })}
@@ -695,10 +739,14 @@ export function DeviceFormDialog({
               </div>
             </div>
           ) : null}
-          {error ? <p className="text-sm text-destructive">{error}</p> : null}
+          {error ? (
+            <p className="rounded-2xl bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {error}
+            </p>
+          ) : null}
         </div>
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
+        <DialogFooter className="border-t border-border/60 pt-4">
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           <Button onClick={submit} disabled={saving}>

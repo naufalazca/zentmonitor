@@ -105,6 +105,7 @@ func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 					// superadmin can create or delete them.
 					r.With(RequireRole(models.RoleSuperadmin, models.RoleManager)).Get("/", s.listCorporates)
 					r.With(RequireRole(models.RoleSuperadmin)).Post("/", s.createCorporate)
+					r.With(RequireRole(models.RoleSuperadmin)).Put("/{id}", s.updateCorporate)
 					r.With(RequireRole(models.RoleSuperadmin)).Delete("/{id}", s.deleteCorporate)
 				})
 			})

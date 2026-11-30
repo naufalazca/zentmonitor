@@ -95,6 +95,13 @@ func (s *UserService) CreateCorporate(ctx context.Context, name string) (models.
 	return s.db.CreateCorporate(ctx, name)
 }
 
+func (s *UserService) UpdateCorporate(ctx context.Context, id, name string) (models.Corporate, error) {
+	if name == "" {
+		return models.Corporate{}, ErrMissingUsername
+	}
+	return s.db.UpdateCorporate(ctx, id, name)
+}
+
 func (s *UserService) DeleteCorporate(ctx context.Context, id string) error {
 	return s.db.DeleteCorporate(ctx, id)
 }

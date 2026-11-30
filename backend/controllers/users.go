@@ -82,6 +82,19 @@ func (s *Server) createCorporate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, created)
 }
 
+func (s *Server) updateCorporate(w http.ResponseWriter, r *http.Request) {
+	var req corporateRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	updated, err := s.Users.UpdateCorporate(r.Context(), chi.URLParam(r, "id"), req.Name)
+	if err != nil {
+		writeUserError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
 func (s *Server) deleteCorporate(w http.ResponseWriter, r *http.Request) {
 	if err := s.Users.DeleteCorporate(r.Context(), chi.URLParam(r, "id")); err != nil {
 		switch {

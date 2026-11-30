@@ -1,6 +1,6 @@
 "use client"
 
-import { Plus, RefreshCw, Trash2 } from "lucide-react"
+import { Check, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { AuthGuard } from "@/components/base/auth-guard"
 import { Header } from "@/components/base/header"
@@ -12,6 +12,7 @@ import {
   createCorporate,
   deleteCorporate,
   fetchCorporates,
+  updateCorporate,
   type Corporate,
 } from "@/lib/api"
 
@@ -21,6 +22,8 @@ function CorporatesContent() {
   const [error, setError] = useState("")
   const [name, setName] = useState("")
   const [saving, setSaving] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editingName, setEditingName] = useState("")
   const session = useSession()
   const isSuperadmin = session?.role === "superadmin"
   const fetching = useRef(false)
@@ -72,6 +75,34 @@ function CorporatesContent() {
     }
   }
 
+  const startEdit = (corp: Corporate) => {
+    setEditingId(corp.id)
+    setEditingName(corp.name)
+    setError("")
+  }
+
+  const cancelEdit = () => {
+    setEditingId(null)
+    setEditingName("")
+  }
+
+  const saveEdit = async (corp: Corporate) => {
+    const trimmed = editingName.trim()
+    if (!trimmed) return
+    if (trimmed === corp.name) return cancelEdit()
+    setSaving(true)
+    setError("")
+    try {
+      await updateCorporate(corp.id, trimmed)
+      cancelEdit()
+      void load()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Request failed")
+    } finally {
+      setSaving(false)
+    }
+  }
+
   if (session && !isSuperadmin) {
     return (
       <div className="min-h-svh bg-muted/30">
@@ -115,31 +146,28 @@ function CorporatesContent() {
             </div>
 
             {error ? (
-              <div className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              <div className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
                 {error}
               </div>
             ) : null}
 
-            <div className="rounded-lg border bg-background p-4">
-              <div className="flex flex-wrap gap-2">
-                <Input
-                  className="max-w-xs"
-                  placeholder="Nama corporate baru"
-                  value={name}
-                  onChange={(event) => setName(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter") void add()
-                  }}
-                />
-                <Button
-                  variant="outline"
-                  onClick={() => void add()}
-                  disabled={saving || !name.trim()}
-                >
-                  <Plus className="size-4" />
-                  Add
-                </Button>
-              </div>
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-background p-4">
+              <Input
+                className="max-w-xs"
+                placeholder="Nama corporate baru"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") void add()
+                }}
+              />
+              <Button
+                onClick={() => void add()}
+                disabled={saving || !name.trim()}
+              >
+                <Plus className="size-4" />
+                Add
+              </Button>
             </div>
 
             {loading ? (
@@ -166,19 +194,69 @@ function CorporatesContent() {
                   <tbody className="divide-y">
                     {corporates.map((corp) => (
                       <tr key={corp.id}>
-                        <td className="px-4 py-3 font-medium">{corp.name}</td>
+                        <td className="px-4 py-3 font-medium">
+                          {editingId === corp.id ? (
+                            <Input
+                              autoFocus
+                              className="h-8 max-w-xs"
+                              value={editingName}
+                              onChange={(event) =>
+                                setEditingName(event.target.value)
+                              }
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter" && !saving)
+                                  void saveEdit(corp)
+                                if (event.key === "Escape") cancelEdit()
+                              }}
+                            />
+                          ) : (
+                            corp.name
+                          )}
+                        </td>
                         <td className="px-4 py-3 text-muted-foreground">
                           {new Date(corp.created_at).toLocaleDateString()}
                         </td>
                         <td className="px-4 py-3">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            aria-label={`Delete ${corp.name}`}
-                            onClick={() => void remove(corp)}
-                          >
-                            <Trash2 className="size-4" />
-                          </Button>
+                          {editingId === corp.id ? (
+                            <div className="flex gap-1">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label="Save"
+                                disabled={saving || !editingName.trim()}
+                                onClick={() => void saveEdit(corp)}
+                              >
+                                <Check className="size-4" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label="Cancel"
+                                onClick={cancelEdit}
+                              >
+                                <X className="size-4" />
+                              </Button>
+                            </div>
+                          ) : (
+                            <div className="flex gap-1">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={`Edit ${corp.name}`}
+                                onClick={() => startEdit(corp)}
+                              >
+                                <Pencil className="size-4" />
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={`Delete ${corp.name}`}
+                                onClick={() => void remove(corp)}
+                              >
+                                <Trash2 className="size-4" />
+                              </Button>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))}

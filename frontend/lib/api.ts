@@ -388,6 +388,12 @@ export async function createCorporate(name: string): Promise<Corporate> {
   return send<Corporate>("POST", "/api/corporates", { name })
 }
 
+export async function updateCorporate(id: string, name: string): Promise<Corporate> {
+  return send<Corporate>("PUT", `/api/corporates/${encodeURIComponent(id)}`, {
+    name,
+  })
+}
+
 export async function deleteCorporate(id: string): Promise<void> {
   await send<unknown>("DELETE", `/api/corporates/${encodeURIComponent(id)}`)
 }
