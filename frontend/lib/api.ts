@@ -382,33 +382,40 @@ export async function deleteCredential(id: string): Promise<void> {
   )
 }
 
-export type SimpleDashboardWidget = "stats" | "devices" | "health"
-export type DashboardWidgetType = SimpleDashboardWidget | `graph:${string}`
+export type GraphWidgetConfig = {
+  deviceId: string
+  groups: string[]
+  interfaces: string[]
+  rangeMs: number
+  bucketSeconds: number
+}
 
-export type PageLayout<T extends string = string> = {
-  widgets: T[]
+export type PageWidget = {
+  id: string
+  type: string
+  config?: GraphWidgetConfig
+}
+
+export type PageLayout = {
+  widgets: PageWidget[]
   updated_at?: string
 }
 
-export async function fetchPageLayout<T extends string>(
-  page: string
-): Promise<PageLayout<T>> {
-  const body = await get<PageLayout<T>>(
+export async function fetchPageLayout(page: string): Promise<PageLayout> {
+  const body = await get<PageLayout>(
     `/api/page-layouts/${encodeURIComponent(page)}`
   )
   if (!Array.isArray(body.widgets)) throw new Error("Invalid API response")
   return body
 }
 
-export async function savePageLayout<T extends string>(
+export async function savePageLayout(
   page: string,
-  widgets: T[]
-): Promise<PageLayout<T>> {
-  return send<PageLayout<T>>(
-    "PUT",
-    `/api/page-layouts/${encodeURIComponent(page)}`,
-    { widgets }
-  )
+  widgets: PageWidget[]
+): Promise<PageLayout> {
+  return send<PageLayout>("PUT", `/api/page-layouts/${encodeURIComponent(page)}`, {
+    widgets,
+  })
 }
 
 export async function fetchDevices(): Promise<Device[]> {

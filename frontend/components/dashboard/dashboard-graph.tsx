@@ -7,14 +7,12 @@ import {
   fetchAvailableMetrics,
   fetchMetrics,
   type Device,
+  type GraphWidgetConfig,
   type Metric,
   type MetricGroup,
 } from "@/lib/api"
 
-import {
-  ChartGrid,
-  type ChartSpec,
-} from "../graph/chart"
+import { ChartGrid, hiddenMetrics, type ChartSpec } from "../graph/chart"
 import {
   INTERVAL_OPTIONS,
   MetricRangeControls,
@@ -29,18 +27,13 @@ import { buildHealthCharts } from "../graph/health_graph"
 import { buildOltCharts } from "../graph/olt_graph"
 import { buildOtherCharts } from "../graph/other_graph"
 
-type GraphConfig = {
-  deviceId: string
-  groups: string[]
-  interfaces: string[]
-  rangeMs?: number
-  bucketSeconds?: number
+export const defaultGraphConfig: GraphWidgetConfig = {
+  deviceId: "",
+  groups: [],
+  interfaces: [],
+  rangeMs: RANGE_OPTIONS[0].value,
+  bucketSeconds: INTERVAL_OPTIONS[0].value,
 }
-
-const defaultRangeMs = RANGE_OPTIONS[0].value
-const defaultBucketSeconds = INTERVAL_OPTIONS[0].value
-
-const storageKey = (id: string) => `zentmonitor:dashboard-graph:${id}`
 
 const focusRing =
   "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -54,67 +47,56 @@ const builders: Record<string, (points: Metric[]) => ChartSpec[]> = {
   other: buildOtherCharts,
 }
 
-function readConfig(id: string): GraphConfig | null {
-  if (typeof window === "undefined") return null
-  try {
-    const raw = window.localStorage.getItem(storageKey(id))
-    if (!raw) return null
-    const value = JSON.parse(raw) as GraphConfig
-    if (
-      !value ||
-      typeof value.deviceId !== "string" ||
-      !Array.isArray(value.groups) ||
-      !value.groups.every((group) => typeof group === "string")
-    )
-      return null
-    return {
-      ...value,
-      interfaces: Array.isArray(value.interfaces)
-        ? value.interfaces.filter((id): id is string => typeof id === "string")
-        : [],
-      rangeMs: RANGE_OPTIONS.some((option) => option.value === value.rangeMs)
-        ? (value.rangeMs as number)
-        : defaultRangeMs,
-      bucketSeconds: INTERVAL_OPTIONS.some(
-        (option) => option.value === value.bucketSeconds
-      )
-        ? (value.bucketSeconds as number)
-        : defaultBucketSeconds,
-    }
-  } catch {
-    return null
-  }
+function metricNames(groups: MetricGroup[]): string[] {
+  return groups
+    .flatMap((group) => group.metrics.map((metric) => metric.name))
+    .filter((name) => !hiddenMetrics.has(name))
 }
 
-// DashboardGraph is a step-by-step widget: pick a device, then pick the metric
-// groups (graphs) to watch. The choice is local to the browser so the shared
-// page layout stays a plain string array.
+// DashboardGraph is a self-contained widget: device, metric groups, interfaces,
+// range, and bucket all come from its own entry config, which WidgetBoard owns.
+// Nothing is read from or written to localStorage, so two graph widgets never
+// share state.
 export function DashboardGraph({
   devices,
   id,
   editing,
+  config,
+  onConfigChange,
 }: {
   devices: Device[]
   id: string
   editing: boolean
+  config: GraphWidgetConfig
+  onConfigChange: (config: GraphWidgetConfig) => void
 }) {
-  const [config, setConfig] = useState<GraphConfig | null>(() =>
-    readConfig(id)
-  )
-  const [groups, setGroups] = useState<MetricGroup[]>([])
+  const [loaded, setLoaded] = useState<{
+    deviceId: string
+    groups: MetricGroup[]
+  }>({ deviceId: "", groups: [] })
   const [points, setPoints] = useState<Metric[]>([])
+  // Wizard selections live locally until the user commits them to config, so
+  // the step panels do not vanish the moment a checkbox flips.
+  const [pendingGroups, setPendingGroups] = useState<string[]>(config.groups)
+  const [pendingInterfaces, setPendingInterfaces] = useState<string[]>(
+    config.interfaces
+  )
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [effectiveBucketSeconds, setEffectiveBucketSeconds] = useState<
     number | undefined
   >(undefined)
 
-  const deviceId = config?.deviceId ?? ""
-  const rangeMs = config?.rangeMs ?? defaultRangeMs
-  const bucketSeconds = config?.bucketSeconds ?? defaultBucketSeconds
-  const selectedGroups = useMemo(
-    () => config?.groups ?? [],
-    [config]
+  const { deviceId, rangeMs, bucketSeconds } = config
+  // selectedKey is a stable primitive; depending on the config array itself
+  // would re-run the fetch effect on every render.
+  const selectedKey = config.groups.join(",")
+  const interfacesKey = config.interfaces.join(",")
+  // Groups belong to the device they were fetched for; ignore a stale set the
+  // instant the device changes instead of clearing it inside an effect.
+  const groups = useMemo(
+    () => (loaded.deviceId === deviceId ? loaded.groups : []),
+    [loaded, deviceId]
   )
 
   useEffect(() => {
@@ -125,8 +107,17 @@ export function DashboardGraph({
       try {
         const available = await fetchAvailableMetrics(deviceId)
         if (cancelled) return
-        setGroups(available)
+        setLoaded({ deviceId, groups: available })
         setError(null)
+        // Only prune when the device actually reports metrics. An empty list
+        // usually means the device has not been polled yet, and wiping the
+        // saved groups here would silently reset the widget to default.
+        if (!available.length) return
+        const kept = config.groups.filter((name) =>
+          available.some((group) => group.group === name)
+        )
+        if (kept.length !== config.groups.length)
+          onConfigChange({ ...config, groups: kept, interfaces: [] })
       } catch (reason) {
         if (cancelled) return
         setError(
@@ -140,31 +131,37 @@ export function DashboardGraph({
     return () => {
       cancelled = true
     }
+    // config.groups is pruned by this effect; depending on it would loop.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deviceId])
 
   useEffect(() => {
-    if (!deviceId || !selectedGroups.length) return
+    if (!deviceId || !selectedKey || !groups.length) return
     let cancelled = false
     const load = async () => {
       setLoading(true)
       try {
-        const names = groups
-          .filter((group) => selectedGroups.includes(group.group))
-          .flatMap((group) => group.metrics.map((metric) => metric.name))
+        const wanted = new Set(selectedKey.split(","))
+        const names = metricNames(
+          groups.filter((group) => wanted.has(group.group))
+        )
+        if (!names.length) {
+          setPoints([])
+          setError(null)
+          return
+        }
         const to = new Date()
-        const result = names.length
-          ? await fetchMetrics({
-              targetId: deviceId,
-              metric: names,
-              from: new Date(to.getTime() - rangeMs).toISOString(),
-              to: to.toISOString(),
-              bucketSeconds,
-              limit: Math.min(20000, Math.max(1000, names.length * 2000)),
-            })
-          : null
+        const result = await fetchMetrics({
+          targetId: deviceId,
+          metric: names,
+          from: new Date(to.getTime() - rangeMs).toISOString(),
+          to: to.toISOString(),
+          bucketSeconds,
+          limit: Math.min(20000, Math.max(1000, names.length * 2000)),
+        })
         if (cancelled) return
-        setPoints(result?.points ?? [])
-        setEffectiveBucketSeconds(result?.bucketSeconds)
+        setPoints(result.points)
+        setEffectiveBucketSeconds(result.bucketSeconds)
         setError(null)
       } catch (reason) {
         if (cancelled) return
@@ -179,11 +176,7 @@ export function DashboardGraph({
     return () => {
       cancelled = true
     }
-  }, [deviceId, groups, selectedGroups, rangeMs, bucketSeconds])
-
-  // selectedGroups is derived from config; keep a stable key so the fetch
-  // effect does not rerun on every render.
-  const selectedKey = selectedGroups.join(",")
+  }, [deviceId, selectedKey, interfacesKey, rangeMs, bucketSeconds, groups])
 
   const groupByMetric = useMemo(() => {
     const map = new Map<string, string>()
@@ -207,8 +200,8 @@ export function DashboardGraph({
       const build = builders[group]
       if (build) return build(values)
       if (group === "interfaces") {
-        const ids = (config?.interfaces ?? []).length
-          ? config?.interfaces ?? []
+        const ids = config.interfaces.length
+          ? config.interfaces
           : [
               ...new Set(
                 values.map((point) => String(point.labels?.ifIndex ?? ""))
@@ -218,95 +211,58 @@ export function DashboardGraph({
       }
       return buildOtherCharts(values)
     })
-  }, [points, groupByMetric, selectedKey, config?.interfaces])
+  }, [points, groupByMetric, selectedKey, config.interfaces])
 
-  const update = (next: GraphConfig | null) => {
-    const value = next && {
-      ...next,
-      rangeMs: next.rangeMs ?? defaultRangeMs,
-      bucketSeconds: next.bucketSeconds ?? defaultBucketSeconds,
-    }
-    setConfig(value)
-    try {
-      if (value)
-        window.localStorage.setItem(storageKey(id), JSON.stringify(value))
-      else window.localStorage.removeItem(storageKey(id))
-    } catch {
-      // Private mode or full storage: the widget still works for this session.
-    }
+  const update = (patch: Partial<GraphWidgetConfig>) => {
+    onConfigChange({ ...config, ...patch })
   }
 
-  const toggleGroup = (group: string) => {
-    const current = selectedGroups
-    const groups = current.includes(group)
-      ? current.filter((item) => item !== group)
-      : [...current, group]
-    update({
-      deviceId,
-      groups,
-      interfaces: config?.interfaces ?? [],
-      rangeMs,
-      bucketSeconds,
-    })
+  const togglePendingGroup = (group: string) => {
+    setPendingGroups((current) =>
+      current.includes(group)
+        ? current.filter((item) => item !== group)
+        : [...current, group]
+    )
   }
 
-  const toggleInterface = (id: string) => {
-    const current = config?.interfaces ?? []
-    update({
-      deviceId,
-      groups: selectedGroups,
-      interfaces: current.includes(id)
-        ? current.filter((item) => item !== id)
-        : [...current, id],
-      rangeMs,
-      bucketSeconds,
-    })
+  const togglePendingInterface = (interfaceId: string) => {
+    setPendingInterfaces((current) =>
+      current.includes(interfaceId)
+        ? current.filter((item) => item !== interfaceId)
+        : [...current, interfaceId]
+    )
   }
 
   const changeRange = (ms: number) => {
-    update({
-      deviceId,
-      groups: selectedGroups,
-      interfaces: config?.interfaces ?? [],
-      rangeMs: ms,
-      bucketSeconds: defaultBucketForRange(ms),
-    })
-  }
-
-  const changeBucket = (seconds: number) => {
-    update({
-      deviceId,
-      groups: selectedGroups,
-      interfaces: config?.interfaces ?? [],
-      rangeMs,
-      bucketSeconds: seconds,
-    })
+    update({ rangeMs: ms, bucketSeconds: defaultBucketForRange(ms) })
   }
 
   const device = devices.find((item) => item.id === deviceId)
-  const selectedDevice = devices.find((item) => item.id === deviceId)
-  const labels = (selectedDevice?.config?.interface_labels ?? {}) as Record<
+  const labels = (device?.config?.interface_labels ?? {}) as Record<
     string,
     string
   >
-  const configInterfaces = selectedDevice?.config?.interfaces ?? []
-  const configuredInterfaces = configInterfaces.map((id) => ({
-    id: String(id),
-    label: labels[String(id)] || `Interface ${String(id)}`,
+  const configuredInterfaces = (device?.config?.interfaces ?? []).map((choice) => ({
+    id: String(choice),
+    label: labels[String(choice)] || `Interface ${String(choice)}`,
   }))
   const interfaceOptions = configuredInterfaces.length
     ? configuredInterfaces
     : [...new Set(points.map((point) => String(point.labels?.ifIndex ?? "")))]
         .filter(Boolean)
-        .map((id) => ({ id, label: `Interface ${id}` }))
-  const cachedInterfaces = (config?.interfaces ?? []).map((id) => ({
-    id,
-    label: labels[id] || `Interface ${id}`,
+        .map((choice) => ({ id: choice, label: `Interface ${choice}` }))
+  const cachedInterfaces = config.interfaces.map((choice) => ({
+    id: choice,
+    label: labels[choice] || `Interface ${choice}`,
   }))
   const interfaceChoices = [
     ...cachedInterfaces,
-    ...interfaceOptions.filter((item) => !cachedInterfaces.some((c) => c.id === item.id)),
+    ...interfaceOptions.filter(
+      (item) => !cachedInterfaces.some((cached) => cached.id === item.id)
+    ),
   ]
+
+  const ready = Boolean(deviceId) && config.groups.length > 0
 
   return (
     <section className="rounded-xl border bg-background p-5 shadow-xs">
@@ -314,16 +270,20 @@ export function DashboardGraph({
         <div>
           <p className="text-xs text-muted-foreground">
             {device
-              ? `${device.name} · ${selectedGroups.length} graph`
+              ? `${device.name} · ${config.groups.length} graph`
               : editing
                 ? "Pilih device lalu graph yang ingin dipantau"
                 : "Belum dikonfigurasi"}
           </p>
         </div>
-        {editing && (config?.deviceId || config?.groups.length) && (
+        {editing && ready && (
           <button
             className={`inline-flex min-h-10 items-center gap-2 rounded-md border px-3 text-sm font-medium transition-colors hover:bg-accent ${focusRing}`}
-            onClick={() => update({ deviceId: "", groups: [], interfaces: [] })}
+            onClick={() => {
+              setPendingGroups([])
+              setPendingInterfaces([])
+              update({ deviceId: "", groups: [], interfaces: [] })
+            }}
             type="button"
           >
             <Settings2 aria-hidden="true" className="size-4" />
@@ -332,12 +292,13 @@ export function DashboardGraph({
         )}
       </div>
 
-      {!editing && config?.deviceId && config.groups.length > 0 && (
+      {!editing && ready && (
         <div className="mt-3">
           <MetricRangeControls
             bucketSeconds={bucketSeconds}
             effectiveBucketSeconds={effectiveBucketSeconds}
-            onBucketChange={changeBucket}
+            idPrefix={id}
+            onBucketChange={(seconds) => update({ bucketSeconds: seconds })}
             onRangeChange={changeRange}
             rangeMs={rangeMs}
           />
@@ -352,7 +313,7 @@ export function DashboardGraph({
 
       {!editing && (
         <div className="mt-4">
-          {!config?.deviceId || !config.groups.length ? (
+          {!ready ? (
             <p className="text-sm text-muted-foreground">
               Belum ada graph yang dipilih. Klik Edit layout untuk mengatur.
             </p>
@@ -366,16 +327,25 @@ export function DashboardGraph({
         </div>
       )}
 
-      {editing && !config?.deviceId ? (
+      {!editing ? null : !config.deviceId ? (
         <div className="mt-4 flex flex-wrap items-end gap-3">
-          <label className="grid flex-1 gap-2 text-sm font-medium" htmlFor="dashboard-graph-device">
+          <label
+            className="grid flex-1 gap-2 text-sm font-medium"
+            htmlFor={`dashboard-graph-device-${id}`}
+          >
             Device
             <select
               className="min-h-11 rounded-md border bg-background px-3.5 py-2 text-sm font-normal focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-              id="dashboard-graph-device"
-              onChange={(event) =>
-                update({ deviceId: event.target.value, groups: [], interfaces: [] })
-              }
+              id={`dashboard-graph-device-${id}`}
+              onChange={(event) => {
+                setPendingGroups([])
+                setPendingInterfaces([])
+                update({
+                  deviceId: event.target.value,
+                  groups: [],
+                  interfaces: [],
+                })
+              }}
               value=""
             >
               <option value="">Pilih device</option>
@@ -390,7 +360,7 @@ export function DashboardGraph({
             <p className="text-sm text-muted-foreground">Belum ada device.</p>
           )}
         </div>
-      ) : !config?.groups.length ? (
+      ) : !config.groups.length ? (
         <div className="mt-4">
           <p className="text-sm font-medium">Pilih graph yang ingin dipantau</p>
           {loading && !groups.length ? (
@@ -405,13 +375,13 @@ export function DashboardGraph({
             <div className="mt-3 flex flex-wrap gap-2">
               {groups.map((group) => (
                 <label
-                  className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm transition-colors ${selectedGroups.includes(group.group) ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted"} ${focusRing}`}
+                  className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm transition-colors ${pendingGroups.includes(group.group) ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted"} ${focusRing}`}
                   key={group.group}
                 >
                   <input
-                    checked={selectedGroups.includes(group.group)}
+                    checked={pendingGroups.includes(group.group)}
                     className="size-4 accent-primary"
-                    onChange={() => toggleGroup(group.group)}
+                    onChange={() => togglePendingGroup(group.group)}
                     type="checkbox"
                   />
                   {group.label}
@@ -422,30 +392,33 @@ export function DashboardGraph({
           <div className="mt-4 flex items-center gap-2">
             <button
               className={`inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50 ${focusRing}`}
-              disabled={!selectedGroups.length}
-              onClick={() =>
-                update({
-                  deviceId,
-                  groups: selectedGroups,
-                  interfaces: config?.interfaces ?? [],
-                })
-              }
+              disabled={!pendingGroups.length}
+              onClick={() => {
+                setPendingInterfaces([])
+                update({ groups: pendingGroups, interfaces: [] })
+              }}
               type="button"
             >
-              {selectedGroups.includes("interfaces") ? "Pilih Interface" : "Tampilkan"}
+              {pendingGroups.includes("interfaces")
+                ? "Pilih Interface"
+                : "Tampilkan"}
               <ChevronRight aria-hidden="true" className="size-4" />
             </button>
             <button
               className={`inline-flex min-h-11 items-center rounded-md border px-4 text-sm font-medium transition-colors hover:bg-accent ${focusRing}`}
-              onClick={() => update(null)}
+              onClick={() => {
+                setPendingGroups([])
+                setPendingInterfaces([])
+                update({ deviceId: "", groups: [], interfaces: [] })
+              }}
               type="button"
             >
               Batal
             </button>
           </div>
         </div>
-      ) : selectedGroups.includes("interfaces") &&
-        !(config?.interfaces ?? []).length &&
+      ) : config.groups.includes("interfaces") &&
+        !config.interfaces.length &&
         interfaceChoices.length > 0 ? (
         <div className="mt-4">
           <p className="text-sm font-medium">Pilih interface yang ingin dipantau</p>
@@ -455,13 +428,13 @@ export function DashboardGraph({
           <div className="mt-3 flex flex-wrap gap-2">
             {interfaceChoices.map((item) => (
               <label
-                className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm transition-colors ${"hover:bg-muted"} ${focusRing}`}
+                className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm transition-colors hover:bg-muted ${focusRing}`}
                 key={item.id}
               >
                 <input
-                  checked={(config?.interfaces ?? []).includes(item.id)}
+                  checked={pendingInterfaces.includes(item.id)}
                   className="size-4 accent-primary"
-                  onChange={() => toggleInterface(item.id)}
+                  onChange={() => togglePendingInterface(item.id)}
                   type="checkbox"
                 />
                 {item.label}
@@ -471,8 +444,8 @@ export function DashboardGraph({
           <div className="mt-4 flex items-center gap-2">
             <button
               className={`inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50 ${focusRing}`}
-              disabled={!(config?.interfaces ?? []).length}
-              onClick={() => setPoints([])}
+              disabled={!pendingInterfaces.length}
+              onClick={() => update({ interfaces: pendingInterfaces })}
               type="button"
             >
               Tampilkan
@@ -480,7 +453,11 @@ export function DashboardGraph({
             </button>
             <button
               className={`inline-flex min-h-11 items-center rounded-md border px-4 text-sm font-medium transition-colors hover:bg-accent ${focusRing}`}
-              onClick={() => update({ deviceId, groups: [], interfaces: [] })}
+              onClick={() => {
+                setPendingGroups(config.groups)
+                setPendingInterfaces([])
+                update({ groups: [], interfaces: [] })
+              }}
               type="button"
             >
               Kembali

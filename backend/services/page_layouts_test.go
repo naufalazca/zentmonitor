@@ -8,18 +8,23 @@ import (
 )
 
 func TestValidatePageWidgets(t *testing.T) {
-	valid := map[string][][]string{
+	valid := map[string][][]models.PageWidget{
 		"dashboard": {
 			{},
 			nil,
-			{"stats", "devices", "health"},
-			{"health"},
-			{"graph:abc", "graph:def", "stats"},
-		},
-		"graph": {
-			{},
-			{"charts", "olt", "memory"},
-			{"memory"},
+			{{ID: "stats", Type: "stats"}, {ID: "devices", Type: "devices"}},
+			{{ID: "health", Type: "health"}},
+			{
+				{ID: "graph:abc", Type: "graph"},
+				{ID: "graph:def", Type: "graph", Config: &models.GraphWidgetConfig{
+					DeviceID:      "dev-1",
+					Groups:        []string{"cpu", "memory"},
+					Interfaces:    []string{"1"},
+					RangeMs:       60 * 60 * 1000,
+					BucketSeconds: 60,
+				}},
+				{ID: "stats", Type: "stats"},
+			},
 		},
 	}
 	for page, cases := range valid {
@@ -32,19 +37,50 @@ func TestValidatePageWidgets(t *testing.T) {
 
 	cases := map[string]struct {
 		page    string
-		widgets []string
+		widgets []models.PageWidget
 	}{
-		"unknown widget": {"graph", []string{"charts", "bogus"}},
-		"duplicate":      {"dashboard", []string{"stats", "stats"}},
-		"duplicate graph": {
-			"dashboard", []string{"graph:abc", "graph:abc"},
+		"unknown type": {
+			"dashboard", []models.PageWidget{{ID: "x", Type: "bogus"}},
 		},
-		"empty graph id": {"dashboard", []string{"graph:"}},
-		"graph on wrong page": {
-			"graph", []string{"graph:abc"},
+		"duplicate id": {
+			"dashboard", []models.PageWidget{
+				{ID: "stats", Type: "stats"},
+				{ID: "stats", Type: "devices"},
+			},
 		},
-		"cross page":   {"graph", []string{"stats"}},
-		"unknown page": {"nope", []string{"stats"}},
+		"duplicate graph id": {
+			"dashboard", []models.PageWidget{
+				{ID: "graph:abc", Type: "graph"},
+				{ID: "graph:abc", Type: "graph"},
+			},
+		},
+		"empty id": {
+			"dashboard", []models.PageWidget{{ID: "", Type: "stats"}},
+		},
+		"graph id without prefix": {
+			"dashboard", []models.PageWidget{{ID: "abc", Type: "graph"}},
+		},
+		"graph bad range": {
+			"dashboard", []models.PageWidget{
+				{ID: "graph:abc", Type: "graph", Config: &models.GraphWidgetConfig{RangeMs: 12345}},
+			},
+		},
+		"graph bad bucket": {
+			"dashboard", []models.PageWidget{
+				{ID: "graph:abc", Type: "graph", Config: &models.GraphWidgetConfig{BucketSeconds: 7}},
+			},
+		},
+		"graph empty group": {
+			"dashboard", []models.PageWidget{
+				{ID: "graph:abc", Type: "graph", Config: &models.GraphWidgetConfig{Groups: []string{""}}},
+			},
+		},
+		"config on non graph": {
+			"dashboard", []models.PageWidget{
+				{ID: "stats", Type: "stats", Config: &models.GraphWidgetConfig{}},
+			},
+		},
+		"unknown page": {"nope", []models.PageWidget{{ID: "stats", Type: "stats"}}},
 	}
 	for name, c := range cases {
 		if err := validatePageWidgets(c.page, c.widgets); err == nil {
@@ -52,9 +88,9 @@ func TestValidatePageWidgets(t *testing.T) {
 		}
 	}
 
-	tooMany := make([]string, 21)
+	tooMany := make([]models.PageWidget, 21)
 	for i := range tooMany {
-		tooMany[i] = "stats"
+		tooMany[i] = models.PageWidget{ID: "graph:" + strings.Repeat("a", i+1), Type: "graph"}
 	}
 	if err := validatePageWidgets("dashboard", tooMany); err == nil ||
 		!strings.Contains(err.Error(), "maksimal") {

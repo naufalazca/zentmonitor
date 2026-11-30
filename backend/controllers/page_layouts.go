@@ -4,10 +4,12 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+
+	"zentmonitor/models"
 )
 
 type pageLayoutRequest struct {
-	Widgets []string `json:"widgets"`
+	Widgets []models.PageWidget `json:"widgets"`
 }
 
 func (s *Server) getPageLayout(w http.ResponseWriter, r *http.Request) {

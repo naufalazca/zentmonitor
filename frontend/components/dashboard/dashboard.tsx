@@ -5,43 +5,54 @@ import { RefreshCw } from "lucide-react"
 
 import {
   fetchDevices,
-  type DashboardWidgetType,
   type Device,
-  type SimpleDashboardWidget,
+  type PageWidget,
 } from "@/lib/api"
 
 import { WidgetBoard } from "../base/widget-board"
 import { DeviceStats, DeviceTable, HealthWidget } from "./widgets"
-import { DashboardGraph } from "./dashboard-graph"
+import { DashboardGraph, defaultGraphConfig } from "./dashboard-graph"
 
 const labels = {
   stats: "Device stats",
   devices: "Monitored devices",
   health: "System health",
+  graph: "Metric graph",
 } as const
 
-const widgetTypes = ["stats", "devices", "health", "graph"] as const
+const widgetTypes: PageWidget[] = [
+  { id: "stats", type: "stats" },
+  { id: "devices", type: "devices" },
+  { id: "health", type: "health" },
+  { id: "graph", type: "graph" },
+]
 
-type BoardWidget = DashboardWidgetType | "graph"
-
-function labelFor(widget: BoardWidget) {
-  return widget === "graph"
-    ? "Metric graph"
-    : widget.startsWith("graph:")
-      ? "Metric graph"
-      : labels[widget as SimpleDashboardWidget]
+function labelFor(widget: PageWidget) {
+  return labels[widget.type as keyof typeof labels] ?? widget.type
 }
 
-function toWidget(widget: string): BoardWidget {
-  return widget === "graph" ? `graph:default` : (widget as BoardWidget)
-}
-
+// crypto.randomUUID only exists in secure contexts (HTTPS/localhost), so fall
+// back for plain-HTTP LAN deployments where the widget must still be addable.
 function newGraphId() {
-  return `graph:${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+  const uuid =
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`
+  return `graph:${uuid}`
 }
 
-function normalize(widgets: BoardWidget[]): BoardWidget[] {
-  return widgets.map(toWidget)
+// normalize repairs legacy rows: the old bare "graph" entry gets a stable id
+// derived from its position, so it is unique per widget and does not remount on
+// every load. A graph entry without config gets the empty default.
+function normalize(widgets: PageWidget[]): PageWidget[] {
+  return widgets.map((widget, index) => {
+    if (widget.type !== "graph") return widget
+    const id =
+      widget.id.startsWith("graph:") && widget.id !== "graph:"
+        ? widget.id
+        : `graph:legacy-${index}`
+    return { ...widget, id, config: widget.config ?? defaultGraphConfig }
+  })
 }
 
 const focusRing =
@@ -90,23 +101,30 @@ export function Dashboard() {
     <WidgetBoard
       description="Susun ulang widget sesuai kebutuhan."
       createWidget={(widget) =>
-        (widget === "graph" ? newGraphId() : widget) as BoardWidget
+        widget.type === "graph"
+          ? { id: newGraphId(), type: "graph", config: defaultGraphConfig }
+          : { id: widget.type, type: widget.type }
       }
-      labelFor={(widget) => labelFor(widget as BoardWidget)}
+      labelFor={labelFor}
       labels={labels}
       normalize={normalize}
       page="dashboard"
-      renderWidget={(widget, _index, editing) => {
-        if (widget.startsWith("graph:")) {
+      repeatableTypes={["graph"]}
+      renderWidget={(widget, _index, editing, updateWidget) => {
+        if (widget.type === "graph") {
           return (
             <DashboardGraph
+              config={widget.config ?? defaultGraphConfig}
               devices={devices}
-              id={widget.slice(6)}
               editing={editing}
+              id={widget.id}
+              onConfigChange={(config) => {
+                updateWidget(widget.id, { config })
+              }}
             />
           )
         }
-        switch (widget) {
+        switch (widget.type) {
           case "stats":
             return <DeviceStats devices={devices} />
           case "devices":
@@ -143,7 +161,7 @@ export function Dashboard() {
           </div>
         ) : null
       }
-      widgets={widgetTypes as readonly BoardWidget[]}
+      widgets={widgetTypes}
     />
   )
 }

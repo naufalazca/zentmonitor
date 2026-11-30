@@ -50,6 +50,7 @@ export function MetricRangeControls({
   onRangeChange,
   onBucketChange,
   disabled = false,
+  idPrefix = "graph",
 }: {
   rangeMs: number
   bucketSeconds: number
@@ -57,6 +58,7 @@ export function MetricRangeControls({
   onRangeChange: (ms: number) => void
   onBucketChange: (seconds: number) => void
   disabled?: boolean
+  idPrefix?: string
 }) {
   const clamped =
     effectiveBucketSeconds !== undefined &&
@@ -66,12 +68,14 @@ export function MetricRangeControls({
   const intervalLabel =
     INTERVAL_OPTIONS.find((option) => option.value === bucketSeconds)?.label ??
     "1m"
+  const rangeLabelId = `${idPrefix}-range-label`
+  const intervalLabelId = `${idPrefix}-interval-label`
 
   return (
     <div className="grid gap-3">
       <div className="flex flex-wrap items-end gap-3">
         <div className="grid gap-2 text-sm font-medium">
-          <span id="graph-range-label">Range</span>
+          <span id={rangeLabelId}>Range</span>
           <Select
             value={String(rangeMs)}
             onValueChange={(value) => {
@@ -79,7 +83,7 @@ export function MetricRangeControls({
             }}
             disabled={disabled}
           >
-            <SelectTrigger aria-labelledby="graph-range-label">
+            <SelectTrigger aria-labelledby={rangeLabelId}>
               <SelectValue>{rangeLabel}</SelectValue>
             </SelectTrigger>
             <SelectContent>
@@ -92,7 +96,7 @@ export function MetricRangeControls({
           </Select>
         </div>
         <div className="grid gap-2 text-sm font-medium">
-          <span id="graph-interval-label">Interval</span>
+          <span id={intervalLabelId}>Interval</span>
           <Select
             value={String(bucketSeconds)}
             onValueChange={(value) => {
@@ -100,7 +104,7 @@ export function MetricRangeControls({
             }}
             disabled={disabled}
           >
-            <SelectTrigger aria-labelledby="graph-interval-label">
+            <SelectTrigger aria-labelledby={intervalLabelId}>
               <SelectValue>{intervalLabel}</SelectValue>
             </SelectTrigger>
             <SelectContent>

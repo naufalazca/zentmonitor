@@ -22,12 +22,28 @@ var pageWidgets = map[string]map[string]bool{
 		"health":  true,
 		"graph":   true,
 	},
+	// The graph page renders a fixed order and does not save layouts, but keep
+	// its types registered so an old stored row still validates.
 	"graph": {
 		"charts": true,
 		"olt":    true,
 		"memory": true,
 	},
 }
+
+// allowedGraphRanges mirrors RANGE_OPTIONS in metric-range-controls.tsx.
+var allowedGraphRanges = map[int64]bool{
+	60 * 60 * 1000:           true,
+	6 * 60 * 60 * 1000:       true,
+	12 * 60 * 60 * 1000:      true,
+	24 * 60 * 60 * 1000:      true,
+	3 * 24 * 60 * 60 * 1000:  true,
+	7 * 24 * 60 * 60 * 1000:  true,
+	30 * 24 * 60 * 60 * 1000: true,
+}
+
+// allowedGraphBuckets mirrors INTERVAL_OPTIONS in metric-range-controls.tsx.
+var allowedGraphBuckets = map[int]bool{60: true, 300: true, 600: true}
 
 // PageLayoutService reads and writes the global widget arrangement per page.
 type PageLayoutService struct {
@@ -52,17 +68,17 @@ func (s *PageLayoutService) Get(ctx context.Context, page string) (models.PageLa
 	return layout, nil
 }
 
-func (s *PageLayoutService) Save(ctx context.Context, page string, widgets []string) (models.PageLayout, error) {
+func (s *PageLayoutService) Save(ctx context.Context, page string, widgets []models.PageWidget) (models.PageLayout, error) {
 	if err := validatePageWidgets(page, widgets); err != nil {
 		return models.PageLayout{}, err
 	}
 	if widgets == nil {
-		widgets = []string{}
+		widgets = []models.PageWidget{}
 	}
 	return s.db.SavePageLayout(ctx, page, widgets)
 }
 
-func validatePageWidgets(page string, widgets []string) error {
+func validatePageWidgets(page string, widgets []models.PageWidget) error {
 	valid, ok := pageWidgets[page]
 	if !ok {
 		return &ValidationError{fmt.Sprintf("page %q tidak dikenal", page)}
@@ -70,27 +86,51 @@ func validatePageWidgets(page string, widgets []string) error {
 	if len(widgets) > maxPageWidgets {
 		return &ValidationError{fmt.Sprintf("maksimal %d widget", maxPageWidgets)}
 	}
-	graphIDs := make(map[string]bool)
 	seen := make(map[string]bool, len(widgets))
 	for _, widget := range widgets {
-		if strings.HasPrefix(widget, graphPrefix) && valid["graph"] {
-			id := strings.TrimPrefix(widget, graphPrefix)
-			if id == "" || strings.ContainsAny(id, " \t\n\r") {
-				return &ValidationError{fmt.Sprintf("widget %q tidak valid", widget)}
+		if widget.Type == "" || !valid[widget.Type] {
+			return &ValidationError{fmt.Sprintf("widget %q tidak dikenal", widget.Type)}
+		}
+		if widget.ID == "" || strings.ContainsAny(widget.ID, " \t\n\r") {
+			return &ValidationError{fmt.Sprintf("widget %q tidak valid", widget.ID)}
+		}
+		if seen[widget.ID] {
+			return &ValidationError{fmt.Sprintf("widget %q duplikat", widget.ID)}
+		}
+		seen[widget.ID] = true
+		if widget.Type == "graph" {
+			if !strings.HasPrefix(widget.ID, graphPrefix) || len(widget.ID) == len(graphPrefix) {
+				return &ValidationError{fmt.Sprintf("widget %q tidak valid", widget.ID)}
 			}
-			if graphIDs[id] {
-				return &ValidationError{fmt.Sprintf("widget %q duplikat", widget)}
+			if err := validateGraphConfig(widget.Config); err != nil {
+				return err
 			}
-			graphIDs[id] = true
-			continue
+		} else if widget.Config != nil {
+			return &ValidationError{fmt.Sprintf("widget %q tidak menerima config", widget.ID)}
 		}
-		if !valid[widget] {
-			return &ValidationError{fmt.Sprintf("widget %q tidak dikenal", widget)}
+	}
+	return nil
+}
+
+func validateGraphConfig(config *models.GraphWidgetConfig) error {
+	if config == nil {
+		return nil
+	}
+	for _, group := range config.Groups {
+		if group == "" {
+			return &ValidationError{"config graph: groups tidak valid"}
 		}
-		if seen[widget] {
-			return &ValidationError{fmt.Sprintf("widget %q duplikat", widget)}
+	}
+	for _, id := range config.Interfaces {
+		if id == "" {
+			return &ValidationError{"config graph: interfaces tidak valid"}
 		}
-		seen[widget] = true
+	}
+	if config.RangeMs != 0 && !allowedGraphRanges[config.RangeMs] {
+		return &ValidationError{"config graph: range tidak valid"}
+	}
+	if config.BucketSeconds != 0 && !allowedGraphBuckets[config.BucketSeconds] {
+		return &ValidationError{"config graph: interval tidak valid"}
 	}
 	return nil
 }

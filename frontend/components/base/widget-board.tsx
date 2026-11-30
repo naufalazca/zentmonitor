@@ -1,32 +1,44 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
+import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2, X } from "lucide-react"
 
-import { fetchPageLayout, savePageLayout } from "@/lib/api"
+import { fetchPageLayout, savePageLayout, type PageWidget } from "@/lib/api"
 
 const focusRing =
   "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 
-type WidgetBoardProps<T extends string> = {
+// Per-page write token: a late PUT response from an older change must not
+// overwrite the newer layout. Module scope keeps it out of render state, and one
+// board instance mounts per page.
+const saveOrder = new Map<string, number>()
+
+type WidgetBoardProps = {
   page: string
   title: string
   description: string
-  widgets: readonly T[]
-  labels: Partial<Record<T, string>>
-  renderWidget: (widget: T, index: number, editing: boolean) => ReactNode
+  widgets: readonly PageWidget[]
+  labels: Record<string, string>
+  renderWidget: (
+    widget: PageWidget,
+    index: number,
+    editing: boolean,
+    updateWidget: (id: string, patch: Partial<PageWidget>) => void
+  ) => ReactNode
   toolbar?: ReactNode
   before?: ReactNode
-  labelFor?: (widget: T) => string
-  createWidget?: (widget: T) => T
-  normalize?: (widgets: T[]) => T[]
+  labelFor?: (widget: PageWidget) => string
+  createWidget?: (widget: PageWidget) => PageWidget
+  repeatableTypes?: readonly string[]
+  normalize?: (widgets: PageWidget[]) => PageWidget[]
   editable?: boolean
 }
 
 // WidgetBoard owns the per-page layout (fetch, edit, reorder, save) so each page
 // supplies only its widget types and renderers. The layout is global per page:
-// no per-user rows.
-export function WidgetBoard<T extends string>({
+// no per-user rows. Widget state beyond the entry id (a graph widget's config)
+// lives on the entry, so two widgets of the same type never share state.
+export function WidgetBoard({
   page,
   title,
   description,
@@ -37,22 +49,22 @@ export function WidgetBoard<T extends string>({
   before,
   labelFor,
   createWidget,
+  repeatableTypes,
   normalize,
   editable = true,
-}: WidgetBoardProps<T>) {
-  const [saved, setSaved] = useState<T[]>([])
-  const [draft, setDraft] = useState<T[]>([])
+}: WidgetBoardProps) {
+  const [saved, setSaved] = useState<PageWidget[]>([])
+  const [draft, setDraft] = useState<PageWidget[]>([])
   const [editing, setEditing] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
-  const saveVersion = useRef(0)
 
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const layout = await fetchPageLayout<T>(page)
+      const layout = await fetchPageLayout(page)
       const next = normalize ? normalize(layout.widgets) : layout.widgets
       setSaved(next)
       setDraft(next)
@@ -93,32 +105,60 @@ export function WidgetBoard<T extends string>({
     })
   }
 
-  const save = async () => {
-    const version = ++saveVersion.current
+  const persist = async (next: PageWidget[]) => {
+    const version = (saveOrder.get(page) ?? 0) + 1
+    saveOrder.set(page, version)
     setSaving(true)
     setSaveError(null)
     try {
-      const layout = await savePageLayout<T>(page, draft)
-      if (version !== saveVersion.current) return
+      const layout = await savePageLayout(page, next)
+      if (version !== saveOrder.get(page)) return false
       setSaved(layout.widgets)
       setDraft(layout.widgets)
-      setEditing(false)
+      return true
     } catch (reason) {
-      if (version !== saveVersion.current) return
+      if (version !== saveOrder.get(page)) return false
       setSaveError(
         reason instanceof Error ? reason.message : "Unable to save layout"
       )
+      return false
     } finally {
-      if (version === saveVersion.current) setSaving(false)
+      if (version === saveOrder.get(page)) setSaving(false)
     }
   }
 
-  const name = (widget: T) =>
-    labelFor ? labelFor(widget) : (labels[widget] ?? String(widget))
+  // updateWidget patches one entry. While editing the change is a draft and only
+  // lands on Save; outside editing it writes that single entry back immediately
+  // so a range/interval change survives a refresh.
+  const updateWidget = (id: string, patch: Partial<PageWidget>) => {
+    const apply = (current: PageWidget[]) =>
+      current.map((widget) =>
+        widget.id === id ? { ...widget, ...patch } : widget
+      )
+    if (editing) {
+      setDraft(apply)
+      return
+    }
+    const next = apply(saved)
+    setSaved(next)
+    void persist(next)
+  }
+
+  const save = async () => {
+    const ok = await persist(draft)
+    if (ok) setEditing(false)
+  }
+
+  const name = (widget: PageWidget) =>
+    labelFor ? labelFor(widget) : (labels[widget.type] ?? widget.type)
 
   const shown = editing ? draft : saved
+  // Singleton types (stats, devices, health) stop being addable once on the
+  // board; repeatable types (graph) mint a new id each time and stay addable.
   const addable = available.filter(
-    (widget) => createWidget || !draft.includes(widget)
+    (widget) =>
+      repeatableTypes?.includes(widget.type) ||
+      !shown.some((entry) => entry.type === widget.type)
   )
 
   return (
@@ -197,10 +237,10 @@ export function WidgetBoard<T extends string>({
               addable.map((widget) => (
                 <button
                   className={`inline-flex min-h-11 items-center gap-2 rounded-md border px-3 text-sm font-medium transition-colors hover:bg-accent ${focusRing}`}
-                  key={widget}
+                  key={widget.type}
                   onClick={() =>
                     setDraft((current) => [
-                      createWidget ? createWidget(widget) : widget,
+                      createWidget ? createWidget(widget) : { ...widget },
                       ...current,
                     ])
                   }
@@ -234,7 +274,7 @@ export function WidgetBoard<T extends string>({
       ) : (
         <div className="space-y-5">
           {shown.map((widget, index) => (
-            <div key={widget}>
+            <div key={widget.id}>
               {editing && (
                 <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2">
                   <span className="text-sm font-medium">
@@ -264,7 +304,7 @@ export function WidgetBoard<T extends string>({
                       className={`inline-flex size-9 items-center justify-center rounded-md border border-red-500/30 bg-background text-red-600 transition-colors hover:bg-red-500/10 ${focusRing}`}
                       onClick={() =>
                         setDraft((current) =>
-                          current.filter((_, i) => i !== index)
+                          current.filter((entry) => entry.id !== widget.id)
                         )
                       }
                       type="button"
@@ -274,7 +314,7 @@ export function WidgetBoard<T extends string>({
                   </div>
                 </div>
               )}
-              {renderWidget(widget, index, editing)}
+              {renderWidget(widget, index, editing, updateWidget)}
             </div>
           ))}
         </div>
