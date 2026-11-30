@@ -14,11 +14,11 @@ var metricDisplay = map[string]string{
 	"sysDescr":    "System Description",
 	"sysObjectID": "System Object ID",
 
-	// interfaces
-	"ifInOctets":   "RX Bytes",
-	"ifOutOctets":  "TX Bytes",
-	"ifInErrors":   "RX Errors",
-	"ifOutErrors":  "TX Errors",
+	// interfaces: inbound (ifIn*) is download, outbound (ifOut*) is upload
+	"ifInOctets":   "Download",
+	"ifOutOctets":  "Upload",
+	"ifInErrors":   "Download Errors",
+	"ifOutErrors":  "Upload Errors",
 	"ifOperStatus": "Status",
 	"ifSpeed":      "Speed",
 	"ifHighSpeed":  "Speed (high)",

@@ -59,6 +59,20 @@ export type Chart = { data: Record<string, number>[]; series: Series[] }
 type Series = { key: string; label: string }
 export type ChartSpec = { name: string; chart: Chart }
 
+// ifIn* is traffic received by the device (download); ifOut* is sent (upload).
+// Mirrors backend metric_display so labels stay right even without `display`.
+const fallbackDisplay: Record<string, string> = {
+  ifInOctets: "Download",
+  ifOutOctets: "Upload",
+  ifInErrors: "Download Errors",
+  ifOutErrors: "Upload Errors",
+}
+
+function displayName(metric: Metric) {
+  return metric.display || fallbackDisplay[metric.metric] || metric.metric
+}
+export { displayName }
+
 function seriesName(metric: Metric) {
   const labels = metric.labels ?? {}
   if (labels.onu_name !== undefined) {
@@ -76,8 +90,8 @@ function seriesName(metric: Metric) {
           ? `Interface ${String(labels.ifIndex)}`
           : ""
   return name
-    ? `${metric.display || metric.metric} · ${name}`
-    : metric.display || metric.metric
+    ? `${displayName(metric)} · ${name}`
+    : displayName(metric)
 }
 
 function isCounter(metric: string) {
@@ -225,7 +239,7 @@ export function toCharts(
   return [...grouped.entries()]
     .sort(([a], [b]) => rank(a) - rank(b))
     .map(([key, values]) => ({
-      name: names[key] ?? values[0]?.display ?? key,
+      name: names[key] ?? (values[0] ? displayName(values[0]) : key),
       chart: makeChart(values),
     }))
 }

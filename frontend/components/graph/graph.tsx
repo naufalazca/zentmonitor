@@ -18,6 +18,7 @@ import { WidgetBoard } from "../base/widget-board"
 import { Card, StatCard } from "./card"
 import {
   ChartGrid,
+  displayName,
   formatBytes,
   hiddenMetrics,
   isTotalBytes,
@@ -243,7 +244,7 @@ export function Graph() {
         .filter((point) => point.metric === metric)
         .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts))[0]
       return latest
-        ? [{ label: latest.display || metric, value: latest.value }]
+        ? [{ label: displayName(latest), value: latest.value }]
         : []
     })
   }, [points])
@@ -581,6 +582,7 @@ export function Graph() {
       }
       labels={graphLabels}
       page="graph"
+      editable={false}
       renderWidget={(widget) => {
         switch (widget) {
           case "charts":

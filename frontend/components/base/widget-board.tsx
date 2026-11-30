@@ -20,6 +20,7 @@ type WidgetBoardProps<T extends string> = {
   labelFor?: (widget: T) => string
   createWidget?: (widget: T) => T
   normalize?: (widgets: T[]) => T[]
+  editable?: boolean
 }
 
 // WidgetBoard owns the per-page layout (fetch, edit, reorder, save) so each page
@@ -37,6 +38,7 @@ export function WidgetBoard<T extends string>({
   labelFor,
   createWidget,
   normalize,
+  editable = true,
 }: WidgetBoardProps<T>) {
   const [saved, setSaved] = useState<T[]>([])
   const [draft, setDraft] = useState<T[]>([])
@@ -128,7 +130,7 @@ export function WidgetBoard<T extends string>({
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {toolbar}
-          {!editing && (
+          {!editing && editable && (
             <button
               className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 disabled:opacity-50 ${focusRing}`}
               disabled={loading}
@@ -218,7 +220,7 @@ export function WidgetBoard<T extends string>({
           <p className="text-sm text-muted-foreground">
             Belum ada widget. Tambahkan widget untuk memulai.
           </p>
-          {!editing && (
+          {!editing && editable && (
             <button
               className={`mt-4 inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 ${focusRing}`}
               onClick={startEdit}
