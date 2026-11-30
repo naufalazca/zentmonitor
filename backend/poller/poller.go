@@ -208,12 +208,16 @@ func (p *Poller) pollOne(ctx context.Context, t models.Target) {
 	cctx, cancel := context.WithTimeout(ctx, time.Duration(t.TimeoutSeconds)*time.Second)
 	defer cancel()
 
+	// Stamp the sample with the time the poll STARTED: the counters are read
+	// during Collect, which can walk for tens of seconds, so dating the sample
+	// at the end shrinks the delta and inflates the derived rate.
+	start := time.Now()
 	ms, err := c.Collect(cctx, t)
 	if err != nil {
 		p.log.Warn("poll failed", "target", t.ID, "kind", t.Kind, "err", err)
 		return
 	}
-	now := time.Now()
+	now := start
 	rates := ms[:0]
 	for _, m := range ms {
 		m.TargetID = t.ID
