@@ -40,6 +40,10 @@ func withDisplay(list []models.Metric) []models.Metric {
 	for i := range list {
 		list[i].Display = DisplayName(list[i].Metric)
 		list[i].DisplayValue = DisplayValue(list[i].Metric, list[i].Value)
+		// "group" is internal poll metadata (set on table gauges so they group
+		// under health instead of "other"); drop it so it never splits a
+		// chart series against older rows stored without it.
+		delete(list[i].Labels, "group")
 	}
 	return list
 }

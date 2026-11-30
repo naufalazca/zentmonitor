@@ -263,16 +263,24 @@ export function Graph() {
   }, [points])
   const hasReachable = points.some((point) => point.metric === "icmp.up")
   const healthStates = useMemo(() => {
-    const metrics = ["mtxrHlPowerSupplyState", "mtxrHlBackupPowerSupplyState"]
-    return metrics.flatMap((metric) => {
-      const latest = points
-        .filter((point) => point.metric === metric)
-        .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts))[0]
-      return latest
-        ? [{ label: displayName(latest), value: latest.value }]
-        : []
-    })
-  }, [points])
+    // Any on/off state metric (PSU, fan, power supply…) becomes a status card
+    // rather than a flat graph line.
+    const latest = new Map<string, Metric>()
+    for (const point of points) {
+      if (metricGroups.get(point.metric) !== "health") continue
+      // Fan is speed, not an on/off state — it charts with the other fans.
+      if (/fan/i.test(point.metric)) continue
+      if (!/state/i.test(point.metric)) continue
+      const current = latest.get(point.metric)
+      if (!current || Date.parse(point.ts) > Date.parse(current.ts))
+        latest.set(point.metric, point)
+    }
+    return [...latest.values()].map((point) => ({
+      label: point.display || displayName(point),
+      value: point.value,
+      text: point.display_value,
+    }))
+  }, [points, metricGroups])
   const capacities = useMemo(() => {
     const latest = new Map<string, Metric>()
     for (const point of points) {
@@ -494,12 +502,12 @@ export function Graph() {
         {selectedGroups.includes("health") &&
           (hasReachable || healthStates.length > 0) && (
             <div className="mt-4 grid gap-3 border-t pt-4 sm:grid-cols-2 lg:grid-cols-3">
-              {healthStates.map(({ label, value }) => (
+              {healthStates.map(({ label, value, text }) => (
                 <StatCard
                   className="bg-muted/30 p-3 hover:bg-muted/60"
                   key={label}
                   label={label}
-                  value={value === 1 ? "ON" : "OFF"}
+                  value={text || (value === 1 ? "ON" : "OFF")}
                   valueClassName="text-sm font-semibold"
                 />
               ))}

@@ -37,9 +37,22 @@ func GroupFor(name string) string {
 }
 
 func groupMetrics(list []models.Metric) []MetricGroup {
+	// A table-derived gauge's metric name is just its row name (e.g.
+	// "sfp-temperature"), so GroupFor can't classify it. Such rows carry their
+	// poll group as a label; collect it per name and apply to every row of that
+	// metric, including stale rows still stored without the label.
+	tagged := make(map[string]string)
+	for _, metric := range list {
+		if group, ok := metric.Labels["group"].(string); ok && group != "" {
+			tagged[metric.Metric] = group
+		}
+	}
 	groups := make(map[string]map[string]MetricInfo)
 	for _, metric := range list {
 		group := GroupFor(metric.Metric)
+		if tag, ok := tagged[metric.Metric]; ok {
+			group = tag
+		}
 		if groups[group] == nil {
 			groups[group] = make(map[string]MetricInfo)
 		}

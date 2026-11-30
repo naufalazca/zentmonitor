@@ -44,6 +44,7 @@ var metricDisplay = map[string]string{
 	"mtxrHlFanSpeed2":              "Fan 2",
 	"mtxrOpticalRxPower":           "RX Power",
 	"mtxrOpticalTxPower":           "TX Power",
+	"mtxrOpticalTemperature":       "Temperature",
 
 	// icmp
 	"icmp.rtt_avg_ms":    "Latency (avg)",

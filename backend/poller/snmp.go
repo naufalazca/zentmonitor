@@ -301,8 +301,16 @@ func collectTable(params *gosnmp.GoSNMP, tb snmpoid.Table) ([]models.Metric, err
 		if name == "" {
 			name = tb.Name + "." + idx
 		}
+		// SFP module temperature is emitted per-interface from mtxrOpticalTable;
+		// skip the device-wide gauge row so it doesn't double up under health.
+		if strings.HasPrefix(strings.ToLower(name), "sfp") && strings.Contains(strings.ToLower(name), "temp") {
+			return
+		}
 		scale := 1.0
 		labels := map[string]any{}
+		if tb.Group != "" {
+			labels["group"] = tb.Group
+		}
 		if code, ok := units[idx]; ok {
 			labels["unit"] = code
 			if s, ok := tb.UnitScale[code]; ok {

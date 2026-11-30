@@ -21,3 +21,16 @@ func TestGroupMetrics(t *testing.T) {
 		t.Fatalf("interfaces metrics = %#v", groups[3].Metrics)
 	}
 }
+
+func TestGroupMetricsTableGauge(t *testing.T) {
+	// Gauge rows carry their poll group as a label; a stale row of the same
+	// metric without the label must follow the tag, not fall into "other".
+	list := []models.Metric{
+		{Metric: "sfp-temperature", Labels: map[string]any{"group": "health"}},
+		{Metric: "sfp-temperature"},
+	}
+	groups := groupMetrics(list)
+	if len(groups) != 1 || groups[0].Group != "health" {
+		t.Fatalf("groups = %#v want single health", groups)
+	}
+}

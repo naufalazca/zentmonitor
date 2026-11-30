@@ -1,11 +1,26 @@
 import { type Metric } from "@/lib/api"
-import { makeChart, type ChartSpec } from "./chart"
+import { makeChart, opticalMetrics, type ChartSpec } from "./chart"
 
-// One PRTG-style sensor per interface: a single chart carrying that interface's
-// traffic, optical power and error series together. Throughput and error counts
-// land on separate Y axes (see axisFor), so a busy link and its error counter
-// stay legible on the same plot instead of fighting over one scale.
+// Per interface, split into separate PRTG-style sensors instead of cramming
+// everything onto one plot: Traffic (bytes), Power (RX/TX dBm), Temperature and
+// Errors each get their own card, so unrelated scales never share a chart —
+// a °C reading would otherwise flatten the dBm lines onto one axis.
 const skip = new Set(["ifSpeed", "ifHighSpeed", "ifOperStatus"])
+
+const categoryOrder = ["traffic", "power", "temperature", "errors"]
+const categoryNames: Record<string, string> = {
+  traffic: "Traffic",
+  power: "Optical Power",
+  temperature: "Temperature",
+  errors: "Errors",
+}
+
+function categoryFor(metric: string) {
+  if (/temp/i.test(metric)) return "temperature"
+  if (opticalMetrics.has(metric)) return "power"
+  if (/error/i.test(metric)) return "errors"
+  return "traffic"
+}
 
 export function buildInterfaceCharts(
   points: Metric[],
@@ -24,16 +39,29 @@ export function buildInterfaceCharts(
   }
 
   const ids = [...byInterface.keys()].sort((a, b) => Number(a) - Number(b))
-  return ids.map((id) => {
+  const out: ChartSpec[] = []
+  for (const id of ids) {
     const ifPoints = byInterface.get(id)!
     const name = ifPoints.find((point) => typeof point.labels?.name === "string")
       ?.labels?.name
     const label = typeof name === "string" && name ? name : `Interface ${id}`
-    const chart = makeChart(ifPoints)
-    // The card title already names the interface, so strip the " · <label>"
-    // suffix from each legend entry.
-    for (const series of chart.series)
-      series.label = series.label.replace(` · ${label}`, "")
-    return { name: label, chart }
-  })
+    const byCategory = new Map<string, Metric[]>()
+    for (const point of ifPoints) {
+      const category = categoryFor(point.metric)
+      const bucket = byCategory.get(category)
+      if (bucket) bucket.push(point)
+      else byCategory.set(category, [point])
+    }
+    for (const category of categoryOrder) {
+      const categoryPoints = byCategory.get(category)
+      if (!categoryPoints?.length) continue
+      const chart = makeChart(categoryPoints)
+      // The card title already names the interface, so strip the " · <label>"
+      // suffix from each legend entry.
+      for (const series of chart.series)
+        series.label = series.label.replace(` · ${label}`, "")
+      out.push({ name: `${label} · ${categoryNames[category]}`, chart })
+    }
+  }
+  return out
 }

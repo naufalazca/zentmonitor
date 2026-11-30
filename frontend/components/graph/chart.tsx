@@ -23,11 +23,13 @@ import {
   CardTitle,
 } from "./card"
 
-// Optical power is polled under the health group but is per-interface (keyed by
-// ifIndex). Surface it with the interfaces instead of the health roll-up.
+// Optical power and module temperature are polled under the health group but are
+// per-interface (keyed by ifIndex). Surface them with the interfaces instead of
+// the health roll-up, so an SFP link's bytes, power and temperature read together.
 export const opticalMetrics = new Set([
   "mtxrOpticalRxPower",
   "mtxrOpticalTxPower",
+  "mtxrOpticalTemperature",
 ])
 
 export const hiddenMetrics = new Set([
@@ -115,6 +117,8 @@ export function axisFor(metric: string): Axis {
 // Per-series unit for axis labels, legend suffixes and the Max callout.
 export function unitFor(metric: string, display?: string): string {
   const text = `${metric} ${display ?? ""}`
+  if (/fan|rpm/i.test(text)) return "rpm"
+  if (/temp/i.test(text)) return "°C"
   if (/optical|power|dbm|mtxroptical/i.test(text)) return "dBm"
   if (/latency|jitter|rtt/i.test(text)) return "ms"
   if (/error/i.test(text)) return "/s"
@@ -188,7 +192,7 @@ export function makeChart(metrics: Metric[]): Chart {
       row = { timestamp }
       data.set(timestamp, row)
     }
-    row[series.key] = point.value
+    row[series.key] = series.unit === "dBm" ? -point.value : point.value
   }
   return { data: [...data.values()], series: [...keys.values()] }
 }
@@ -230,19 +234,22 @@ function formatTooltipTime(value: number) {
   return `${tooltipDate.format(value)} (GMT+7)`
 }
 
-function formatValue(value: number) {
+function formatValue(value: number, unit = "") {
+  // rpm is a plain count — "5 k rpm" reads wrong, so keep the integer whole.
+  if (unit === "rpm")
+    return `${Math.round(value).toLocaleString("en-US")}`
   const units = ["", "k", "M", "G", "T"]
   let scaled = Math.abs(value)
-  let unit = 0
-  while (scaled >= 1000 && unit < units.length - 1) {
+  let idx = 0
+  while (scaled >= 1000 && idx < units.length - 1) {
     scaled /= 1000
-    unit++
+    idx++
   }
   const text = scaled
     .toFixed(scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2)
     .replace(/(\.\d*?)0+$/, "$1")
     .replace(/\.$/, "")
-  return `${value < 0 ? "-" : ""}${text} ${units[unit]}`.trim()
+  return `${value < 0 ? "-" : ""}${text} ${units[idx]}`.trim()
 }
 
 export function formatBytes(value: number) {
@@ -304,7 +311,11 @@ function subscribePointerChange(onChange: () => void) {
 // Format a value for the unit on its own series, so a traffic+error chart shows
 // bps and /s per row instead of forcing one group-wide format.
 function formatWithUnit(value: number, unit: string) {
-  if (unit === "dBm") return `${value.toFixed(2)} dBm`
+  // dBm series are plotted inverted (see makeChart) so they rise from a 0
+  // baseline; flip back to the real negative dBm for the tooltip.
+  if (unit === "dBm") return `${(-value).toFixed(2)} dBm`
+  if (unit === "°C") return `${value.toFixed(1)} °C`
+  if (unit === "rpm") return `${formatValue(value, "rpm")} rpm`
   if (unit === "ms") return `${formatValue(value)} ms`
   if (unit === "/s") return `${formatValue(value)}/s`
   if (unit === "bps") return `${formatValue(value)}bps`
@@ -541,10 +552,14 @@ function ChartCard({
                 type="number"
               />
               <YAxis
-                domain={rateUnit === "dBm" ? ["auto", "auto"] : [0, "auto"]}
+                domain={[0, "auto"]}
                 tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
                 tickCount={5}
-                tickFormatter={(value) => formatValue(Number(value))}
+                tickFormatter={(value) =>
+                  rateUnit === "dBm"
+                    ? formatValue(-Number(value))
+                    : formatValue(Number(value), rateUnit)
+                }
                 tickLine={false}
                 width={56}
                 yAxisId="rate"
@@ -564,7 +579,7 @@ function ChartCard({
                   orientation="right"
                   tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
                   tickCount={5}
-                  tickFormatter={(value) => formatValue(Number(value))}
+                tickFormatter={(value) => formatValue(Number(value), rateUnit)}
                   tickLine={false}
                   width={48}
                   yAxisId="count"
@@ -625,8 +640,12 @@ function ChartCard({
                     offset={10}
                     position="top"
                     style={{ fill: "var(--muted-foreground)", fontSize: 10, fontWeight: 600 }}
-                    value={`Max ${formatValue(peak.value)} ${
-                      peak.unit || peakLabel || ""
+                    value={`Max ${
+                      peak.unit === "dBm"
+                        ? `${(-peak.value).toFixed(2)} dBm`
+                        : `${formatValue(peak.value, peak.unit)} ${
+                            peak.unit || peakLabel || ""
+                          }`
                     }`}
                   />
                 </ReferenceDot>
