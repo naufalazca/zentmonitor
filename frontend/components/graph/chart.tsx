@@ -340,7 +340,6 @@ function ChartCard({
                 width={56}
               />
               <Tooltip
-                allowEscapeViewBox={{ x: true, y: true }}
                 contentStyle={{
                   backgroundColor: "var(--popover)",
                   border: "1px solid var(--border)",
