@@ -546,7 +546,12 @@ function ChartCard({
       </CardHeader>
       <CardContent className="p-0">
         <div className="p-2 sm:p-4">
-          <div className="h-[260px] w-full sm:h-[320px]">
+          {/* Phones get a pan instead of a squeeze: 260px tall is fine, but at
+              ~330px wide the axis labels and a 12-interface series set collapse
+              into noise. Below sm the plot keeps a readable minimum width and
+              the wrapper scrolls sideways; it never affects tablet/desktop. */}
+          <div className="-mx-2 overflow-x-auto px-2 sm:mx-0 sm:px-0">
+          <div className="h-[260px] w-full min-w-[520px] sm:h-[320px] sm:min-w-0">
             {!hasData ? (
               <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground">
                 <svg
@@ -702,6 +707,7 @@ function ChartCard({
                 </LineChart>
               </ResponsiveContainer>
             )}
+          </div>
           </div>
         </div>
         {chart.series.length > 1 && (
