@@ -39,13 +39,13 @@ export function Header() {
     <header className="sticky top-0 z-30 border-b border-border bg-background/70 backdrop-blur-xl">
       <div className="relative flex h-[72px] items-center px-6 sm:px-8 md:px-0">
         <Link
-          className="flex items-center gap-3 rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:w-64 md:shrink-0 md:px-8"
+          className="flex min-w-0 items-center gap-3 rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:w-64 md:shrink-0 md:px-8"
           href="/dashboard"
         >
           <span className="flex size-8 items-center justify-center rounded-lg bg-primary font-mono text-sm font-bold text-primary-foreground">
             Z
           </span>
-          <span className="flex flex-col leading-none">
+          <span className="hidden min-w-0 flex-col leading-none sm:flex">
             <span className="font-mono text-sm font-semibold tracking-tight">
               Zentmonitor
             </span>
@@ -55,9 +55,9 @@ export function Header() {
           </span>
         </Link>
 
-        <div className="flex min-w-0 flex-1 items-center gap-4">
-          <div className="flex items-center border-l border-border pl-4 md:pl-6">
-            <p className="font-mono text-lg font-semibold tracking-tight">
+        <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-4">
+          <div className="flex min-w-0 items-center border-l border-border pl-4 md:pl-6">
+            <p className="truncate font-mono text-lg font-semibold tracking-tight">
               {title}
             </p>
           </div>
