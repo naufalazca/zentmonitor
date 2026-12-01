@@ -57,8 +57,16 @@ func (s *Server) queryMetrics(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
+	stats, err := s.Metrics.Stats(r.Context(), f)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
 	w.Header().Set("X-Effective-Bucket-Seconds", strconv.FormatInt(f.EffectiveBucketSeconds(), 10))
-	writeJSON(w, http.StatusOK, list)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"points": list,
+		"stats":  stats,
+	})
 }
 
 func (s *Server) availableMetrics(w http.ResponseWriter, r *http.Request) {

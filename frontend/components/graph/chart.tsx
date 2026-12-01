@@ -13,7 +13,7 @@ import {
   YAxis,
 } from "recharts"
 
-import { type Metric } from "@/lib/api"
+import { type Metric, type SeriesStat } from "@/lib/api"
 
 import {
   Card,
@@ -45,6 +45,9 @@ export type Chart = { data: Record<string, number>[]; series: Series[] }
 type Axis = "rate" | "count"
 type Series = {
   key: string
+  // seriesId mirrors the backend's series identity (ifIndex / pon_id·onu_id /
+  // label set) so min/avg/max from /api/metrics can be matched to this line.
+  seriesId: string
   metric: string
   label: string
   axis: Axis
@@ -157,10 +160,21 @@ export function makeChart(metrics: Metric[]): Chart {
           ? `${String(labels.pon_id)}|${String(labels.onu_id ?? "")}|${point.metric}`
           : JSON.stringify(labels)
     const key = `${point.metric}|${identity}`
+    // seriesId must match backend seriesIdentityExpr so min/avg/max line up:
+    // ifIndex, then pon_id|onu_id|metric, then a named gauge's name.
+    const seriesId =
+      labels.ifIndex !== undefined
+        ? String(labels.ifIndex)
+        : labels.pon_id !== undefined
+          ? `${String(labels.pon_id)}|${String(labels.onu_id ?? "")}|${point.metric}`
+          : typeof labels.name === "string"
+            ? labels.name
+            : ""
     let series = keys.get(key)
     if (!series) {
       series = {
         key: `series_${keys.size}`,
+        seriesId,
         metric: point.metric,
         label: seriesName(point),
         axis: axisFor(point.metric),
@@ -395,10 +409,12 @@ function SeriesSwatch({ color, muted }: { color: string; muted: boolean }) {
 function ChartCard({
   name,
   chart,
+  stats,
   hover,
 }: {
   name: string
   chart: Chart
+  stats?: SeriesStat[]
   hover: boolean
 }) {
   // Lines for related metrics sit almost on top of each other, so let anyone
@@ -464,6 +480,35 @@ function ChartCard({
   const peakLabel = chart.series.find(
     (series) => series.key === peak?.key
   )?.label
+
+  // Per-series min/avg/max come straight from the backend aggregate, matched to
+  // each plotted line by seriesId. Only visible series show, so the row tracks
+  // the legend toggles. dBm stats are stored positive (the chart plots -value)
+  // so flip them back to real negative dBm for display.
+  const visibleStats = useMemo(() => {
+    if (!stats?.length) return []
+    const byId = new Map<string, SeriesStat>()
+    for (const stat of stats)
+      byId.set(`${stat.metric}|${stat.series_id}`, stat)
+    const flip = (value: number, unit: string) =>
+      unit === "dBm" ? -value : value
+    return chart.series
+      .filter((series) => !hidden.has(series.key))
+      .map((series) => {
+        const stat = byId.get(`${series.metric}|${series.seriesId}`)
+        if (!stat) return null
+        return {
+          key: series.key,
+          metric: series.metric,
+          label: series.label,
+          unit: series.unit,
+          min: flip(stat.min, series.unit),
+          avg: flip(stat.avg, series.unit),
+          max: flip(stat.max, series.unit),
+        }
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
+  }, [stats, chart, hidden])
 
   // A missing sample span is an outage, not a trend. Insert a null row at each
   // hole's midpoint so the line simply stops at the gap edges instead of
@@ -707,6 +752,44 @@ function ChartCard({
                 )
               })}
             </div>
+            {visibleStats.length > 0 && (
+              <dl className="mt-2 grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-x-4 border-t pt-2 text-xs">
+                <div className="contents">
+                  <span aria-hidden="true" />
+                  <span className="text-right font-medium text-muted-foreground">
+                    Min
+                  </span>
+                  <span className="text-right font-medium text-muted-foreground">
+                    Avg
+                  </span>
+                  <span className="text-right font-medium text-muted-foreground">
+                    Max
+                  </span>
+                </div>
+                {visibleStats.map((stat) => (
+                  <div className="contents" key={stat.key}>
+                    <dt className="flex min-w-0 items-center gap-2 py-0.5">
+                      <SeriesSwatch
+                        color={seriesColor(stat.metric)}
+                        muted={false}
+                      />
+                      <span className="truncate text-muted-foreground">
+                        {stat.label}
+                      </span>
+                    </dt>
+                    <dd className="text-right tabular-nums">
+                      {formatWithUnit(stat.min, stat.unit)}
+                    </dd>
+                    <dd className="text-right tabular-nums">
+                      {formatWithUnit(stat.avg, stat.unit)}
+                    </dd>
+                    <dd className="text-right tabular-nums">
+                      {formatWithUnit(stat.max, stat.unit)}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
             <div className="mt-2 flex justify-end gap-3 text-xs">
               <button
                 className="font-medium text-primary underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
@@ -732,7 +815,13 @@ function ChartCard({
   )
 }
 
-export function ChartGrid({ charts }: { charts: ChartSpec[] }) {
+export function ChartGrid({
+  charts,
+  stats,
+}: {
+  charts: ChartSpec[]
+  stats?: SeriesStat[]
+}) {
   // Fine pointers get hover; touch screens get tap-to-pin so the tooltip stays
   // readable instead of disappearing under the finger.
   const hover = useSyncExternalStore(
@@ -744,7 +833,13 @@ export function ChartGrid({ charts }: { charts: ChartSpec[] }) {
   return (
     <div className="grid gap-6 xl:grid-cols-2">
       {charts.map(({ name, chart }) => (
-        <ChartCard chart={chart} hover={hover} key={name} name={name} />
+        <ChartCard
+          chart={chart}
+          hover={hover}
+          key={name}
+          name={name}
+          stats={stats}
+        />
       ))}
     </div>
   )

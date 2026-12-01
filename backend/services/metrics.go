@@ -46,6 +46,18 @@ func (s *MetricService) Availability(ctx context.Context, corporateID string, fr
 	return s.db.DailyAvailability(ctx, corporateID, from, to)
 }
 
+// Stats returns per-series min/avg/max over the same filter as Query. It is a
+// separate call so the point query stays as cheap as before and stats failures
+// don't blank the chart.
+func (s *MetricService) Stats(ctx context.Context, f models.MetricFilter) ([]models.SeriesStats, error) {
+	parts := strings.Split(f.Metric, ",")
+	for i := range parts {
+		parts[i] = strings.TrimSpace(parts[i])
+	}
+	f.Metric = strings.Join(parts, ",")
+	return s.db.QueryStats(ctx, f)
+}
+
 func withDisplay(list []models.Metric) []models.Metric {
 	for i := range list {
 		list[i].Display = DisplayName(list[i].Metric)

@@ -322,6 +322,17 @@ export async function fetchAvailability(
 export type MetricsResponse = {
   points: Metric[]
   bucketSeconds: number
+  stats: SeriesStat[]
+}
+
+// SeriesStat mirrors the backend per-series min/avg/max aggregate over raw rows.
+export type SeriesStat = {
+  metric: string
+  series_id: string
+  min: number
+  max: number
+  avg: number
+  count: number
 }
 
 export async function fetchMetrics(params: {
@@ -346,10 +357,14 @@ export async function fetchMetrics(params: {
   }
   const response = await sendRaw("GET", `/api/metrics?${query.toString()}`)
   const body: unknown = await response.json().catch(() => null)
-  if (!Array.isArray(body)) throw new Error("Invalid API response")
+  if (!body || typeof body !== "object" || !Array.isArray((body as { points?: unknown }).points)) {
+    throw new Error("Invalid API response")
+  }
+  const payload = body as { points: Metric[]; stats?: SeriesStat[] }
   const header = Number(response.headers.get("X-Effective-Bucket-Seconds"))
   return {
-    points: body as Metric[],
+    points: payload.points,
+    stats: Array.isArray(payload.stats) ? payload.stats : [],
     bucketSeconds:
       Number.isFinite(header) && header > 0
         ? header

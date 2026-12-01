@@ -10,6 +10,7 @@ import {
   type GraphWidgetConfig,
   type Metric,
   type MetricGroup,
+  type SeriesStat,
 } from "@/lib/api"
 
 import { Alert } from "@/components/ui/alert"
@@ -83,6 +84,7 @@ export function DashboardGraph({
     groups: MetricGroup[]
   }>({ deviceId: "", groups: [] })
   const [points, setPoints] = useState<Metric[]>([])
+  const [stats, setStats] = useState<SeriesStat[]>([])
   // Wizard selections live locally until the user commits them to config, so
   // the step panels do not vanish the moment a checkbox flips.
   const [pendingGroups, setPendingGroups] = useState<string[]>(config.groups)
@@ -155,6 +157,7 @@ export function DashboardGraph({
         )
         if (!names.length) {
           setPoints([])
+          setStats([])
           setError(null)
           return
         }
@@ -169,6 +172,7 @@ export function DashboardGraph({
         })
         if (cancelled) return
         setPoints(result.points)
+        setStats(result.stats)
         setEffectiveBucketSeconds(result.bucketSeconds)
         setError(null)
       } catch (reason) {
@@ -349,7 +353,7 @@ export function DashboardGraph({
           ) : (
             <div className="grid gap-6">
               <SystemCardGrid cards={systemCards} />
-              <ChartGrid charts={charts} />
+              <ChartGrid charts={charts} stats={stats} />
             </div>
           )}
         </div>

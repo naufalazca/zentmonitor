@@ -101,6 +101,39 @@ func TestBuildMetricsQueryCorporateScope(t *testing.T) {
 	}
 }
 
+func TestBuildStatsQuery(t *testing.T) {
+	q, args, err := buildStatsQuery(MetricFilter{
+		TargetID: "f8bbf7d4-1e38-4739-943d-908fccd29602",
+		Metric:   "ifInOctets,ifInErrors",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The LAG rate derivation only applies to raw error counters; traffic bps is
+	// already a rate and must pass through unchanged.
+	if !strings.Contains(q, "lag(value) OVER w") {
+		t.Fatalf("error-counter rate lag missing:\n%s", q)
+	}
+	if !strings.Contains(q, "'ifInErrors','ifOutErrors'") {
+		t.Fatalf("rate gate missing:\n%s", q)
+	}
+	// Series identity must match the frontend: ifIndex first, then pon_id, then
+	// name, so a stats row maps back to one plotted line.
+	for _, frag := range []string{"labels->>'ifIndex'", "labels->>'pon_id'", "labels->>'name'"} {
+		if !strings.Contains(q, frag) {
+			t.Fatalf("series identity missing %q:\n%s", frag, q)
+		}
+	}
+	// Stats must be grouped per series, never collapsed into one row.
+	if !strings.Contains(q, "GROUP BY metric, series_id") {
+		t.Fatalf("per-series grouping missing:\n%s", q)
+	}
+	names, ok := args[1].([]string)
+	if !ok || len(names) != 2 || names[1] != "ifInErrors" {
+		t.Fatalf("metric csv split: got %#v", args[1])
+	}
+}
+
 func TestEffectiveBucket(t *testing.T) {
 	to := time.Unix(2000000000, 0).UTC()
 	cases := []struct {

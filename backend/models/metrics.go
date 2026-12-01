@@ -246,16 +246,15 @@ func (s *DB) QueryMetrics(ctx context.Context, f MetricFilter) ([]Metric, error)
 // this on 24h across all targets (DISTINCT ON 711ms vs 206ms), because the
 // bucket arithmetic is not sortable by the index and DISTINCT ON needs an extra
 // sort. Bucket = range/240 caps each series at 240 points.
-func buildMetricsQuery(f MetricFilter) (string, []any, error) {
-	if f.Limit <= 0 || f.Limit > 20000 {
-		f.Limit = 5000
-	}
+// buildMetricsWhere builds the target/corporate/metric/time predicate shared by
+// the point query and the stats query. $1..$n are bound through add so both
+// callers continue argument numbering after it.
+func buildMetricsWhere(f MetricFilter) (string, []any, error) {
 	target, err := nullableUUID(f.TargetID)
 	if err != nil {
 		return "", nil, err
 	}
 	from, to := f.window()
-	bucket := effectiveBucket(from, to, f.BucketSeconds)
 
 	args := []any{}
 	where := []string{}
@@ -273,8 +272,23 @@ func buildMetricsQuery(f MetricFilter) (string, []any, error) {
 		where = append(where, "metric = ANY("+add(names)+"::text[])")
 	}
 	where = append(where, "ts >= "+add(from)+"::timestamptz", "ts <= "+add(to)+"::timestamptz")
-	bucketArg := add(bucket)
-	limitArg := add(f.Limit)
+	return strings.Join(where, " AND "), args, nil
+}
+
+func buildMetricsQuery(f MetricFilter) (string, []any, error) {
+	if f.Limit <= 0 || f.Limit > 20000 {
+		f.Limit = 5000
+	}
+	where, args, err := buildMetricsWhere(f)
+	if err != nil {
+		return "", nil, err
+	}
+	from, to := f.window()
+	bucket := effectiveBucket(from, to, f.BucketSeconds)
+	bucketArg := fmt.Sprintf("$%d", len(args)+1)
+	args = append(args, bucket)
+	limitArg := fmt.Sprintf("$%d", len(args)+1)
+	args = append(args, f.Limit)
 
 	// rn is a per-series cap, not a global one: a global LIMIT ordered by ts
 	// would silently drop whole series on a busy target.
@@ -295,7 +309,83 @@ func buildMetricsQuery(f MetricFilter) (string, []any, error) {
 				floor(extract(epoch FROM ts) / GREATEST(%[2]s::bigint, 1))
 		) t
 		WHERE rn <= %[3]s
-		ORDER BY ts DESC`, strings.Join(where, " AND "), bucketArg, limitArg)
+		ORDER BY ts DESC`, where, bucketArg, limitArg)
+	return query, args, nil
+}
+
+// seriesIdentityExpr mirrors the frontend's series identity so a stats row maps
+// back to exactly one plotted line: interfaces key on ifIndex (ignoring the
+// name label), OLT series key on pon_id/onu_id, named gauges (storage, disks)
+// key on their name, and single-series metrics use an empty id.
+func seriesIdentityExpr() string {
+	return `CASE
+		WHEN labels ? 'ifIndex' THEN labels->>'ifIndex'
+		WHEN labels ? 'pon_id' THEN (labels->>'pon_id') || '|' || COALESCE(labels->>'onu_id','') || '|' || metric
+		WHEN labels ? 'name' THEN labels->>'name'
+		ELSE ''
+	END`
+}
+
+// SeriesStats is the min/avg/max of one series over the queried window, computed
+// from raw rows so the UI never has to approximate peaks from bucketed points.
+type SeriesStats struct {
+	Metric   string  `json:"metric"`
+	SeriesID string  `json:"series_id"`
+	Min      float64 `json:"min"`
+	Max      float64 `json:"max"`
+	Avg      float64 `json:"avg"`
+	Count    int64   `json:"count"`
+}
+
+// QueryStats aggregates each series over the same filter as QueryMetrics.
+// Error counters are still raw cumulative values in storage, so their per-sample
+// rate is derived with LAG (each sample's delta over the previous one) to match
+// how the chart plots them; every other metric is already a rate or a gauge.
+func (s *DB) QueryStats(ctx context.Context, f MetricFilter) ([]SeriesStats, error) {
+	query, args, err := buildStatsQuery(f)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]SeriesStats, 0)
+	for rows.Next() {
+		var st SeriesStats
+		if err := rows.Scan(&st.Metric, &st.SeriesID, &st.Min, &st.Max, &st.Avg, &st.Count); err != nil {
+			return nil, err
+		}
+		out = append(out, st)
+	}
+	return out, rows.Err()
+}
+
+// buildStatsQuery is split out from QueryStats so its SQL shape can be tested
+// without a database (the window functions and grouping are the fragile part).
+func buildStatsQuery(f MetricFilter) (string, []any, error) {
+	where, args, err := buildMetricsWhere(f)
+	if err != nil {
+		return "", nil, err
+	}
+	identity := seriesIdentityExpr()
+	query := fmt.Sprintf(`
+		SELECT metric, series_id,
+			min(v) AS min, max(v) AS max, avg(v) AS avg, count(*) AS count
+		FROM (
+			SELECT target_id, metric, %[1]s AS series_id, ts,
+				CASE WHEN metric IN ('ifInErrors','ifOutErrors')
+					THEN (CASE WHEN value >= lag(value) OVER w
+						THEN value - lag(value) OVER w ELSE value END)
+						/ NULLIF(extract(epoch FROM (ts - lag(ts) OVER w)), 0)
+					ELSE value END AS v
+			FROM metrics
+			WHERE %[2]s
+			WINDOW w AS (PARTITION BY target_id, metric, %[1]s ORDER BY ts)
+		) s
+		WHERE v IS NOT NULL
+		GROUP BY metric, series_id`, identity, where)
 	return query, args, nil
 }
 

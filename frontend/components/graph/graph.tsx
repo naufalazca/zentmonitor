@@ -10,6 +10,7 @@ import {
   type Device,
   type Metric,
   type MetricGroup,
+  type SeriesStat,
 } from "@/lib/api"
 import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -76,6 +77,7 @@ export function Graph() {
   const [selectedInterfaces, setSelectedInterfaces] = useState<string[]>([])
   const [onuSearch, setOnuSearch] = useState("")
   const [points, setPoints] = useState<Metric[]>([])
+  const [stats, setStats] = useState<SeriesStat[]>([])
   const [range, setRange] = useState(60 * 60 * 1000)
   const [bucketSeconds, setBucketSeconds] = useState(60)
   const [effectiveBucketSeconds, setEffectiveBucketSeconds] = useState<
@@ -124,6 +126,7 @@ export function Graph() {
           availableRef.current = []
           setAvailable([])
           setPoints([])
+          setStats([])
           return
         }
         groups = await fetchAvailableMetrics(targetIdRef.current)
@@ -141,6 +144,7 @@ export function Graph() {
       const selected = targetIdRef.current
       if (!selected) {
         setPoints([])
+        setStats([])
         return
       }
       const names = metricNames(groups)
@@ -154,6 +158,7 @@ export function Graph() {
       })
       if (id !== requestId.current) return
       setPoints(result.points)
+      setStats(result.stats)
       setEffectiveBucketSeconds(result.bucketSeconds)
       setError(null)
       setStale(false)
@@ -590,7 +595,7 @@ export function Graph() {
       </div>
     )
   ) : (
-    <ChartGrid charts={charts} />
+    <ChartGrid charts={charts} stats={stats} />
   )
 
   const systemWidget =
