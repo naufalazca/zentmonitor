@@ -68,7 +68,7 @@ function UsersContent() {
   if (session && !isSuperadmin) {
     return (
       <PageLayout>
-        <div className="rounded-xl glass p-8 text-center text-sm text-muted-foreground">
+        <div className="rounded-xl bg-card border border-border p-8 text-center text-sm text-muted-foreground">
           Hanya superadmin yang dapat mengelola pengguna.
         </div>
       </PageLayout>
@@ -102,11 +102,11 @@ function UsersContent() {
         {error ? <Alert variant="destructive">{error}</Alert> : null}
 
         {loading ? (
-          <div className="rounded-xl glass p-6 text-center text-sm text-muted-foreground">
+          <div className="rounded-xl bg-card border border-border p-6 text-center text-sm text-muted-foreground">
             Memuat pengguna…
           </div>
         ) : users.length === 0 ? (
-          <div className="rounded-xl glass p-8 text-center">
+          <div className="rounded-xl bg-card border border-border p-8 text-center">
             <p className="font-medium">Belum ada pengguna</p>
             <p className="mt-2 text-sm text-muted-foreground">
               Tambahkan pengguna untuk mulai mengelola akses.
@@ -116,7 +116,7 @@ function UsersContent() {
             </Button>
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-xl glass">
+          <div className="overflow-x-auto rounded-xl bg-card border border-border">
             <table className="w-full min-w-[640px] text-left text-sm">
               <thead className="border-b border-border bg-muted/20 font-mono text-xs text-muted-foreground">
                 <tr>

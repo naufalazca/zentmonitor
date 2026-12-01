@@ -287,7 +287,7 @@ export function DashboardGraph({
   const ready = Boolean(deviceId) && config.groups.length > 0
 
   return (
-    <section className="rounded-xl glass p-6">
+    <section className="rounded-xl bg-card border border-border p-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="text-xs text-muted-foreground">

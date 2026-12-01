@@ -88,7 +88,7 @@ function Card({
   children: React.ReactNode
 }) {
   return (
-    <div className="rounded-xl glass p-6">
+    <div className="rounded-xl bg-card border border-border p-6">
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">{title}</p>
         {icon}
@@ -215,7 +215,7 @@ export function Monitoring() {
         </Alert>
       )}
 
-      <section className="rounded-xl glass p-6">
+      <section className="rounded-xl bg-card border border-border p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <HardDrive className="size-4 text-muted-foreground" />

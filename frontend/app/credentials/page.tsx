@@ -87,11 +87,11 @@ function CredentialsContent() {
         />
         {error ? <Alert variant="destructive">{error}</Alert> : null}
         {loading ? (
-          <div className="rounded-xl glass p-6 text-center text-sm text-muted-foreground">
+          <div className="rounded-xl bg-card border border-border p-6 text-center text-sm text-muted-foreground">
             Memuat kredensial…
           </div>
         ) : items.length === 0 ? (
-          <div className="rounded-xl glass p-8 text-center">
+          <div className="rounded-xl bg-card border border-border p-8 text-center">
             <p className="font-medium">Belum ada kredensial OLT</p>
             <p className="mt-2 text-sm text-muted-foreground">
               Tambahkan satu, lalu pilih di device skrip.
@@ -103,7 +103,7 @@ function CredentialsContent() {
             ) : null}
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-xl glass">
+          <div className="overflow-x-auto rounded-xl bg-card border border-border">
             <table className="w-full min-w-[640px] text-left text-sm">
               <thead className="border-b border-border bg-muted/20 font-mono text-xs text-muted-foreground">
                 <tr>

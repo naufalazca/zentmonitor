@@ -223,11 +223,11 @@ function AvailabilityContent() {
       {error ? <Alert variant="destructive">{error}</Alert> : null}
 
       {loading ? (
-        <div className="rounded-xl glass p-6 text-center text-sm text-muted-foreground">
+        <div className="rounded-xl bg-card border border-border p-6 text-center text-sm text-muted-foreground">
           Memuat ketersediaan…
         </div>
       ) : table.length === 0 ? (
-        <div className="rounded-xl glass p-8 text-center">
+        <div className="rounded-xl bg-card border border-border p-8 text-center">
           <p className="font-medium">Belum ada data ketersediaan</p>
           <p className="mt-2 text-sm text-muted-foreground">
             Tidak ada sampel icmp.up pada tanggal ini.
@@ -237,7 +237,7 @@ function AvailabilityContent() {
         <div className="mx-auto w-full max-w-3xl space-y-6">
           <section
             aria-live="polite"
-            className="flex items-center gap-4 rounded-xl glass px-6 py-5"
+            className="flex items-center gap-4 rounded-xl bg-card border border-border px-6 py-5"
           >
             <span
               className={`size-3 shrink-0 rounded-full ${toneDot[overallTone]}`}
@@ -265,7 +265,7 @@ function AvailabilityContent() {
               const tone = toneOf(row.pct)
               return (
                 <li
-                  className="rounded-xl glass px-5 py-4 transition-shadow hover:glow-primary"
+                  className="rounded-xl bg-card border border-border px-5 py-4 transition-colors hover:border-primary/40"
                   key={row.targetId}
                 >
                   <div className="flex items-center gap-3">

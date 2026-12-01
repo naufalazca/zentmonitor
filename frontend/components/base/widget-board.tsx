@@ -213,7 +213,7 @@ export function WidgetBoard({
       {before}
 
       {editing && (
-        <div className="rounded-xl glass p-6">
+        <div className="rounded-xl bg-card border border-border p-6">
           <p className="text-sm font-medium">Tambah widget</p>
           <div className="mt-4 flex flex-wrap gap-2">
             {addable.length === 0 ? (
@@ -243,7 +243,7 @@ export function WidgetBoard({
       )}
 
       {shown.length === 0 ? (
-        <div className="rounded-xl glass px-6 py-12 text-center">
+        <div className="rounded-xl bg-card border border-border px-6 py-12 text-center">
           <p className="text-sm text-muted-foreground">
             Belum ada widget. Tambahkan widget untuk memulai.
           </p>

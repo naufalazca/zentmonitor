@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils"
 function Card({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
-      className={cn("rounded-xl glass", className)}
+      className={cn("rounded-xl bg-card border border-border", className)}
       data-slot="card"
       {...props}
     />

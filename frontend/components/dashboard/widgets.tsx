@@ -63,7 +63,7 @@ export function DeviceStats({ devices }: { devices: Device[] }) {
       aria-label="Ringkasan device"
       className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4"
     >
-      <div className="rounded-xl glass p-6 transition-shadow hover:glow-primary">
+      <div className="rounded-xl bg-card border border-border p-6 transition-colors hover:border-primary/40">
         <div className="flex items-center justify-between">
           <p className="text-sm text-muted-foreground">Total device</p>
           <Server aria-hidden="true" className="size-4 text-muted-foreground" />
@@ -73,7 +73,7 @@ export function DeviceStats({ devices }: { devices: Device[] }) {
         </p>
         <p className="mt-1 text-xs text-muted-foreground">Sedang dipantau</p>
       </div>
-      <div className="rounded-xl glass p-6 transition-shadow hover:glow-primary">
+      <div className="rounded-xl bg-card border border-border p-6 transition-colors hover:border-primary/40">
         <div className="flex items-center justify-between">
           <p className="text-sm text-muted-foreground">Tersedia</p>
           <CheckCircle2 aria-hidden="true" className="size-4 text-success" />
@@ -85,7 +85,7 @@ export function DeviceStats({ devices }: { devices: Device[] }) {
           {availability}% ketersediaan
         </p>
       </div>
-      <div className="rounded-xl glass p-6 transition-shadow hover:glow-primary">
+      <div className="rounded-xl bg-card border border-border p-6 transition-colors hover:border-primary/40">
         <div className="flex items-center justify-between">
           <p className="text-sm text-muted-foreground">Tidak terjangkau</p>
           <XCircle aria-hidden="true" className="size-4 text-destructive" />
@@ -95,7 +95,7 @@ export function DeviceStats({ devices }: { devices: Device[] }) {
         </p>
         <p className="mt-1 text-xs text-muted-foreground">Perlu perhatian</p>
       </div>
-      <div className="rounded-xl glass p-6 transition-shadow hover:glow-primary">
+      <div className="rounded-xl bg-card border border-border p-6 transition-colors hover:border-primary/40">
         <div className="flex items-center justify-between">
           <p className="text-sm text-muted-foreground">Tidak diketahui</p>
           <Clock3 aria-hidden="true" className="size-4 text-muted-foreground" />
@@ -119,7 +119,7 @@ export function DeviceTable({
   loading: boolean
 }) {
   return (
-    <section className="overflow-hidden rounded-xl glass">
+    <section className="overflow-hidden rounded-xl bg-card border border-border">
       <div className="flex items-center justify-between border-b border-border px-6 py-5">
         <div>
           <h2 className="font-mono font-semibold">Device dipantau</h2>
@@ -271,7 +271,7 @@ export function HealthWidget() {
   }, [load])
 
   return (
-    <section className="rounded-xl glass">
+    <section className="rounded-xl bg-card border border-border">
       <div className="flex items-center justify-between border-b border-border px-6 py-5">
         <div>
           <h2 className="font-mono font-semibold">Kesehatan sistem</h2>

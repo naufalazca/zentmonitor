@@ -106,7 +106,7 @@ function CorporatesContent() {
   if (session && !isSuperadmin) {
     return (
       <PageLayout>
-        <div className="rounded-xl glass p-8 text-center text-sm text-muted-foreground">
+        <div className="rounded-xl bg-card border border-border p-8 text-center text-sm text-muted-foreground">
           Hanya superadmin yang dapat mengelola korporat.
         </div>
       </PageLayout>
@@ -132,7 +132,7 @@ function CorporatesContent() {
 
       {error ? <Alert variant="destructive">{error}</Alert> : null}
 
-      <div className="flex flex-wrap items-center gap-2 rounded-xl glass p-6">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl bg-card border border-border p-6">
         <Input
           className="max-w-xs"
           placeholder="Nama korporat baru"
@@ -149,18 +149,18 @@ function CorporatesContent() {
       </div>
 
       {loading ? (
-        <div className="rounded-xl glass p-6 text-center text-sm text-muted-foreground">
+        <div className="rounded-xl bg-card border border-border p-6 text-center text-sm text-muted-foreground">
           Memuat korporat…
         </div>
       ) : corporates.length === 0 ? (
-        <div className="rounded-xl glass p-8 text-center">
+        <div className="rounded-xl bg-card border border-border p-8 text-center">
           <p className="font-medium">Belum ada korporat</p>
           <p className="mt-2 text-sm text-muted-foreground">
             Tambahkan korporat sebelum membuat pengguna client.
           </p>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl glass">
+        <div className="overflow-x-auto rounded-xl bg-card border border-border">
           <table className="w-full min-w-[480px] text-left text-sm">
             <thead className="border-b border-border bg-muted/20 font-mono text-xs text-muted-foreground">
               <tr>
