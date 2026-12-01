@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { AuthGuard } from "@/components/base/auth-guard"
 import { Header } from "@/components/base/header"
 import { Sidebar } from "@/components/base/sidebar"
+import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useSession } from "@/hooks/use-session"
@@ -65,7 +66,7 @@ function CorporatesContent() {
   }
 
   const remove = async (corp: Corporate) => {
-    if (!window.confirm(`Delete corporate ${corp.name}?`)) return
+    if (!window.confirm(`Hapus korporat ${corp.name}?`)) return
     setError("")
     try {
       await deleteCorporate(corp.id)
@@ -111,7 +112,7 @@ function CorporatesContent() {
           <Sidebar />
           <main className="min-w-0 flex-1 px-4 py-6 sm:px-8 lg:px-10">
             <div className="rounded-lg border bg-background p-10 text-center text-sm text-muted-foreground">
-              Hanya superadmin yang dapat mengelola corporate.
+              Hanya superadmin yang dapat mengelola korporat.
             </div>
           </main>
         </div>
@@ -129,10 +130,10 @@ function CorporatesContent() {
             <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h1 className="text-2xl font-semibold tracking-tight">
-                  Corporates
+                  Korporat
                 </h1>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Setiap user client harus terikat ke salah satu corporate.
+                  Setiap pengguna client harus terikat ke salah satu korporat.
                 </p>
               </div>
               <Button
@@ -141,20 +142,20 @@ function CorporatesContent() {
                 disabled={loading}
               >
                 <RefreshCw className="size-4" />
-                Refresh
+                Muat ulang
               </Button>
             </div>
 
             {error ? (
-              <div className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              <Alert variant="destructive" className="mb-4">
                 {error}
-              </div>
+              </Alert>
             ) : null}
 
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-background p-4">
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card p-4">
               <Input
                 className="max-w-xs"
-                placeholder="Nama corporate baru"
+                placeholder="Nama korporat baru"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 onKeyDown={(event) => {
@@ -166,29 +167,29 @@ function CorporatesContent() {
                 disabled={saving || !name.trim()}
               >
                 <Plus className="size-4" />
-                Add
+                Tambah
               </Button>
             </div>
 
             {loading ? (
-              <div className="rounded-lg border bg-background p-8 text-center text-sm text-muted-foreground">
-                Loading corporates…
+              <div className="rounded-lg border bg-card p-8 text-center text-sm text-muted-foreground">
+                Memuat korporat…
               </div>
             ) : corporates.length === 0 ? (
-              <div className="rounded-lg border bg-background p-10 text-center">
-                <p className="font-medium">Belum ada corporate</p>
+              <div className="rounded-lg border bg-card p-10 text-center">
+                <p className="font-medium">Belum ada korporat</p>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Tambahkan corporate sebelum membuat user client.
+                  Tambahkan korporat sebelum membuat pengguna client.
                 </p>
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-lg border bg-background">
+              <div className="overflow-x-auto rounded-lg border bg-card">
                 <table className="w-full min-w-[480px] text-left text-sm">
                   <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
                     <tr>
-                      <th className="px-4 py-3 font-medium">Name</th>
-                      <th className="px-4 py-3 font-medium">Created</th>
-                      <th className="px-4 py-3 font-medium">Actions</th>
+                      <th className="px-4 py-3 font-medium">Nama</th>
+                      <th className="px-4 py-3 font-medium">Dibuat</th>
+                      <th className="px-4 py-3 font-medium">Aksi</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
@@ -222,7 +223,7 @@ function CorporatesContent() {
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                aria-label="Save"
+                                aria-label="Simpan"
                                 disabled={saving || !editingName.trim()}
                                 onClick={() => void saveEdit(corp)}
                               >
@@ -231,7 +232,7 @@ function CorporatesContent() {
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                aria-label="Cancel"
+                                aria-label="Batal"
                                 onClick={cancelEdit}
                               >
                                 <X className="size-4" />
@@ -242,7 +243,7 @@ function CorporatesContent() {
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                aria-label={`Edit ${corp.name}`}
+                                aria-label={`Ubah ${corp.name}`}
                                 onClick={() => startEdit(corp)}
                               >
                                 <Pencil className="size-4" />
@@ -250,7 +251,7 @@ function CorporatesContent() {
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                aria-label={`Delete ${corp.name}`}
+                                aria-label={`Hapus ${corp.name}`}
                                 onClick={() => void remove(corp)}
                               >
                                 <Trash2 className="size-4" />

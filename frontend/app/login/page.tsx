@@ -26,7 +26,7 @@ export default function LoginPage() {
     } catch (caught) {
       setError(
         caught instanceof ApiError && caught.status === 401
-          ? "Username atau password salah."
+          ? "Nama pengguna atau kata sandi salah."
           : caught instanceof Error
             ? caught.message
             : "Login gagal."
@@ -37,7 +37,7 @@ export default function LoginPage() {
 
   return (
     <div className="flex min-h-svh items-center justify-center bg-muted/30 px-4">
-      <div className="w-full max-w-sm rounded-xl border bg-background p-8 shadow-xs">
+      <div className="w-full max-w-sm rounded-xl border bg-card p-8 shadow-xs">
         <div className="mb-6 flex items-center gap-3">
           <span className="flex size-9 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
             Z
@@ -45,7 +45,7 @@ export default function LoginPage() {
           <div className="leading-none">
             <p className="text-sm font-semibold tracking-tight">Zentmonitor</p>
             <p className="mt-1 text-[11px] text-muted-foreground">
-              Device availability
+              Ketersediaan perangkat
             </p>
           </div>
         </div>
@@ -57,7 +57,7 @@ export default function LoginPage() {
 
         <form className="mt-6 space-y-4" onSubmit={submit}>
           <div className="space-y-1.5">
-            <Label htmlFor="username">Username</Label>
+            <Label htmlFor="username">Nama pengguna</Label>
             <Input
               autoComplete="username"
               autoFocus
@@ -68,7 +68,7 @@ export default function LoginPage() {
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="password">Password</Label>
+            <Label htmlFor="password">Kata sandi</Label>
             <Input
               autoComplete="current-password"
               id="password"

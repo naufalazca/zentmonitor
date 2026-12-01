@@ -12,13 +12,15 @@ import { useSession } from "@/hooks/use-session"
 
 import { WidgetBoard } from "../base/widget-board"
 import { DeviceStats, DeviceTable, HealthWidget } from "./widgets"
+import { Alert } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
 import { DashboardGraph, defaultGraphConfig } from "./dashboard-graph"
 
 const labels = {
-  stats: "Device stats",
-  devices: "Monitored devices",
-  health: "System health",
-  graph: "Metric graph",
+  stats: "Ringkasan device",
+  devices: "Device dipantau",
+  health: "Kesehatan sistem",
+  graph: "Grafik metrik",
 } as const
 
 const widgetTypes: PageWidget[] = [
@@ -55,9 +57,6 @@ function normalize(widgets: PageWidget[]): PageWidget[] {
     return { ...widget, id, config: widget.config ?? defaultGraphConfig }
   })
 }
-
-const focusRing =
-  "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 
 export function Dashboard() {
   const [devices, setDevices] = useState<Device[]>([])
@@ -142,28 +141,25 @@ export function Dashboard() {
       }}
       title="Dashboard"
       toolbar={
-        <button
-          className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-md border bg-background px-3.5 py-2 text-sm font-medium shadow-xs transition-colors hover:bg-accent disabled:opacity-50 ${focusRing}`}
+        <Button
+          variant="outline"
+          className="min-h-11"
           disabled={loading}
           onClick={() => void loadDevices()}
-          type="button"
         >
           <RefreshCw
             aria-hidden="true"
-            className={`size-4 ${loading ? "animate-spin" : ""}`}
+            className={loading ? "animate-spin" : ""}
           />
-          Refresh
-        </button>
+          Muat ulang
+        </Button>
       }
       before={
         error ? (
-          <div
-            className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300"
-            role="alert"
-          >
+          <Alert variant="destructive">
             {error}
-            {stale && " — showing stale data"}
-          </div>
+            {stale && " — menampilkan data lama"}
+          </Alert>
         ) : null
       }
       widgets={widgetTypes}

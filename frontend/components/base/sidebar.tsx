@@ -26,10 +26,10 @@ type SidebarProps = {
 }
 
 const submenus = [
-  { label: "Device list", href: "/devices" },
-  { label: "Graph", href: "/graph" },
-  { label: "Availability", href: "#availability" },
-  { label: "Incidents", href: "#incidents" },
+  { label: "Daftar device", href: "/devices" },
+  { label: "Grafik", href: "/graph" },
+  { label: "Ketersediaan", href: "#availability" },
+  { label: "Insiden", href: "#incidents" },
 ]
 
 function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
@@ -44,15 +44,15 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const canManageUsers = session?.role === "superadmin"
 
   return (
-    <nav aria-label="Main navigation" className="flex h-full flex-col p-4">
+    <nav aria-label="Navigasi utama" className="flex h-full flex-col p-4">
       <div className="mb-6 px-3">
         <p className="text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-          Workspace
+          Ruang kerja
         </p>
-        <p className="mt-1 text-sm font-medium">Operations</p>
+        <p className="mt-1 text-sm font-medium">Operasional</p>
         {roleLabel ? (
           <p className="mt-1 text-[11px] text-muted-foreground">
-            Signed in as {roleLabel}
+            Masuk sebagai {roleLabel}
           </p>
         ) : null}
       </div>
@@ -85,7 +85,7 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
           type="button"
         >
           <Activity aria-hidden="true" className="size-4" />
-          <span className="flex-1 text-left">Devices</span>
+          <span className="flex-1 text-left">Device</span>
           <ChevronDown
             aria-hidden="true"
             className={cn("size-4 transition-transform", !open && "-rotate-90")}
@@ -117,7 +117,7 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
                 >
                   {item.label}
                   <span className="text-[10px] tracking-wide uppercase">
-                    Soon
+                    Segera
                   </span>
                 </span>
               )
@@ -138,7 +138,7 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
             onClick={onNavigate}
           >
             <KeyRound aria-hidden="true" className="size-4" />
-            Credentials
+            Kredensial
           </Link>
         ) : null}
 
@@ -155,7 +155,7 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
             onClick={onNavigate}
           >
             <Users aria-hidden="true" className="size-4" />
-            Users
+            Pengguna
           </Link>
         ) : null}
 
@@ -172,13 +172,13 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
             onClick={onNavigate}
           >
             <Building2 aria-hidden="true" className="size-4" />
-            Corporates
+            Korporat
           </Link>
         ) : null}
 
         <div className="my-4 border-t" />
         <p className="px-3 pb-2 text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-          Monitoring
+          Pemantauan
         </p>
         <Link
           aria-current={pathname === "/monitoring" ? "page" : undefined}
@@ -196,16 +196,16 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
         </Link>
         <span className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm text-muted-foreground">
           <Bell aria-hidden="true" className="size-4" />
-          Alerts
+          Peringatan
           <span className="ml-auto text-[10px] tracking-wide uppercase">
-            Soon
+            Segera
           </span>
         </span>
         <span className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm text-muted-foreground">
           <Network aria-hidden="true" className="size-4" />
-          Integrations
+          Integrasi
           <span className="ml-auto text-[10px] tracking-wide uppercase">
-            Soon
+            Segera
           </span>
         </span>
       </div>
@@ -213,9 +213,9 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
       <div className="mt-auto border-t pt-4">
         <span className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm text-muted-foreground">
           <SlidersHorizontal aria-hidden="true" className="size-4" />
-          Settings
+          Pengaturan
           <span className="ml-auto text-[10px] tracking-wide uppercase">
-            Soon
+            Segera
           </span>
         </span>
       </div>
@@ -254,7 +254,7 @@ export function Sidebar({ className }: SidebarProps) {
       <button
         aria-controls="mobile-sidebar"
         aria-expanded={mobileOpen}
-        aria-label="Open navigation"
+        aria-label="Buka navigasi"
         className="fixed top-1/2 left-0 z-40 flex -translate-y-1/2 flex-col items-center gap-1.5 rounded-r-lg border border-l-0 bg-background py-3 pr-2 pl-1.5 text-[10px] font-medium tracking-wide text-muted-foreground uppercase shadow-sm transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:hidden"
         onClick={() => setMobileOpen(true)}
         type="button"
@@ -271,14 +271,14 @@ export function Sidebar({ className }: SidebarProps) {
             onClick={() => setMobileOpen(false)}
           />
           <aside
-            aria-label="Main navigation"
+            aria-label="Navigasi utama"
             className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r bg-background shadow-xl"
             id="mobile-sidebar"
           >
             <div className="flex items-center justify-between border-b px-4 py-3">
-              <p className="text-sm font-semibold">Navigation</p>
+              <p className="text-sm font-semibold">Navigasi</p>
               <button
-                aria-label="Close navigation"
+                aria-label="Tutup navigasi"
                 className="flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 onClick={() => setMobileOpen(false)}
                 type="button"

@@ -77,11 +77,11 @@ export function CredentialFormDialog({
   }, [credential, open])
 
   const submit = async () => {
-    if (!form.name.trim()) return setError("name required")
-    if (!form.host.trim()) return setError("host required")
-    if (!form.username.trim()) return setError("username required")
+    if (!form.name.trim()) return setError("Nama wajib diisi")
+    if (!form.host.trim()) return setError("Host wajib diisi")
+    if (!form.username.trim()) return setError("Nama pengguna wajib diisi")
     if (!credential && !form.password?.trim())
-      return setError("password required")
+      return setError("Kata sandi wajib diisi")
     setSaving(true)
     setError("")
     try {
@@ -105,12 +105,12 @@ export function CredentialFormDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>
-            {credential ? "Edit OLT credential" : "Add OLT credential"}
+            {credential ? "Ubah kredensial OLT" : "Tambah kredensial OLT"}
           </DialogTitle>
         </DialogHeader>
         <div className="grid gap-4 py-2">
           <div className="grid gap-2">
-            <Label htmlFor="credential-name">Name</Label>
+            <Label htmlFor="credential-name">Nama</Label>
             <Input
               id="credential-name"
               value={form.name}
@@ -120,7 +120,7 @@ export function CredentialFormDialog({
             />
           </div>
           <div className="grid gap-2">
-            <Label>OLT type</Label>
+            <Label>Tipe OLT</Label>
             <Select
               value={form.kind}
               onValueChange={(value) => {
@@ -165,7 +165,7 @@ export function CredentialFormDialog({
             </div>
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="credential-username">Username</Label>
+            <Label htmlFor="credential-username">Nama pengguna</Label>
             <Input
               id="credential-username"
               autoComplete="off"
@@ -176,12 +176,12 @@ export function CredentialFormDialog({
             />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="credential-password">Password</Label>
+            <Label htmlFor="credential-password">Kata sandi</Label>
             <Input
               id="credential-password"
               type="password"
               autoComplete="new-password"
-              placeholder={credential ? "unchanged" : ""}
+              placeholder={credential ? "tidak diubah" : ""}
               value={form.password ?? ""}
               onChange={(event) =>
                 setForm({ ...form, password: event.target.value })
@@ -192,10 +192,10 @@ export function CredentialFormDialog({
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
+            Batal
           </Button>
           <Button onClick={submit} disabled={saving}>
-            {saving ? "Saving…" : "Save credential"}
+            {saving ? "Menyimpan…" : "Simpan kredensial"}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -6,6 +6,7 @@ import { AuthGuard } from "@/components/base/auth-guard"
 import { Header } from "@/components/base/header"
 import { Sidebar } from "@/components/base/sidebar"
 import { CredentialFormDialog } from "@/components/credentials/credential-form-dialog"
+import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { useSession } from "@/hooks/use-session"
 import {
@@ -45,7 +46,7 @@ function CredentialsContent() {
   }, [load])
 
   const remove = async (item: OLTCredential) => {
-    if (!window.confirm(`Delete credential ${item.name}?`)) return
+    if (!window.confirm(`Hapus kredensial ${item.name}?`)) return
     setError("")
     try {
       await deleteCredential(item.id)
@@ -65,10 +66,10 @@ function CredentialsContent() {
             <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h1 className="text-2xl font-semibold tracking-tight">
-                  OLT credentials
+                  Kredensial OLT
                 </h1>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Host and login used by the OLT C-DATA script collector.
+                  Host dan login untuk kolektor skrip OLT C-DATA.
                 </p>
               </div>
               <div className="flex gap-2">
@@ -78,7 +79,7 @@ function CredentialsContent() {
                   disabled={loading}
                 >
                   <RefreshCw className="size-4" />
-                  Refresh
+                  Muat ulang
                 </Button>
                 {editable ? (
                   <Button
@@ -88,44 +89,44 @@ function CredentialsContent() {
                     }}
                   >
                     <Plus className="size-4" />
-                    Add credential
+                    Tambah kredensial
                   </Button>
                 ) : null}
               </div>
             </div>
             {error ? (
-              <div className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              <Alert variant="destructive" className="mb-4">
                 {error}
-              </div>
+              </Alert>
             ) : null}
             {loading ? (
-              <div className="rounded-lg border bg-background p-8 text-center text-sm text-muted-foreground">
-                Loading credentials…
+              <div className="rounded-lg border bg-card p-8 text-center text-sm text-muted-foreground">
+                Memuat kredensial…
               </div>
             ) : items.length === 0 ? (
-              <div className="rounded-lg border bg-background p-10 text-center">
+              <div className="rounded-lg border bg-card p-10 text-center">
                 <p className="font-medium">Belum ada kredensial OLT</p>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Add one, then select it in a script device.
+                  Tambahkan satu, lalu pilih di device skrip.
                 </p>
                 {editable ? (
                   <Button className="mt-4" onClick={() => setFormOpen(true)}>
-                    Add credential
+                    Tambah kredensial
                   </Button>
                 ) : null}
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-lg border bg-background">
+              <div className="overflow-x-auto rounded-lg border bg-card">
                 <table className="w-full min-w-[640px] text-left text-sm">
                   <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
                     <tr>
-                      <th className="px-4 py-3 font-medium">Name</th>
-                      <th className="px-4 py-3 font-medium">Type</th>
+                      <th className="px-4 py-3 font-medium">Nama</th>
+                      <th className="px-4 py-3 font-medium">Tipe</th>
                       <th className="px-4 py-3 font-medium">Host</th>
                       <th className="px-4 py-3 font-medium">Port</th>
-                      <th className="px-4 py-3 font-medium">Username</th>
+                      <th className="px-4 py-3 font-medium">Nama pengguna</th>
                       {editable ? (
-                        <th className="px-4 py-3 font-medium">Actions</th>
+                        <th className="px-4 py-3 font-medium">Aksi</th>
                       ) : null}
                     </tr>
                   </thead>
@@ -149,7 +150,7 @@ function CredentialsContent() {
                               <Button
                                 variant="ghost"
                                 size="sm"
-                                aria-label={`Edit ${item.name}`}
+                                aria-label={`Ubah ${item.name}`}
                                 onClick={() => {
                                   setEditing(item)
                                   setFormOpen(true)
@@ -161,7 +162,7 @@ function CredentialsContent() {
                                 <Button
                                   variant="ghost"
                                   size="sm"
-                                  aria-label={`Delete ${item.name}`}
+                                  aria-label={`Hapus ${item.name}`}
                                   onClick={() => void remove(item)}
                                 >
                                   <Trash2 className="size-4" />

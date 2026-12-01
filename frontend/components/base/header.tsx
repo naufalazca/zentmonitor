@@ -9,12 +9,22 @@ import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
 import { logout } from "@/lib/api"
 
+const PAGE_TITLES: Record<string, string> = {
+  dashboard: "Dashboard",
+  devices: "Device",
+  graph: "Grafik",
+  monitoring: "Monitoring",
+  credentials: "Kredensial",
+  users: "Pengguna",
+  corporates: "Korporat",
+}
+
 export function Header() {
   const pathname = usePathname()
   const router = useRouter()
   const { resolvedTheme, setTheme } = useTheme()
   const page = pathname.split("/").filter(Boolean).pop() || "dashboard"
-  const title = page.charAt(0).toUpperCase() + page.slice(1)
+  const title = PAGE_TITLES[page] ?? page.charAt(0).toUpperCase() + page.slice(1)
   const [mounted, setMounted] = useState(false)
 
   useEffect(() => {
@@ -39,7 +49,7 @@ export function Header() {
               Zentmonitor
             </span>
             <span className="mt-1 text-[11px] text-muted-foreground">
-              Device availability
+              Ketersediaan perangkat
             </span>
           </span>
         </Link>
@@ -51,7 +61,7 @@ export function Header() {
           <Button
             className="ml-auto"
             aria-label={
-              isDark ? "Switch to light theme" : "Switch to dark theme"
+              isDark ? "Ganti ke tema terang" : "Ganti ke tema gelap"
             }
             aria-pressed={isDark}
             size="icon"
@@ -61,7 +71,7 @@ export function Header() {
             {isDark ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}
           </Button>
           <Button
-            aria-label="Log out"
+            aria-label="Keluar"
             size="icon"
             variant="ghost"
             onClick={() => {

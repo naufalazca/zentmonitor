@@ -76,7 +76,7 @@ export function UserFormDialog({ open, onOpenChange, onSaved }: Props) {
 
   const corporateItems = useMemo(
     () => ({
-      [NONE]: "Pilih corporate…",
+      [NONE]: "Pilih korporat…",
       ...Object.fromEntries(corporates.map((item) => [item.id, item.name])),
     }),
     [corporates]
@@ -86,7 +86,7 @@ export function UserFormDialog({ open, onOpenChange, onSaved }: Props) {
     if (!username.trim()) return setError("username wajib diisi")
     if (password.length < 8) return setError("password minimal 8 karakter")
     if (needsCorp && corporateId === NONE)
-      return setError("user client wajib punya corporate")
+      return setError("pengguna client wajib punya korporat")
     setSaving(true)
     setError("")
     try {
@@ -109,14 +109,16 @@ export function UserFormDialog({ open, onOpenChange, onSaved }: Props) {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="text-lg tracking-tight">Add user</DialogTitle>
+          <DialogTitle className="text-lg tracking-tight">
+            Tambah pengguna
+          </DialogTitle>
           <DialogDescription>
             Buat akun baru dan tentukan aksesnya.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-5">
           <div className="grid gap-2">
-            <Label htmlFor="user-username">Username</Label>
+            <Label htmlFor="user-username">Nama pengguna</Label>
             <Input
               id="user-username"
               autoComplete="off"
@@ -126,7 +128,7 @@ export function UserFormDialog({ open, onOpenChange, onSaved }: Props) {
             />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor="user-password">Password</Label>
+            <Label htmlFor="user-password">Kata sandi</Label>
             <Input
               id="user-password"
               type="password"
@@ -137,7 +139,7 @@ export function UserFormDialog({ open, onOpenChange, onSaved }: Props) {
             />
           </div>
           <div className="grid gap-2">
-            <Label>Role</Label>
+            <Label>Peran</Label>
             <Select
               items={ROLE_LABELS}
               value={role}
@@ -159,7 +161,7 @@ export function UserFormDialog({ open, onOpenChange, onSaved }: Props) {
           </div>
           {needsCorp ? (
             <div className="grid gap-2">
-              <Label>Corporate</Label>
+              <Label>Korporat</Label>
               <Select
                 items={corporateItems}
                 value={corporateId}
@@ -171,7 +173,7 @@ export function UserFormDialog({ open, onOpenChange, onSaved }: Props) {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={NONE}>Pilih corporate…</SelectItem>
+                  <SelectItem value={NONE}>Pilih korporat…</SelectItem>
                   {corporates.map((item) => (
                     <SelectItem key={item.id} value={item.id}>
                       {item.name}
@@ -180,22 +182,22 @@ export function UserFormDialog({ open, onOpenChange, onSaved }: Props) {
                 </SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">
-                Client hanya melihat perangkat corporate ini.
+                Client hanya melihat perangkat korporat ini.
               </p>
             </div>
           ) : null}
           {error ? (
-            <p className="rounded-2xl bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {error}
             </p>
           ) : null}
         </div>
         <DialogFooter className="border-t border-border/60 pt-4">
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancel
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Batal
           </Button>
           <Button onClick={submit} disabled={saving}>
-            {saving ? "Saving…" : "Save user"}
+            {saving ? "Menyimpan…" : "Simpan pengguna"}
           </Button>
         </DialogFooter>
       </DialogContent>

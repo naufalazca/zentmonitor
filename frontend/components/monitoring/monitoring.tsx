@@ -2,16 +2,17 @@
 
 import { useCallback, useEffect, useRef, useState } from "react"
 import {
-  CheckCircle2,
   Database,
   HardDrive,
   RefreshCw,
   Server,
   Timer,
-  XCircle,
 } from "lucide-react"
 
 import { fetchMonitoring, type MonitoringResponse } from "@/lib/api"
+import { StatusBadge } from "@/components/status-badge"
+import { Alert } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
 
 function num(value: unknown, digits = 0): string {
   return typeof value === "number" && Number.isFinite(value)
@@ -44,7 +45,7 @@ function bytes(value: unknown): string {
 // rate renders rows/second plus the implied per-day volume, because "364/s"
 // alone hides whether that is 4 MB or 4 GB a day.
 function rowsPerDay(perSecond: number): string {
-  return `${count(perSecond * 86400)} rows/day`
+  return `${count(perSecond * 86400)} baris/hari`
 }
 
 function relativeTime(value: string | null) {
@@ -53,10 +54,10 @@ function relativeTime(value: string | null) {
     0,
     Math.round((Date.now() - new Date(value).getTime()) / 1000)
   )
-  if (seconds < 60) return `${seconds}s ago`
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`
-  return `${Math.floor(seconds / 86400)}d ago`
+  if (seconds < 60) return `${seconds} dtk lalu`
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} mnt lalu`
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)} jam lalu`
+  return `${Math.floor(seconds / 86400)} hari lalu`
 }
 
 function uptime(value: unknown) {
@@ -70,19 +71,14 @@ function uptime(value: unknown) {
   return `${minutes}m`
 }
 
-function Badge({ ok, label }: { ok: boolean; label: string }) {
-  const Icon = ok ? CheckCircle2 : XCircle
+function HealthBadge({ ok, label }: { ok: boolean; label: string }) {
   return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium capitalize ${
-        ok
-          ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-          : "bg-red-500/10 text-red-700 dark:text-red-400"
-      }`}
+    <StatusBadge
+      className="capitalize"
+      variant={ok ? "success" : "destructive"}
     >
-      <Icon aria-hidden="true" className="size-3.5" />
       {label}
-    </span>
+    </StatusBadge>
   )
 }
 
@@ -98,7 +94,7 @@ function Card({
   children: React.ReactNode
 }) {
   return (
-    <div className="rounded-xl border bg-background p-5 shadow-xs">
+    <div className="rounded-xl border bg-card p-5 shadow-xs">
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">{title}</p>
         {icon}
@@ -196,38 +192,34 @@ export function Monitoring() {
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
           {data ? (
-            <Badge ok={overallOk} label={data.status} />
+            <HealthBadge ok={overallOk} label={data.status} />
           ) : (
-            <span className="text-sm text-muted-foreground">Loading…</span>
+            <span className="text-sm text-muted-foreground">Memuat…</span>
           )}
           {updatedAt && (
             <span className="text-xs text-muted-foreground">
-              Updated {relativeTime(new Date(updatedAt).toISOString())}
+              Diperbarui {relativeTime(new Date(updatedAt).toISOString())}
             </span>
           )}
         </div>
-        <button
-          className="inline-flex items-center justify-center gap-2 rounded-md border bg-background px-3.5 py-2 text-sm font-medium shadow-xs transition-colors hover:bg-accent disabled:opacity-50"
-          onClick={() => void load()}
-          disabled={loading}
-        >
-          <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
-          Refresh
-        </button>
+        <Button onClick={() => void load()} disabled={loading} variant="outline">
+          <RefreshCw className={loading ? "animate-spin" : ""} />
+          Muat ulang
+        </Button>
       </header>
 
       {error && (
-        <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300">
+        <Alert variant="destructive">
           {error}
-          {data !== null && " — showing stale data"}
-        </div>
+          {data !== null && " — menampilkan data lama"}
+        </Alert>
       )}
 
-      <section className="rounded-xl border bg-background p-5 shadow-xs">
+      <section className="rounded-xl border bg-card p-5 shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <HardDrive className="size-4 text-muted-foreground" />
-            <p className="text-sm text-muted-foreground">Data metrics</p>
+            <p className="text-sm text-muted-foreground">Metrik data</p>
           </div>
           <span className="text-xs text-muted-foreground">
             {stats?.chunks ?? 0} chunk
@@ -236,7 +228,7 @@ export function Monitoring() {
               : ""}
           </span>
         </div>
-        <dl className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        <dl className="mt-4 grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
           <Stat
             label="Jumlah baris"
             value={count(stats?.rows)}
@@ -247,7 +239,7 @@ export function Monitoring() {
             }
           />
           <Stat
-            label="Insert rate"
+            label="Laju insert"
             value={`${num(insertRate, 1)} /s`}
             hint={rowsPerDay(insertRate)}
           />
@@ -263,15 +255,15 @@ export function Monitoring() {
           />
         </dl>
         {stats?.error ? (
-          <p className="mt-3 text-xs break-words text-red-600 dark:text-red-400">
+          <p className="mt-3 text-xs break-words text-destructive">
             {stats.error}
           </p>
         ) : null}
       </section>
 
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card
-          title="Server load"
+          title="Beban server"
           icon={<Server className="size-4 text-muted-foreground" />}
         >
           <Row label="Goroutines" value={num(server?.goroutines)} />
@@ -281,12 +273,12 @@ export function Monitoring() {
         </Card>
 
         <Card
-          title="Requests"
+          title="Permintaan"
           icon={<Timer className="size-4 text-muted-foreground" />}
         >
-          <Row label="Rate" value={`${num(requests?.per_second, 2)} /s`} />
+          <Row label="Laju" value={`${num(requests?.per_second, 2)} /s`} />
           <Row
-            label="Error rate"
+            label="Laju error"
             value={`${num(
               typeof requests?.error_rate === "number"
                 ? requests.error_rate * 100
@@ -300,7 +292,7 @@ export function Monitoring() {
         <Card
           title="TimescaleDB"
           icon={<Database className="size-4 text-muted-foreground" />}
-          badge={<Badge ok={dbOk} label={dbOk ? "ok" : "degraded"} />}
+          badge={<HealthBadge ok={dbOk} label={dbOk ? "ok" : "degraded"} />}
         >
           <Row
             label="Timescale"
@@ -308,11 +300,11 @@ export function Monitoring() {
           />
           <Row
             label="Hypertable"
-            value={database?.metrics_hypertable ? "yes" : "no"}
+            value={database?.metrics_hypertable ? "ya" : "tidak"}
           />
-          <Row label="Latency" value={`${num(database?.latency_ms)} ms`} />
+          <Row label="Latensi" value={`${num(database?.latency_ms)} ms`} />
           {database?.error ? (
-            <p className="pt-1 text-xs break-words text-red-600 dark:text-red-400">
+            <p className="pt-1 text-xs break-words text-destructive">
               {database.error}
             </p>
           ) : null}
@@ -322,20 +314,20 @@ export function Monitoring() {
           title="Worker poller"
           icon={<RefreshCw className="size-4 text-muted-foreground" />}
           badge={
-            <Badge
+            <HealthBadge
               ok={Boolean(poller?.healthy)}
-              label={poller?.healthy ? "healthy" : "degraded"}
+              label={poller?.healthy ? "sehat" : "degraded"}
             />
           }
         >
-          <Row label="Running" value={poller?.running ? "yes" : "no"} />
-          <Row label="Workers" value={num(poller?.workers)} />
+          <Row label="Berjalan" value={poller?.running ? "ya" : "tidak"} />
+          <Row label="Worker" value={num(poller?.workers)} />
           <Row
             label="Interval"
-            value={`${num(poller?.interval_seconds)}s`}
+            value={`${num(poller?.interval_seconds)} dtk`}
           />
           <Row
-            label="Last poll"
+            label="Poll terakhir"
             value={relativeTime(poller?.last_poll_at ?? null)}
           />
         </Card>

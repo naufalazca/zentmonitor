@@ -4,9 +4,8 @@ import { useCallback, useEffect, useState, type ReactNode } from "react"
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2, X } from "lucide-react"
 
 import { fetchPageLayout, savePageLayout, type PageWidget } from "@/lib/api"
-
-const focusRing =
-  "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+import { Alert } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
 
 // Per-page write token: a late PUT response from an older change must not
 // overwrite the newer layout. Module scope keeps it out of render state, and one
@@ -171,62 +170,46 @@ export function WidgetBoard({
         <div className="flex flex-wrap items-center gap-2">
           {toolbar}
           {!editing && editable && (
-            <button
-              className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 disabled:opacity-50 ${focusRing}`}
+            <Button
+              className="min-h-11"
               disabled={loading}
               onClick={startEdit}
-              type="button"
             >
-              <Pencil aria-hidden="true" className="size-4" />
-              Edit layout
-            </button>
+              <Pencil aria-hidden="true" />
+              Edit tata letak
+            </Button>
           )}
           {editing && (
             <>
-              <button
-                className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-md bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 disabled:opacity-50 ${focusRing}`}
+              <Button
+                className="min-h-11"
                 disabled={saving}
                 onClick={() => void save()}
-                type="button"
               >
-                {saving ? "Saving…" : "Save"}
-              </button>
-              <button
-                className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-md border bg-background px-3.5 py-2 text-sm font-medium shadow-xs transition-colors hover:bg-accent disabled:opacity-50 ${focusRing}`}
+                {saving ? "Menyimpan…" : "Simpan"}
+              </Button>
+              <Button
+                variant="outline"
+                className="min-h-11"
                 disabled={saving}
                 onClick={cancelEdit}
-                type="button"
               >
-                <X aria-hidden="true" className="size-4" />
-                Cancel
-              </button>
+                <X aria-hidden="true" />
+                Batal
+              </Button>
             </>
           )}
         </div>
       </div>
 
-      {error && (
-        <div
-          className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300"
-          role="alert"
-        >
-          {error}
-        </div>
-      )}
+      {error && <Alert variant="destructive">{error}</Alert>}
 
-      {saveError && (
-        <div
-          className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300"
-          role="alert"
-        >
-          {saveError}
-        </div>
-      )}
+      {saveError && <Alert variant="destructive">{saveError}</Alert>}
 
       {before}
 
       {editing && (
-        <div className="rounded-xl border bg-background p-4 shadow-xs">
+        <div className="rounded-xl border bg-card p-4 shadow-xs">
           <p className="text-sm font-medium">Tambah widget</p>
           <div className="mt-3 flex flex-wrap gap-2">
             {addable.length === 0 ? (
@@ -235,8 +218,9 @@ export function WidgetBoard({
               </p>
             ) : (
               addable.map((widget) => (
-                <button
-                  className={`inline-flex min-h-11 items-center gap-2 rounded-md border px-3 text-sm font-medium transition-colors hover:bg-accent ${focusRing}`}
+                <Button
+                  variant="outline"
+                  className="min-h-11"
                   key={widget.type}
                   onClick={() =>
                     setDraft((current) => [
@@ -244,11 +228,10 @@ export function WidgetBoard({
                       ...current,
                     ])
                   }
-                  type="button"
                 >
-                  <Plus aria-hidden="true" className="size-4" />
+                  <Plus aria-hidden="true" />
                   {name(widget)}
-                </button>
+                </Button>
               ))
             )}
           </div>
@@ -256,19 +239,15 @@ export function WidgetBoard({
       )}
 
       {shown.length === 0 ? (
-        <div className="rounded-xl border bg-background px-5 py-12 text-center shadow-xs">
+        <div className="rounded-xl border bg-card px-5 py-12 text-center shadow-xs">
           <p className="text-sm text-muted-foreground">
             Belum ada widget. Tambahkan widget untuk memulai.
           </p>
           {!editing && editable && (
-            <button
-              className={`mt-4 inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground shadow-xs transition-colors hover:bg-primary/90 ${focusRing}`}
-              onClick={startEdit}
-              type="button"
-            >
-              <Pencil aria-hidden="true" className="size-4" />
-              Edit layout
-            </button>
+            <Button className="mt-4 min-h-11" onClick={startEdit}>
+              <Pencil aria-hidden="true" />
+              Edit tata letak
+            </Button>
           )}
         </div>
       ) : (
@@ -281,36 +260,36 @@ export function WidgetBoard({
                     {index + 1}. {name(widget)}
                   </span>
                   <div className="flex items-center gap-1">
-                    <button
+                    <Button
+                      variant="outline"
+                      size="icon"
                       aria-label={`Naikkan ${name(widget)}`}
-                      className={`inline-flex size-9 items-center justify-center rounded-md border bg-background transition-colors hover:bg-accent disabled:opacity-40 ${focusRing}`}
                       disabled={index === 0}
                       onClick={() => move(index, -1)}
-                      type="button"
                     >
-                      <ArrowUp aria-hidden="true" className="size-4" />
-                    </button>
-                    <button
+                      <ArrowUp aria-hidden="true" />
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="icon"
                       aria-label={`Turunkan ${name(widget)}`}
-                      className={`inline-flex size-9 items-center justify-center rounded-md border bg-background transition-colors hover:bg-accent disabled:opacity-40 ${focusRing}`}
                       disabled={index === shown.length - 1}
                       onClick={() => move(index, 1)}
-                      type="button"
                     >
-                      <ArrowDown aria-hidden="true" className="size-4" />
-                    </button>
-                    <button
+                      <ArrowDown aria-hidden="true" />
+                    </Button>
+                    <Button
+                      variant="destructive"
+                      size="icon"
                       aria-label={`Hapus ${name(widget)}`}
-                      className={`inline-flex size-9 items-center justify-center rounded-md border border-red-500/30 bg-background text-red-600 transition-colors hover:bg-red-500/10 ${focusRing}`}
                       onClick={() =>
                         setDraft((current) =>
                           current.filter((entry) => entry.id !== widget.id)
                         )
                       }
-                      type="button"
                     >
-                      <Trash2 aria-hidden="true" className="size-4" />
-                    </button>
+                      <Trash2 aria-hidden="true" />
+                    </Button>
                   </div>
                 </div>
               )}

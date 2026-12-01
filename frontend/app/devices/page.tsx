@@ -8,14 +8,16 @@ import { DeviceDeleteDialog } from "@/components/devices/device-delete-dialog"
 import { DeviceFormDialog } from "@/components/devices/device-form-dialog"
 import { Header } from "@/components/base/header"
 import { Sidebar } from "@/components/base/sidebar"
+import { StatusBadge } from "@/components/status-badge"
+import { Alert } from "@/components/ui/alert"
 import { fetchDevices, type Device } from "@/lib/api"
 import { useSession } from "@/hooks/use-session"
 
-const statusStyles = {
-  up: "bg-emerald-500/10 text-emerald-700",
-  down: "bg-red-500/10 text-red-700",
-  unknown: "bg-muted text-muted-foreground",
-}
+const statusVariants = {
+  up: "success",
+  down: "destructive",
+  unknown: "muted",
+} as const
 
 function DevicesContent() {
   const [devices, setDevices] = useState<Device[]>([])
@@ -70,10 +72,10 @@ function DevicesContent() {
             <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h1 className="text-2xl font-semibold tracking-tight">
-                  Devices
+                  Device
                 </h1>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Targets monitored by Zentmonitor.
+                  Target yang dipantau Zentmonitor.
                 </p>
               </div>
               <div className="flex gap-2">
@@ -83,7 +85,7 @@ function DevicesContent() {
                   disabled={loading}
                 >
                   <RefreshCw className="size-4" />
-                  Refresh
+                  Muat ulang
                 </Button>
                 {editable ? (
                   <Button
@@ -93,45 +95,45 @@ function DevicesContent() {
                     }}
                   >
                     <Plus className="size-4" />
-                    Add device
+                    Tambah device
                   </Button>
                 ) : null}
               </div>
             </div>
             {error ? (
-              <div className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              <Alert variant="destructive" className="mb-4">
                 {error}
-              </div>
+              </Alert>
             ) : null}
             {loading ? (
-              <div className="rounded-lg border bg-background p-8 text-center text-sm text-muted-foreground">
-                Loading devices…
+              <div className="rounded-lg border bg-card p-8 text-center text-sm text-muted-foreground">
+                Memuat device…
               </div>
               ) : devices.length === 0 ? (
-                <div className="rounded-lg border bg-background p-10 text-center">
+                <div className="rounded-lg border bg-card p-10 text-center">
                   <p className="font-medium">Belum ada device</p>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    Add a target to start monitoring.
+                    Tambahkan target untuk mulai memantau.
                   </p>
                   {editable ? (
                     <Button className="mt-4" onClick={() => setFormOpen(true)}>
-                      Add device
+                      Tambah device
                     </Button>
                   ) : null}
                 </div>
               ) : (
-                <div className="overflow-x-auto rounded-lg border bg-background">
+                <div className="overflow-x-auto rounded-lg border bg-card">
                   <table className="w-full min-w-[760px] text-left text-sm">
                     <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
                       <tr>
-                        <th className="px-4 py-3 font-medium">Name</th>
+                        <th className="px-4 py-3 font-medium">Nama</th>
                         <th className="px-4 py-3 font-medium">Host</th>
-                        <th className="px-4 py-3 font-medium">Kind</th>
+                        <th className="px-4 py-3 font-medium">Tipe</th>
                         <th className="px-4 py-3 font-medium">Status</th>
                         <th className="px-4 py-3 font-medium">Interval</th>
-                        <th className="px-4 py-3 font-medium">Enabled</th>
+                        <th className="px-4 py-3 font-medium">Aktif</th>
                         {editable ? (
-                          <th className="px-4 py-3 font-medium">Actions</th>
+                          <th className="px-4 py-3 font-medium">Aksi</th>
                         ) : null}
                       </tr>
                     </thead>
@@ -148,17 +150,18 @@ function DevicesContent() {
                           </td>
                           <td className="px-4 py-3 uppercase">{device.kind}</td>
                           <td className="px-4 py-3">
-                            <span
-                              className={`rounded px-2 py-1 text-xs font-medium ${statusStyles[device.status]}`}
+                            <StatusBadge
+                              className="capitalize"
+                              variant={statusVariants[device.status]}
                             >
                               {device.status}
-                            </span>
+                            </StatusBadge>
                           </td>
                           <td className="px-4 py-3">
                             {device.interval_seconds}s
                           </td>
                           <td className="px-4 py-3">
-                            {device.enabled ? "Yes" : "No"}
+                              {device.enabled ? "Ya" : "Tidak"}
                           </td>
                           {editable ? (
                             <td className="px-4 py-3">
@@ -167,7 +170,7 @@ function DevicesContent() {
                                   variant="ghost"
                                   size="sm"
                                   onClick={() => openEdit(device)}
-                                  aria-label={`Edit ${device.name}`}
+                                  aria-label={`Ubah ${device.name}`}
                                 >
                                   <Pencil className="size-4" />
                                 </Button>
@@ -176,7 +179,7 @@ function DevicesContent() {
                                     variant="ghost"
                                     size="sm"
                                     onClick={() => setDeleting(device)}
-                                    aria-label={`Delete ${device.name}`}
+                                    aria-label={`Hapus ${device.name}`}
                                   >
                                     <Trash2 className="size-4" />
                                   </Button>

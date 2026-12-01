@@ -11,6 +11,16 @@ import {
   type Metric,
   type MetricGroup,
 } from "@/lib/api"
+import { Alert } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 
 import { Card, StatCard } from "./card"
 import {
@@ -351,31 +361,36 @@ export function Graph() {
   const controls = (
     <Card className="p-4 transition-shadow hover:shadow-sm sm:p-5">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <label
-          className="grid max-w-xl flex-1 gap-2 text-sm font-medium"
-          htmlFor="graph-device"
-        >
-          Device
-          <select
-            className="min-h-11 rounded-md border bg-background px-3.5 py-2 text-sm font-normal transition-colors hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            id="graph-device"
+        <div className="grid max-w-xl flex-1 gap-2 text-sm font-medium">
+          <span id="graph-device-label">Device</span>
+          <Select
             value={targetId}
-            onChange={(event) => {
-              const next = event.target.value
+            onValueChange={(value) => {
+              const next = value ?? ""
               targetIdRef.current = next
               setTargetId(next)
               setSelectedInterfaces([])
               void load("device")
             }}
           >
-            <option value="">Select device</option>
-            {devices.map((device) => (
-              <option key={device.id} value={device.id}>
-                {device.name}
-              </option>
-            ))}
-          </select>
-        </label>
+            <SelectTrigger
+              className="w-full min-h-11"
+              aria-labelledby="graph-device-label"
+            >
+              <SelectValue>
+                {devices.find((device) => device.id === targetId)?.name ??
+                  "Pilih device"}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {devices.map((device) => (
+                <SelectItem key={device.id} value={device.id}>
+                  {device.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
         <MetricRangeControls
           bucketSeconds={bucketSeconds}
           effectiveBucketSeconds={effectiveBucketSeconds}
@@ -396,28 +411,29 @@ export function Graph() {
         />
       </div>
       <fieldset className="mt-5 border-t pt-4">
-        <legend className="text-sm font-medium">Metrics to display</legend>
+        <legend className="text-sm font-medium">Metrik ditampilkan</legend>
         <div className="mt-3 flex flex-wrap gap-2">
-          {availableGroups.map(({ group, label }) => (
-            <label
-              className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm transition-colors select-none active:scale-[0.98] ${selectedGroups.includes(group) ? "border-primary bg-primary/10 text-primary" : "hover:border-foreground/20 hover:bg-muted"}`}
-              key={group}
-            >
-              <input
-                className="size-4 accent-primary"
-                type="checkbox"
-                checked={selectedGroups.includes(group)}
-                onChange={() =>
-                  setSelectedGroups((current) =>
-                    current.includes(group)
-                      ? current.filter((item) => item !== group)
-                      : [...current, group]
-                  )
-                }
-              />
-              {label}
-            </label>
-          ))}
+          {availableGroups.map(({ group, label }) => {
+            const active = selectedGroups.includes(group)
+            return (
+              <label
+                className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm transition-colors select-none focus-within:ring-2 focus-within:ring-ring focus-within:outline-none ${active ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted"}`}
+                key={group}
+              >
+                <Checkbox
+                  checked={active}
+                  onCheckedChange={() =>
+                    setSelectedGroups((current) =>
+                      current.includes(group)
+                        ? current.filter((item) => item !== group)
+                        : [...current, group]
+                    )
+                  }
+                />
+                {label}
+              </label>
+            )
+          })}
         </div>
         {selectedGroups.includes("olt") && (
           <div className="mt-4 border-t pt-4">
@@ -425,11 +441,11 @@ export function Graph() {
               className="grid gap-2 text-sm font-medium"
               htmlFor="onu-search"
             >
-              Search ONU
+              Cari ONU
               <input
-                className="min-h-11 rounded-md border bg-background px-3.5 py-2 text-sm font-normal transition-colors hover:border-foreground/25 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="min-h-11 rounded-lg border border-transparent bg-input/50 px-3.5 py-2 text-sm font-normal transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none"
                 id="onu-search"
-                placeholder="Filter RX Power by ONU name"
+                placeholder="Filter RX Power berdasarkan nama ONU"
                 type="search"
                 value={onuSearch}
                 onChange={(event) => setOnuSearch(event.target.value)}
@@ -440,28 +456,29 @@ export function Graph() {
         {availableGroups.some(({ group }) => group === "interfaces") &&
           selectedGroups.includes("interfaces") && (
             <div className="mt-4 border-t pt-4">
-              <p className="text-sm font-medium">Interfaces to display</p>
+              <p className="text-sm font-medium">Interface ditampilkan</p>
               <div className="mt-3 flex flex-wrap gap-2">
-                {interfaces.map(([id, label]) => (
-                  <label
-                    className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm transition-colors select-none active:scale-[0.98] ${selectedInterfaces.includes(id) ? "border-primary bg-primary/10 text-primary" : "hover:border-foreground/20 hover:bg-muted"}`}
-                    key={id}
-                  >
-                    <input
-                      className="size-4 accent-primary"
-                      type="checkbox"
-                      checked={selectedInterfaces.includes(id)}
-                      onChange={() =>
-                        setSelectedInterfaces((current) =>
-                          current.includes(id)
-                            ? current.filter((item) => item !== id)
-                            : [...current, id]
-                        )
-                      }
-                    />
-                    {label}
-                  </label>
-                ))}
+                {interfaces.map(([id, label]) => {
+                  const active = selectedInterfaces.includes(id)
+                  return (
+                    <label
+                      className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm transition-colors select-none focus-within:ring-2 focus-within:ring-ring focus-within:outline-none ${active ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted"}`}
+                      key={id}
+                    >
+                      <Checkbox
+                        checked={active}
+                        onCheckedChange={() =>
+                          setSelectedInterfaces((current) =>
+                            current.includes(id)
+                              ? current.filter((item) => item !== id)
+                              : [...current, id]
+                          )
+                        }
+                      />
+                      {label}
+                    </label>
+                  )
+                })}
               </div>
               {(statuses.length > 0 || speeds.length > 0) && (
                 <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -481,8 +498,8 @@ export function Graph() {
                             <span
                               className={
                                 status?.up
-                                  ? "font-semibold text-green-600 dark:text-green-400"
-                                  : "font-semibold text-red-600 dark:text-red-400"
+                                  ? "font-semibold text-success"
+                                  : "font-semibold text-destructive"
                               }
                             >
                               Status: {status?.up ? "UP" : "DOWN"}
@@ -514,13 +531,11 @@ export function Graph() {
               {hasReachable && (
                 <StatCard
                   className="bg-muted/30 p-3 hover:bg-muted/60"
-                  label="Reachable"
+                  label="Terjangkau"
                   value={
                     <span
                       className={
-                        reachable
-                          ? "text-green-600 dark:text-green-400"
-                          : "text-red-600 dark:text-red-400"
+                        reachable ? "text-success" : "text-destructive"
                       }
                     >
                       {reachable ? "UP" : "DOWN"}
@@ -533,7 +548,7 @@ export function Graph() {
           )}
         {!availableGroups.length && (
           <p className="mt-3 text-sm text-muted-foreground">
-            No metrics available for this device.
+            Tidak ada metrik untuk device ini.
           </p>
         )}
       </fieldset>
@@ -543,13 +558,10 @@ export function Graph() {
   const before = (
     <>
       {error && (
-        <div
-          className="rounded-lg border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-700 dark:text-red-300"
-          role="alert"
-        >
+        <Alert variant="destructive">
           {error}
-          {stale && " Showing stale data."}
-        </div>
+          {stale && " Menampilkan data lama."}
+        </Alert>
       )}
       {controls}
     </>
@@ -559,9 +571,7 @@ export function Graph() {
     oltCards.length > 0 ? null : (
       <div className="grid gap-4 sm:gap-5 xl:grid-cols-2">
         <Card className="flex min-h-[260px] items-center justify-center px-5 text-center text-sm text-muted-foreground sm:min-h-[392px]">
-          {loading
-            ? "Loading metric data…"
-            : "Belum ada metric untuk device ini"}
+          {loading ? "Memuat data metrik…" : "Belum ada metrik untuk device ini"}
         </Card>
       </div>
     )
@@ -594,7 +604,7 @@ export function Graph() {
               <div>
                 <p className="truncate text-sm font-semibold">{volume.name}</p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  {formatBytes(used)} of {formatBytes(total)} used
+                  {formatBytes(used)} dari {formatBytes(total)} terpakai
                 </p>
               </div>
               <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
@@ -604,8 +614,8 @@ export function Graph() {
                 />
               </div>
               <div className="flex justify-between text-xs text-muted-foreground tabular-nums">
-                <span>{pct.toFixed(0)}% used</span>
-                <span>{formatBytes(free)} free</span>
+                <span>{pct.toFixed(0)}% terpakai</span>
+                <span>{formatBytes(free)} bebas</span>
               </div>
             </Card>
           )
@@ -617,25 +627,25 @@ export function Graph() {
     <section className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Metric graph</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Grafik metrik</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             {selectedDevice
-              ? `${selectedDevice.name} · ${availableGroups.length} metric groups`
-              : "Pilih device untuk melihat metric."}
+              ? `${selectedDevice.name} · ${availableGroups.length} grup metrik`
+              : "Pilih device untuk melihat metrik."}
           </p>
         </div>
-        <button
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-md border bg-background px-3.5 py-2 text-sm font-medium shadow-xs transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:scale-[0.98] disabled:opacity-50"
+        <Button
+          variant="outline"
+          className="min-h-11"
           onClick={() => void load("all")}
           disabled={loading}
-          type="button"
         >
           <RefreshCw
             aria-hidden="true"
-            className={`size-4 ${loading ? "animate-spin" : ""}`}
-          />{" "}
-          Refresh
-        </button>
+            className={loading ? "animate-spin" : ""}
+          />
+          Muat ulang
+        </Button>
       </div>
       {before}
       {oltWidget}

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { AuthGuard } from "@/components/base/auth-guard"
 import { Header } from "@/components/base/header"
 import { Sidebar } from "@/components/base/sidebar"
+import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { UserFormDialog } from "@/components/users/user-form-dialog"
 import { useSession } from "@/hooks/use-session"
@@ -55,7 +56,7 @@ function UsersContent() {
   const corpNames = new Map(corporates.map((c) => [c.id, c.name]))
 
   const removeUser = async (user: User) => {
-    if (!window.confirm(`Delete user ${user.username}?`)) return
+    if (!window.confirm(`Hapus pengguna ${user.username}?`)) return
     setError("")
     try {
       await deleteUser(user.id)
@@ -73,7 +74,7 @@ function UsersContent() {
           <Sidebar />
           <main className="min-w-0 flex-1 px-4 py-6 sm:px-8 lg:px-10">
             <div className="rounded-lg border bg-background p-10 text-center text-sm text-muted-foreground">
-              Hanya superadmin yang dapat mengelola user.
+              Hanya superadmin yang dapat mengelola pengguna.
             </div>
           </main>
         </div>
@@ -90,7 +91,9 @@ function UsersContent() {
           <div className="mx-auto w-full max-w-[1600px] space-y-7">
             <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h1 className="text-2xl font-semibold tracking-tight">Users</h1>
+                <h1 className="text-2xl font-semibold tracking-tight">
+                  Pengguna
+                </h1>
                 <p className="mt-1 text-sm text-muted-foreground">
                   Akun login dan perannya.
                 </p>
@@ -102,44 +105,44 @@ function UsersContent() {
                   disabled={loading}
                 >
                   <RefreshCw className="size-4" />
-                  Refresh
+                  Muat ulang
                 </Button>
                 <Button onClick={() => setFormOpen(true)}>
                   <Plus className="size-4" />
-                  Add user
+                  Tambah pengguna
                 </Button>
               </div>
             </div>
 
             {error ? (
-              <div className="mb-4 rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+              <Alert variant="destructive" className="mb-4">
                 {error}
-              </div>
+              </Alert>
             ) : null}
 
             {loading ? (
-              <div className="rounded-lg border bg-background p-8 text-center text-sm text-muted-foreground">
-                Loading users…
+              <div className="rounded-lg border bg-card p-8 text-center text-sm text-muted-foreground">
+                Memuat pengguna…
               </div>
             ) : users.length === 0 ? (
-              <div className="rounded-lg border bg-background p-10 text-center">
-                <p className="font-medium">Belum ada user</p>
+              <div className="rounded-lg border bg-card p-10 text-center">
+                <p className="font-medium">Belum ada pengguna</p>
                 <p className="mt-1 text-sm text-muted-foreground">
-                  Tambahkan user untuk mulai mengelola akses.
+                  Tambahkan pengguna untuk mulai mengelola akses.
                 </p>
                 <Button className="mt-4" onClick={() => setFormOpen(true)}>
-                  Add user
+                  Tambah pengguna
                 </Button>
               </div>
             ) : (
-              <div className="overflow-x-auto rounded-lg border bg-background">
+              <div className="overflow-x-auto rounded-lg border bg-card">
                 <table className="w-full min-w-[640px] text-left text-sm">
                   <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
                     <tr>
-                      <th className="px-4 py-3 font-medium">Username</th>
-                      <th className="px-4 py-3 font-medium">Role</th>
-                      <th className="px-4 py-3 font-medium">Corporate</th>
-                      <th className="px-4 py-3 font-medium">Actions</th>
+                      <th className="px-4 py-3 font-medium">Nama pengguna</th>
+                      <th className="px-4 py-3 font-medium">Peran</th>
+                      <th className="px-4 py-3 font-medium">Korporat</th>
+                      <th className="px-4 py-3 font-medium">Aksi</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
@@ -159,7 +162,7 @@ function UsersContent() {
                           <Button
                             variant="ghost"
                             size="sm"
-                            aria-label={`Delete ${user.username}`}
+                            aria-label={`Hapus ${user.username}`}
                             onClick={() => void removeUser(user)}
                           >
                             <Trash2 className="size-4" />

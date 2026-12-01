@@ -151,7 +151,7 @@ export function DeviceFormDialog({
 
   const corporateItems = useMemo(
     () => ({
-      [NONE]: "Unassigned",
+      [NONE]: "Tanpa korporat",
       ...Object.fromEntries(corporates.map((item) => [item.id, item.name])),
     }),
     [corporates]
@@ -317,10 +317,10 @@ export function DeviceFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="max-h-[90vh] sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="text-lg tracking-tight">
-            {device ? "Edit device" : "Add device"}
+            {device ? "Ubah device" : "Tambah device"}
           </DialogTitle>
           <DialogDescription>
             {device
@@ -328,9 +328,9 @@ export function DeviceFormDialog({
               : "Daftarkan perangkat baru untuk dipantau."}
           </DialogDescription>
         </DialogHeader>
-        <div className="grid gap-5">
+        <div className="-mx-1 grid gap-5 overflow-y-auto px-1 max-h-[64vh]">
           <div className="grid gap-2">
-            <Label htmlFor="device-name">Name</Label>
+            <Label htmlFor="device-name">Nama</Label>
             <Input
               id="device-name"
               placeholder="mis. Core Switch Lt.2"
@@ -341,7 +341,7 @@ export function DeviceFormDialog({
             />
           </div>
           <div className="grid gap-2">
-            <Label>Kind</Label>
+            <Label>Tipe</Label>
             <Select
               items={kindItems}
               value={form.kind}
@@ -379,7 +379,7 @@ export function DeviceFormDialog({
             </div>
           ) : null}
           <div className="grid gap-2">
-            <Label>Corporate</Label>
+            <Label>Korporat</Label>
             <Select
               items={corporateItems}
               value={form.corporate_id ?? NONE}
@@ -401,13 +401,13 @@ export function DeviceFormDialog({
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
-              Clients only see devices assigned to their corporate.
+              Client hanya melihat device milik korporatnya.
             </p>
           </div>
           {form.kind === "icmp" ? (
             <>
               <div className="grid gap-2">
-                <Label htmlFor="device-count">Count</Label>
+                <Label htmlFor="device-count">Jumlah paket</Label>
                 <Input
                   id="device-count"
                   type="number"
@@ -425,7 +425,7 @@ export function DeviceFormDialog({
                 />
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="device-size">Packet size</Label>
+                <Label htmlFor="device-size">Ukuran paket</Label>
                 <Input
                   id="device-size"
                   type="number"
@@ -447,7 +447,7 @@ export function DeviceFormDialog({
           {form.kind === "snmp" ? (
             <>
               <div className="grid gap-2">
-                <Label>Version</Label>
+                <Label>Versi</Label>
                 <Select
                   items={{ "1": "1", "2c": "2c" }}
                   value={String(config.version ?? "2c")}
@@ -476,9 +476,9 @@ export function DeviceFormDialog({
               </div>
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <Label>SNMP discovery</Label>
+                  <Label>Penemuan SNMP</Label>
                   <p className="text-xs text-muted-foreground">
-                    Select interfaces and groups from the device.
+                    Pilih interface dan grup dari perangkat.
                   </p>
                 </div>
                 <Button
@@ -487,7 +487,7 @@ export function DeviceFormDialog({
                   onClick={discover}
                   disabled={discovering}
                 >
-                  {discovering ? "Discovering…" : "Discover"}
+                  {discovering ? "Menemukan…" : "Temukan"}
                 </Button>
               </div>
               {discoveryError ? (
@@ -495,14 +495,14 @@ export function DeviceFormDialog({
               ) : null}
               {config.vendor || config.profile ? (
                 <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm">
-                  <p>Vendor: {String(config.vendor ?? "Unknown")}</p>
+                  <p>Vendor: {String(config.vendor ?? "Tidak diketahui")}</p>
                   <p className="text-muted-foreground">
-                    Profile: {String(config.profile ?? "Not detected")}
+                    Profil: {String(config.profile ?? "Tidak terdeteksi")}
                   </p>
                 </div>
               ) : null}
               <div className="grid gap-2">
-                <Label>Groups</Label>
+                <Label>Grup</Label>
                 <div className="grid grid-cols-2 gap-2">
                   {groups.map((group) => (
                     <label
@@ -528,7 +528,7 @@ export function DeviceFormDialog({
               </div>
               <div className="grid gap-2">
                 <div className="flex items-center justify-between gap-2">
-                  <Label>Interfaces</Label>
+                  <Label>Interface</Label>
                   {discoveredInterfaces.length ? (
                     <div className="flex gap-2">
                       <Button
@@ -543,7 +543,7 @@ export function DeviceFormDialog({
                           })
                         }
                       >
-                        Select all
+                        Pilih semua
                       </Button>
                       <Button
                         type="button"
@@ -551,7 +551,7 @@ export function DeviceFormDialog({
                         size="sm"
                         onClick={() => setConfig({ interfaces: [] })}
                       >
-                        Deselect all
+                        Kosongkan
                       </Button>
                     </div>
                   ) : null}
@@ -593,7 +593,7 @@ export function DeviceFormDialog({
           {form.kind === "script" ? (
             <>
               <div className="grid gap-2">
-                <Label htmlFor="device-path">Python path</Label>
+                <Label htmlFor="device-path">Path Python</Label>
                 <Input
                   id="device-path"
                   placeholder="scripts/olt_cdata/cdata.py"
@@ -602,7 +602,7 @@ export function DeviceFormDialog({
                 />
               </div>
               <div className="grid gap-2">
-                <Label>OLT credential (C-DATA)</Label>
+                <Label>Kredensial OLT (C-DATA)</Label>
                 <Select
                   items={credentialItems}
                   value={String(config.credential_id ?? NONE)}
@@ -655,9 +655,9 @@ export function DeviceFormDialog({
               </div>
             </>
           ) : null}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-[1fr_1fr] gap-3 sm:grid-cols-2">
             <div className="grid gap-2">
-              <Label htmlFor="device-interval">Interval seconds</Label>
+              <Label htmlFor="device-interval">Interval (detik)</Label>
               <Input
                 id="device-interval"
                 type="number"
@@ -672,7 +672,7 @@ export function DeviceFormDialog({
               />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="device-timeout">Timeout seconds</Label>
+              <Label htmlFor="device-timeout">Timeout (detik)</Label>
               <Input
                 id="device-timeout"
                 type="number"
@@ -687,15 +687,15 @@ export function DeviceFormDialog({
               />
             </div>
           </div>
-          <label className="flex items-center justify-between rounded-2xl bg-input/50 px-4 py-3 text-sm">
-            <span className="font-medium">Enabled</span>
+          <label className="flex items-center justify-between rounded-xl bg-input/50 px-4 py-3 text-sm">
+            <span className="font-medium">Aktif</span>
             <Switch
               checked={form.enabled}
               onCheckedChange={(enabled) => setForm({ ...form, enabled })}
             />
           </label>
           {warning ? (
-            <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-700">
+            <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning">
               {warning}
             </p>
           ) : null}
@@ -740,17 +740,17 @@ export function DeviceFormDialog({
             </div>
           ) : null}
           {error ? (
-            <p className="rounded-2xl bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {error}
             </p>
           ) : null}
         </div>
         <DialogFooter className="border-t border-border/60 pt-4">
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            Cancel
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Batal
           </Button>
           <Button onClick={submit} disabled={saving}>
-            {saving ? "Saving…" : "Save device"}
+            {saving ? "Menyimpan…" : "Simpan device"}
           </Button>
         </DialogFooter>
       </DialogContent>

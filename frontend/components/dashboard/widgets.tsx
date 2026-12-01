@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react"
 import {
   CheckCircle2,
-  CircleHelp,
   Clock3,
   Database,
   RefreshCw,
@@ -18,12 +17,15 @@ import {
   type DeviceStatus,
   type MonitoringResponse,
 } from "@/lib/api"
+import { StatusBadge } from "@/components/status-badge"
+import { Alert } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
 
-const statusStyles: Record<DeviceStatus, string> = {
-  up: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
-  down: "bg-red-500/10 text-red-700 dark:text-red-400",
-  unknown: "bg-muted text-muted-foreground",
-}
+const statusVariants = {
+  up: "success",
+  down: "destructive",
+  unknown: "muted",
+} as const
 
 function relativeTime(value: string | null) {
   if (!value) return "—"
@@ -31,22 +33,17 @@ function relativeTime(value: string | null) {
     0,
     Math.round((Date.now() - new Date(value).getTime()) / 1000)
   )
-  if (seconds < 60) return `${seconds}s ago`
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`
-  return `${Math.floor(seconds / 86400)}d ago`
+  if (seconds < 60) return `${seconds} dtk lalu`
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} mnt lalu`
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)} jam lalu`
+  return `${Math.floor(seconds / 86400)} hari lalu`
 }
 
-function StatusBadge({ status }: { status: DeviceStatus }) {
-  const Icon =
-    status === "up" ? CheckCircle2 : status === "down" ? XCircle : CircleHelp
+function DeviceStatusBadge({ status }: { status: DeviceStatus }) {
   return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium capitalize ${statusStyles[status]}`}
-    >
-      <Icon aria-hidden="true" className="size-3.5" />
+    <StatusBadge className="capitalize" variant={statusVariants[status]}>
       {status}
-    </span>
+    </StatusBadge>
   )
 }
 
@@ -63,51 +60,51 @@ export function DeviceStats({ devices }: { devices: Device[] }) {
 
   return (
     <section
-      aria-label="Device summary"
-      className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+      aria-label="Ringkasan device"
+      className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
     >
-      <div className="rounded-xl border bg-background p-5 shadow-xs">
+      <div className="rounded-xl border bg-card p-5 shadow-xs">
         <div className="flex items-center justify-between">
-          <p className="text-sm text-muted-foreground">Total devices</p>
+          <p className="text-sm text-muted-foreground">Total device</p>
           <Server aria-hidden="true" className="size-4 text-muted-foreground" />
         </div>
         <p className="mt-3 text-3xl font-semibold tracking-tight">
           {counts.total}
         </p>
-        <p className="mt-1 text-xs text-muted-foreground">Currently monitored</p>
+        <p className="mt-1 text-xs text-muted-foreground">Sedang dipantau</p>
       </div>
-      <div className="rounded-xl border bg-background p-5 shadow-xs">
+      <div className="rounded-xl border bg-card p-5 shadow-xs">
         <div className="flex items-center justify-between">
-          <p className="text-sm text-muted-foreground">Available</p>
-          <CheckCircle2 aria-hidden="true" className="size-4 text-emerald-500" />
+          <p className="text-sm text-muted-foreground">Tersedia</p>
+          <CheckCircle2 aria-hidden="true" className="size-4 text-success" />
         </div>
-        <p className="mt-3 text-3xl font-semibold tracking-tight text-emerald-600 dark:text-emerald-400">
+        <p className="mt-3 text-3xl font-semibold tracking-tight text-success">
           {counts.up}
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
-          {availability}% availability
+          {availability}% ketersediaan
         </p>
       </div>
-      <div className="rounded-xl border bg-background p-5 shadow-xs">
+      <div className="rounded-xl border bg-card p-5 shadow-xs">
         <div className="flex items-center justify-between">
-          <p className="text-sm text-muted-foreground">Unreachable</p>
-          <XCircle aria-hidden="true" className="size-4 text-red-500" />
+          <p className="text-sm text-muted-foreground">Tidak terjangkau</p>
+          <XCircle aria-hidden="true" className="size-4 text-destructive" />
         </div>
-        <p className="mt-3 text-3xl font-semibold tracking-tight text-red-600 dark:text-red-400">
+        <p className="mt-3 text-3xl font-semibold tracking-tight text-destructive">
           {counts.down}
         </p>
-        <p className="mt-1 text-xs text-muted-foreground">Needs attention</p>
+        <p className="mt-1 text-xs text-muted-foreground">Perlu perhatian</p>
       </div>
-      <div className="rounded-xl border bg-background p-5 shadow-xs">
+      <div className="rounded-xl border bg-card p-5 shadow-xs">
         <div className="flex items-center justify-between">
-          <p className="text-sm text-muted-foreground">Unknown</p>
+          <p className="text-sm text-muted-foreground">Tidak diketahui</p>
           <Clock3 aria-hidden="true" className="size-4 text-muted-foreground" />
         </div>
         <p className="mt-3 text-3xl font-semibold tracking-tight">
           {counts.unknown}
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
-          Awaiting first check
+          Menunggu pemeriksaan pertama
         </p>
       </div>
     </section>
@@ -122,16 +119,16 @@ export function DeviceTable({
   loading: boolean
 }) {
   return (
-    <section className="overflow-hidden rounded-xl border bg-background shadow-xs">
+    <section className="overflow-hidden rounded-xl border bg-card shadow-xs">
       <div className="flex items-center justify-between border-b px-5 py-4">
         <div>
-          <h2 className="font-semibold">Monitored devices</h2>
+          <h2 className="font-semibold">Device dipantau</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            Live status updates every 10 seconds
+            Status diperbarui otomatis tiap 10 detik
           </p>
         </div>
         <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium">
-          {devices.length} devices
+          {devices.length} device
         </span>
       </div>
       <div className="overflow-x-auto">
@@ -141,11 +138,11 @@ export function DeviceTable({
               {[
                 "Device",
                 "Host",
-                "Type",
+                "Tipe",
                 "Status",
-                "Last seen",
+                "Terakhir terlihat",
                 "Interval",
-                "Enabled",
+                "Aktif",
               ].map((heading) => (
                 <th className="px-5 py-3 font-medium" key={heading} scope="col">
                   {heading}
@@ -160,7 +157,7 @@ export function DeviceTable({
                   className="px-5 py-10 text-center text-muted-foreground"
                   colSpan={7}
                 >
-                  Loading devices…
+                  Memuat device…
                 </td>
               </tr>
             ) : devices.length === 0 ? (
@@ -178,7 +175,7 @@ export function DeviceTable({
                   <td className="px-5 py-4">
                     <div className="flex items-center gap-3">
                       <span
-                        className={`size-2 rounded-full ${device.status === "up" ? "bg-emerald-500" : device.status === "down" ? "bg-red-500" : "bg-muted-foreground/40"}`}
+                        className={`size-2 rounded-full ${device.status === "up" ? "bg-success" : device.status === "down" ? "bg-destructive" : "bg-muted-foreground/40"}`}
                       />
                       <span className="font-medium">{device.name}</span>
                     </div>
@@ -192,7 +189,7 @@ export function DeviceTable({
                     </span>
                   </td>
                   <td className="px-5 py-4">
-                    <StatusBadge status={device.status} />
+                    <DeviceStatusBadge status={device.status} />
                   </td>
                   <td className="px-5 py-4 text-muted-foreground">
                     {relativeTime(device.lastSeen)}
@@ -201,7 +198,7 @@ export function DeviceTable({
                     {device.interval_seconds}s
                   </td>
                   <td className="px-5 py-4 text-muted-foreground">
-                    {device.enabled ? "Yes" : "No"}
+                    {device.enabled ? "Ya" : "Tidak"}
                   </td>
                 </tr>
               ))
@@ -236,9 +233,9 @@ function HealthRow({
       </div>
       <Icon
         aria-hidden="true"
-        className={`size-4 ${ok ? "text-emerald-500" : "text-red-500"}`}
+        className={`size-4 ${ok ? "text-success" : "text-destructive"}`}
       />
-      <span className="sr-only">{ok ? "healthy" : "unhealthy"}</span>
+      <span className="sr-only">{ok ? "sehat" : "bermasalah"}</span>
     </div>
   )
 }
@@ -271,49 +268,45 @@ export function HealthWidget() {
   }, [load])
 
   return (
-    <section className="rounded-xl border bg-background shadow-xs">
+    <section className="rounded-xl border bg-card shadow-xs">
       <div className="flex items-center justify-between border-b px-5 py-4">
         <div>
-          <h2 className="font-semibold">System health</h2>
+          <h2 className="font-semibold">Kesehatan sistem</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            Server, database and poller snapshot
+            Ringkasan server, database, dan poller
           </p>
         </div>
-        <button
-          aria-label="Refresh health"
-          className="inline-flex items-center justify-center gap-2 rounded-md border bg-background px-3 py-2 text-sm font-medium shadow-xs transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
+        <Button
+          variant="outline"
+          aria-label="Muat ulang health"
           disabled={loading}
           onClick={() => void load()}
-          type="button"
         >
-          <RefreshCw
-            aria-hidden="true"
-            className={`size-4 ${loading ? "animate-spin" : ""}`}
-          />
-          <span className="sr-only sm:not-sr-only">Refresh</span>
-        </button>
+          <RefreshCw className={loading ? "animate-spin" : ""} />
+          <span className="sr-only sm:not-sr-only">Muat ulang</span>
+        </Button>
       </div>
       <div className="space-y-3 p-5">
         {error ? (
-          <p className="text-sm text-red-700 dark:text-red-300">{error}</p>
+          <Alert variant="destructive">{error}</Alert>
         ) : !health ? (
-          <p className="text-sm text-muted-foreground">Loading health…</p>
+          <p className="text-sm text-muted-foreground">Memuat health…</p>
         ) : (
           <>
             <HealthRow
               detail={health.status === "ok" ? "Semua sistem normal" : "Ada komponen degraded"}
               icon={<Server aria-hidden="true" className="size-4 text-muted-foreground" />}
-              label="API server"
+              label="Server API"
               ok={health.status === "ok"}
             />
             <HealthRow
-              detail={`${health.database.latency_ms} ms latency`}
+              detail={`${health.database.latency_ms} ms latensi`}
               icon={<Database aria-hidden="true" className="size-4 text-muted-foreground" />}
               label="Database"
               ok={health.database.reachable}
             />
             <HealthRow
-              detail={`${health.poller.workers} workers`}
+              detail={`${health.poller.workers} worker`}
               icon={<ServerCog aria-hidden="true" className="size-4 text-muted-foreground" />}
               label="Poller"
               ok={health.poller.healthy}

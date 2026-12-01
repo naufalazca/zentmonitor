@@ -44,18 +44,19 @@ export function DeviceDeleteDialog({ device, onOpenChange, onDeleted }: Props) {
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Delete device?</DialogTitle>
+          <DialogTitle>Hapus device?</DialogTitle>
         </DialogHeader>
         <p className="text-sm text-muted-foreground">
-          This will remove {device?.name ?? "this device"}.
+          Tindakan ini akan menghapus {device?.name ?? "device ini"}. Tindakan
+          tidak dapat dibatalkan.
         </p>
         {error ? <p className="text-sm text-destructive">{error}</p> : null}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Cancel
+            Batal
           </Button>
           <Button variant="destructive" onClick={confirm} disabled={deleting}>
-            {deleting ? "Deleting…" : "Delete device"}
+            {deleting ? "Menghapus…" : "Hapus device"}
           </Button>
         </DialogFooter>
       </DialogContent>

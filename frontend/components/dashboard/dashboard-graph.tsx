@@ -12,6 +12,17 @@ import {
   type MetricGroup,
 } from "@/lib/api"
 
+import { Alert } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
+
 import { ChartGrid, hiddenMetrics, type ChartSpec } from "../graph/chart"
 import {
   INTERVAL_OPTIONS,
@@ -34,9 +45,6 @@ export const defaultGraphConfig: GraphWidgetConfig = {
   rangeMs: RANGE_OPTIONS[0].value,
   bucketSeconds: INTERVAL_OPTIONS[0].value,
 }
-
-const focusRing =
-  "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
 
 const builders: Record<string, (points: Metric[]) => ChartSpec[]> = {
   system: buildSystemCharts,
@@ -265,30 +273,30 @@ export function DashboardGraph({
   const ready = Boolean(deviceId) && config.groups.length > 0
 
   return (
-    <section className="rounded-xl border bg-background p-5 shadow-xs">
+    <section className="rounded-xl border bg-card p-5 shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-xs text-muted-foreground">
             {device
-              ? `${device.name} · ${config.groups.length} graph`
+              ? `${device.name} · ${config.groups.length} grafik`
               : editing
-                ? "Pilih device lalu graph yang ingin dipantau"
+                ? "Pilih device lalu grafik yang ingin dipantau"
                 : "Belum dikonfigurasi"}
           </p>
         </div>
         {editing && ready && (
-          <button
-            className={`inline-flex min-h-10 items-center gap-2 rounded-md border px-3 text-sm font-medium transition-colors hover:bg-accent ${focusRing}`}
+          <Button
+            variant="outline"
+            className="min-h-10"
             onClick={() => {
               setPendingGroups([])
               setPendingInterfaces([])
               update({ deviceId: "", groups: [], interfaces: [] })
             }}
-            type="button"
           >
-            <Settings2 aria-hidden="true" className="size-4" />
+            <Settings2 aria-hidden="true" />
             Ubah
-          </button>
+          </Button>
         )}
       </div>
 
@@ -306,21 +314,21 @@ export function DashboardGraph({
       )}
 
       {error && (
-        <p className="mt-3 text-sm text-red-700 dark:text-red-300" role="alert">
+        <Alert variant="destructive" className="mt-3">
           {error}
-        </p>
+        </Alert>
       )}
 
       {!editing && (
         <div className="mt-4">
           {!ready ? (
             <p className="text-sm text-muted-foreground">
-              Belum ada graph yang dipilih. Klik Edit layout untuk mengatur.
+              Belum ada grafik yang dipilih. Klik Edit tata letak untuk mengatur.
             </p>
           ) : loading && charts.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Loading metric data…</p>
+            <p className="text-sm text-muted-foreground">Memuat data metrik…</p>
           ) : charts.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Belum ada data graph.</p>
+            <p className="text-sm text-muted-foreground">Belum ada data grafik.</p>
           ) : (
             <ChartGrid charts={charts} />
           )}
@@ -329,92 +337,92 @@ export function DashboardGraph({
 
       {!editing ? null : !config.deviceId ? (
         <div className="mt-4 flex flex-wrap items-end gap-3">
-          <label
-            className="grid flex-1 gap-2 text-sm font-medium"
-            htmlFor={`dashboard-graph-device-${id}`}
-          >
-            Device
-            <select
-              className="min-h-11 rounded-md border bg-background px-3.5 py-2 text-sm font-normal focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-              id={`dashboard-graph-device-${id}`}
-              onChange={(event) => {
+          <div className="grid flex-1 gap-2 text-sm font-medium">
+            <span id={`dashboard-graph-device-label-${id}`}>Device</span>
+            <Select
+              value=""
+              onValueChange={(value) => {
                 setPendingGroups([])
                 setPendingInterfaces([])
                 update({
-                  deviceId: event.target.value,
+                  deviceId: value ?? "",
                   groups: [],
                   interfaces: [],
                 })
               }}
-              value=""
             >
-              <option value="">Pilih device</option>
-              {devices.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </label>
+              <SelectTrigger
+                className="w-full min-h-11"
+                aria-labelledby={`dashboard-graph-device-label-${id}`}
+              >
+                <SelectValue>Pilih device</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {devices.map((item) => (
+                  <SelectItem key={item.id} value={item.id}>
+                    {item.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           {!devices.length && (
             <p className="text-sm text-muted-foreground">Belum ada device.</p>
           )}
         </div>
       ) : !config.groups.length ? (
         <div className="mt-4">
-          <p className="text-sm font-medium">Pilih graph yang ingin dipantau</p>
+          <p className="text-sm font-medium">Pilih grafik yang ingin dipantau</p>
           {loading && !groups.length ? (
-            <p className="mt-3 text-sm text-muted-foreground">
-              Memuat metric…
-            </p>
+            <p className="mt-3 text-sm text-muted-foreground">Memuat metrik…</p>
           ) : groups.length === 0 ? (
             <p className="mt-3 text-sm text-muted-foreground">
-              Tidak ada metric untuk device ini.
+              Tidak ada metrik untuk device ini.
             </p>
           ) : (
             <div className="mt-3 flex flex-wrap gap-2">
-              {groups.map((group) => (
-                <label
-                  className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm transition-colors ${pendingGroups.includes(group.group) ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted"} ${focusRing}`}
-                  key={group.group}
-                >
-                  <input
-                    checked={pendingGroups.includes(group.group)}
-                    className="size-4 accent-primary"
-                    onChange={() => togglePendingGroup(group.group)}
-                    type="checkbox"
-                  />
-                  {group.label}
-                </label>
-              ))}
+              {groups.map((group) => {
+                const active = pendingGroups.includes(group.group)
+                return (
+                  <label
+                    className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm transition-colors focus-within:ring-2 focus-within:ring-ring focus-within:outline-none ${active ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted"}`}
+                    key={group.group}
+                  >
+                    <Checkbox
+                      checked={active}
+                      onCheckedChange={() => togglePendingGroup(group.group)}
+                    />
+                    {group.label}
+                  </label>
+                )
+              })}
             </div>
           )}
           <div className="mt-4 flex items-center gap-2">
-            <button
-              className={`inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50 ${focusRing}`}
+            <Button
+              className="min-h-11"
               disabled={!pendingGroups.length}
               onClick={() => {
                 setPendingInterfaces([])
                 update({ groups: pendingGroups, interfaces: [] })
               }}
-              type="button"
             >
               {pendingGroups.includes("interfaces")
                 ? "Pilih Interface"
                 : "Tampilkan"}
-              <ChevronRight aria-hidden="true" className="size-4" />
-            </button>
-            <button
-              className={`inline-flex min-h-11 items-center rounded-md border px-4 text-sm font-medium transition-colors hover:bg-accent ${focusRing}`}
+              <ChevronRight aria-hidden="true" />
+            </Button>
+            <Button
+              variant="outline"
+              className="min-h-11"
               onClick={() => {
                 setPendingGroups([])
                 setPendingInterfaces([])
                 update({ deviceId: "", groups: [], interfaces: [] })
               }}
-              type="button"
             >
               Batal
-            </button>
+            </Button>
           </div>
         </div>
       ) : config.groups.includes("interfaces") &&
@@ -428,40 +436,37 @@ export function DashboardGraph({
           <div className="mt-3 flex flex-wrap gap-2">
             {interfaceChoices.map((item) => (
               <label
-                className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border px-3 text-sm transition-colors hover:bg-muted ${focusRing}`}
+                className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm transition-colors hover:bg-muted focus-within:ring-2 focus-within:ring-ring focus-within:outline-none"
                 key={item.id}
               >
-                <input
+                <Checkbox
                   checked={pendingInterfaces.includes(item.id)}
-                  className="size-4 accent-primary"
-                  onChange={() => togglePendingInterface(item.id)}
-                  type="checkbox"
+                  onCheckedChange={() => togglePendingInterface(item.id)}
                 />
                 {item.label}
               </label>
             ))}
           </div>
           <div className="mt-4 flex items-center gap-2">
-            <button
-              className={`inline-flex min-h-11 items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 disabled:opacity-50 ${focusRing}`}
+            <Button
+              className="min-h-11"
               disabled={!pendingInterfaces.length}
               onClick={() => update({ interfaces: pendingInterfaces })}
-              type="button"
             >
               Tampilkan
-              <ChevronRight aria-hidden="true" className="size-4" />
-            </button>
-            <button
-              className={`inline-flex min-h-11 items-center rounded-md border px-4 text-sm font-medium transition-colors hover:bg-accent ${focusRing}`}
+              <ChevronRight aria-hidden="true" />
+            </Button>
+            <Button
+              variant="outline"
+              className="min-h-11"
               onClick={() => {
                 setPendingGroups(config.groups)
                 setPendingInterfaces([])
                 update({ groups: [], interfaces: [] })
               }}
-              type="button"
             >
               Kembali
-            </button>
+            </Button>
           </div>
         </div>
       ) : null}

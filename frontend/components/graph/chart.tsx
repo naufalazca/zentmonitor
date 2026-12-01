@@ -40,19 +40,20 @@ export const hiddenMetrics = new Set([
   "mtxrHlProcessorFrequency",
 ])
 
-// Hues are spaced far apart so adjacent series never look alike, in both light
-// and dark themes. Beyond the palette, dash patterns keep series distinct.
+// Series colors come from the theme chart tokens so they track light/dark mode
+// instead of being hardcoded. Beyond the palette, dash patterns keep series
+// distinct.
 const colors = [
-  "#2563eb",
-  "#f97316",
-  "#16a34a",
-  "#dc2626",
-  "#9333ea",
-  "#0891b2",
-  "#eab308",
-  "#db2777",
-  "#65a30d",
-  "#0f766e",
+  "var(--chart-1)",
+  "var(--chart-2)",
+  "var(--chart-3)",
+  "var(--chart-4)",
+  "var(--chart-5)",
+  "var(--color-info)",
+  "var(--color-warning)",
+  "var(--color-success)",
+  "var(--color-destructive)",
+  "var(--primary)",
 ]
 
 // A different dash per series keeps near-identical lines readable even where
@@ -512,17 +513,17 @@ function ChartCard({
       <CardHeader>
         <CardTitle>{name}</CardTitle>
         <CardDescription>
-          {chart.series.length - hidden.size}/{chart.series.length} shown
+          {chart.series.length - hidden.size}/{chart.series.length} tampil
         </CardDescription>
       </CardHeader>
       <CardContent className="p-0">
-        <div className="overflow-x-auto overscroll-x-contain p-2 sm:p-4">
-          <div className="h-[260px] w-[640px] sm:h-[320px] sm:w-full">
+        <div className="p-2 sm:p-4">
+          <div className="h-[260px] w-full sm:h-[320px]">
           {!hasData ? (
             <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground">
               <svg aria-hidden="true" className="h-8 w-24" viewBox="0 0 96 32">
                 <line
-                  stroke="#dc2626"
+                  stroke="var(--destructive)"
                   strokeDasharray="4 4"
                   strokeLinecap="round"
                   strokeWidth={2}
@@ -531,7 +532,7 @@ function ChartCard({
                   y1="16"
                   y2="16"
                 />
-                <circle cx="48" cy="16" fill="#dc2626" r="4" />
+                <circle cx="48" cy="16" fill="var(--destructive)" r="4" />
               </svg>
               Tidak ada data
             </div>
@@ -686,9 +687,6 @@ function ChartCard({
                     <span className={`truncate ${off ? "line-through" : ""}`}>
                       {series.label}
                     </span>
-                    <span className="text-muted-foreground">
-                      {series.unit ? `(${series.unit})` : ""}
-                    </span>
                   </button>
                 )
               })}
@@ -699,7 +697,7 @@ function ChartCard({
                 onClick={() => setHidden(new Set())}
                 type="button"
               >
-                Show all
+                Tampilkan semua
               </button>
               <button
                 className="font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:underline"
@@ -708,7 +706,7 @@ function ChartCard({
                 }
                 type="button"
               >
-                Hide all
+                Sembunyikan semua
               </button>
             </div>
           </div>
