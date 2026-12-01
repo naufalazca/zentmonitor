@@ -85,7 +85,7 @@ func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 
 				r.Route("/page-layouts/{page}", func(r chi.Router) {
 					r.Get("/", s.getPageLayout)
-					r.With(RequireRole(models.RoleSuperadmin, models.RoleManager)).Put("/", s.savePageLayout)
+					r.With(RequireRole(models.RoleSuperadmin)).Put("/", s.savePageLayout)
 				})
 
 				r.With(RequireRole(models.RoleSuperadmin, models.RoleManager)).Post("/discover", s.discover)

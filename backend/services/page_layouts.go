@@ -45,7 +45,7 @@ var allowedGraphRanges = map[int64]bool{
 // allowedGraphBuckets mirrors INTERVAL_OPTIONS in metric-range-controls.tsx.
 var allowedGraphBuckets = map[int]bool{60: true, 300: true, 600: true}
 
-// PageLayoutService reads and writes the global widget arrangement per page.
+// PageLayoutService reads and writes the per-user widget arrangement for a page.
 type PageLayoutService struct {
 	db *models.DB
 }
@@ -54,11 +54,11 @@ func NewPageLayoutService(db *models.DB) *PageLayoutService {
 	return &PageLayoutService{db: db}
 }
 
-func (s *PageLayoutService) Get(ctx context.Context, page string) (models.PageLayout, error) {
+func (s *PageLayoutService) Get(ctx context.Context, page, userID string) (models.PageLayout, error) {
 	if _, ok := pageWidgets[page]; !ok {
 		return models.PageLayout{}, &ValidationError{fmt.Sprintf("page %q tidak dikenal", page)}
 	}
-	layout, err := s.db.GetPageLayout(ctx, page)
+	layout, err := s.db.GetPageLayout(ctx, page, userID)
 	if err != nil {
 		return models.PageLayout{}, err
 	}
@@ -68,14 +68,14 @@ func (s *PageLayoutService) Get(ctx context.Context, page string) (models.PageLa
 	return layout, nil
 }
 
-func (s *PageLayoutService) Save(ctx context.Context, page string, widgets []models.PageWidget) (models.PageLayout, error) {
+func (s *PageLayoutService) Save(ctx context.Context, page, userID string, widgets []models.PageWidget) (models.PageLayout, error) {
 	if err := validatePageWidgets(page, widgets); err != nil {
 		return models.PageLayout{}, err
 	}
 	if widgets == nil {
 		widgets = []models.PageWidget{}
 	}
-	return s.db.SavePageLayout(ctx, page, widgets)
+	return s.db.SavePageLayout(ctx, page, userID, widgets)
 }
 
 func validatePageWidgets(page string, widgets []models.PageWidget) error {

@@ -503,9 +503,13 @@ export type PageLayout = {
   updated_at?: string
 }
 
-export async function fetchPageLayout(page: string): Promise<PageLayout> {
+export async function fetchPageLayout(
+  page: string,
+  userId?: string
+): Promise<PageLayout> {
+  const query = userId ? `?user_id=${encodeURIComponent(userId)}` : ""
   const body = await get<PageLayout>(
-    `/api/page-layouts/${encodeURIComponent(page)}`
+    `/api/page-layouts/${encodeURIComponent(page)}${query}`
   )
   if (!Array.isArray(body.widgets)) throw new Error("Invalid API response")
   return body
@@ -513,11 +517,15 @@ export async function fetchPageLayout(page: string): Promise<PageLayout> {
 
 export async function savePageLayout(
   page: string,
-  widgets: PageWidget[]
+  widgets: PageWidget[],
+  userId?: string
 ): Promise<PageLayout> {
-  return send<PageLayout>("PUT", `/api/page-layouts/${encodeURIComponent(page)}`, {
-    widgets,
-  })
+  const query = userId ? `?user_id=${encodeURIComponent(userId)}` : ""
+  return send<PageLayout>(
+    "PUT",
+    `/api/page-layouts/${encodeURIComponent(page)}${query}`,
+    { widgets }
+  )
 }
 
 export async function fetchDevices(): Promise<Device[]> {

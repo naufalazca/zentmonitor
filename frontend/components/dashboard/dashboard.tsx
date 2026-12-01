@@ -1,15 +1,28 @@
 "use client"
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { RefreshCw } from "lucide-react"
 
-import { fetchDevices, type Device, type PageWidget } from "@/lib/api"
+import {
+  fetchDevices,
+  fetchUsers,
+  type Device,
+  type PageWidget,
+  type User,
+} from "@/lib/api"
 import { useSession } from "@/hooks/use-session"
 
 import { WidgetBoard } from "../base/widget-board"
 import { DeviceStats, DeviceTable, HealthWidget } from "./widgets"
 import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 import { DashboardGraph, defaultGraphConfig } from "./dashboard-graph"
 
 const labels = {
@@ -60,10 +73,48 @@ export function Dashboard() {
   const [error, setError] = useState<string | null>(null)
   const [stale, setStale] = useState(false)
   const session = useSession()
-  const canEditLayout =
-    session?.role === "superadmin" || session?.role === "manager"
+  const isSuperadmin = session?.role === "superadmin"
+  // "" means the caller's own dashboard; any other value is a user whose
+  // dashboard a superadmin is arranging for them.
+  const [targetUser, setTargetUser] = useState("")
+  const [users, setUsers] = useState<User[]>([])
   const fetching = useRef(false)
   const hasDevices = useRef(false)
+
+  const userItems = useMemo(
+    () => ({
+      self: "Dashboard saya",
+      ...Object.fromEntries(users.map((user) => [user.id, user.username])),
+    }),
+    [users]
+  )
+
+  // When a superadmin arranges another user's dashboard, the device pickers and
+  // device widgets must only see that user's corporate devices. A user without a
+  // corporate (manager/superadmin) or "self" sees everything, matching the
+  // backend's corporateScope. Otherwise the layout could reference devices the
+  // user cannot access.
+  const visibleDevices = useMemo(() => {
+    if (!targetUser) return devices
+    const corporateId = users.find((user) => user.id === targetUser)?.corporate_id
+    if (!corporateId) return devices
+    return devices.filter((device) => device.corporate_id === corporateId)
+  }, [devices, users, targetUser])
+
+  useEffect(() => {
+    if (!isSuperadmin) return
+    let active = true
+    fetchUsers()
+      .then((list) => {
+        if (active) setUsers(list)
+      })
+      .catch(() => {
+        if (active) setUsers([])
+      })
+    return () => {
+      active = false
+    }
+  }, [isSuperadmin])
 
   // Device polling lives here, not in the widgets: the stats cards and the
   // table must share one poll instead of each fetching targets + metrics.
@@ -98,8 +149,14 @@ export function Dashboard() {
 
   return (
     <WidgetBoard
-      description="Susun ulang widget sesuai kebutuhan."
-      editable={canEditLayout}
+      description={
+        isSuperadmin
+          ? "Atur tata letak dashboard untuk pengguna yang dipilih."
+          : "Susun ulang widget sesuai kebutuhan."
+      }
+      editable={isSuperadmin}
+      userId={targetUser || undefined}
+      key={targetUser || "self"}
       createWidget={(widget) =>
         widget.type === "graph"
           ? { id: newGraphId(), type: "graph", config: defaultGraphConfig }
@@ -115,7 +172,7 @@ export function Dashboard() {
           return (
             <DashboardGraph
               config={widget.config ?? defaultGraphConfig}
-              devices={devices}
+              devices={visibleDevices}
               editing={editing}
               id={widget.id}
               onConfigChange={(config) => {
@@ -126,9 +183,9 @@ export function Dashboard() {
         }
         switch (widget.type) {
           case "stats":
-            return <DeviceStats devices={devices} />
+            return <DeviceStats devices={visibleDevices} />
           case "devices":
-            return <DeviceTable devices={devices} loading={loading} />
+            return <DeviceTable devices={visibleDevices} loading={loading} />
           case "health":
             return <HealthWidget />
           default:
@@ -137,18 +194,41 @@ export function Dashboard() {
       }}
       title="Dashboard"
       toolbar={
-        <Button
-          variant="outline"
-          className="min-h-11"
-          disabled={loading}
-          onClick={() => void loadDevices()}
-        >
-          <RefreshCw
-            aria-hidden="true"
-            className={loading ? "animate-spin" : ""}
-          />
-          Muat ulang
-        </Button>
+        <>
+          {isSuperadmin && (
+            <Select
+              items={userItems}
+              value={targetUser || "self"}
+              onValueChange={(value) => {
+                setTargetUser(value === "self" ? "" : (value ?? "self"))
+              }}
+            >
+              <SelectTrigger className="min-h-11" aria-label="Pilih pengguna">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="self">Dashboard saya</SelectItem>
+                {users.map((user) => (
+                  <SelectItem key={user.id} value={user.id}>
+                    {user.username}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <Button
+            variant="outline"
+            className="min-h-11"
+            disabled={loading}
+            onClick={() => void loadDevices()}
+          >
+            <RefreshCw
+              aria-hidden="true"
+              className={loading ? "animate-spin" : ""}
+            />
+            Muat ulang
+          </Button>
+        </>
       }
       before={
         error ? (

@@ -31,6 +31,9 @@ type WidgetBoardProps = {
   repeatableTypes?: readonly string[]
   normalize?: (widgets: PageWidget[]) => PageWidget[]
   editable?: boolean
+  // userId selects whose layout this board reads/writes. Omit for the caller's
+  // own; a superadmin passes another user's id to arrange theirs.
+  userId?: string
 }
 
 // WidgetBoard owns the per-page layout (fetch, edit, reorder, save) so each page
@@ -51,6 +54,7 @@ export function WidgetBoard({
   repeatableTypes,
   normalize,
   editable = true,
+  userId,
 }: WidgetBoardProps) {
   const [saved, setSaved] = useState<PageWidget[]>([])
   const [draft, setDraft] = useState<PageWidget[]>([])
@@ -63,7 +67,7 @@ export function WidgetBoard({
   const load = useCallback(async () => {
     setLoading(true)
     try {
-      const layout = await fetchPageLayout(page)
+      const layout = await fetchPageLayout(page, userId)
       const next = normalize ? normalize(layout.widgets) : layout.widgets
       setSaved(next)
       setDraft(next)
@@ -75,7 +79,7 @@ export function WidgetBoard({
     } finally {
       setLoading(false)
     }
-  }, [page, normalize])
+  }, [page, userId, normalize])
 
   useEffect(() => {
     const initial = window.setTimeout(() => void load(), 0)
@@ -105,30 +109,34 @@ export function WidgetBoard({
   }
 
   const persist = async (next: PageWidget[]) => {
-    const version = (saveOrder.get(page) ?? 0) + 1
-    saveOrder.set(page, version)
+    const key = userId ? `${page}:${userId}` : page
+    const version = (saveOrder.get(key) ?? 0) + 1
+    saveOrder.set(key, version)
     setSaving(true)
     setSaveError(null)
     try {
-      const layout = await savePageLayout(page, next)
-      if (version !== saveOrder.get(page)) return false
+      const layout = await savePageLayout(page, next, userId)
+      if (version !== saveOrder.get(key)) return false
       setSaved(layout.widgets)
       setDraft(layout.widgets)
       return true
     } catch (reason) {
-      if (version !== saveOrder.get(page)) return false
+      if (version !== saveOrder.get(key)) return false
       setSaveError(
         reason instanceof Error ? reason.message : "Unable to save layout"
       )
       return false
     } finally {
-      if (version === saveOrder.get(page)) setSaving(false)
+      if (version === saveOrder.get(key)) setSaving(false)
     }
   }
 
   // updateWidget patches one entry. While editing the change is a draft and only
   // lands on Save; outside editing it writes that single entry back immediately
-  // so a range/interval change survives a refresh.
+  // so a range/interval change survives a refresh. A superadmin arranging
+  // another user's layout (userId set) only ever writes on Save: the graph
+  // widget prunes stale groups on view, and auto-persisting that would mutate a
+  // layout the caller is not editing.
   const updateWidget = (id: string, patch: Partial<PageWidget>) => {
     const apply = (current: PageWidget[]) =>
       current.map((widget) =>
@@ -140,7 +148,7 @@ export function WidgetBoard({
     }
     const next = apply(saved)
     setSaved(next)
-    void persist(next)
+    if (!userId) void persist(next)
   }
 
   const save = async () => {
