@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -83,36 +84,66 @@ func (s *Server) availableMetrics(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list)
 }
 
-// availabilityMetrics returns per-device uptime for one UTC day. `date` is
-// YYYY-MM-DD (default: today UTC); the window is [date, date+1d).
+// availabilityRange is the maximum span the availability endpoint accepts,
+// matching the historic daily endpoint cap. Longer spans would scan more raw
+// icmp.up rows than the ranges this UI offers.
+const availabilityRange = 30 * 24 * time.Hour
+
+// availabilityMetrics returns a downtime breakdown over [from,to). Both bounds
+// are browser-local ISO-8601 timestamps with offset; they are normalized to UTC
+// here so the rest of the pipeline works in one timezone (DST days included).
 func (s *Server) availabilityMetrics(w http.ResponseWriter, r *http.Request) {
-	date := r.URL.Query().Get("date")
-	from, to, err := dayRange(date, time.Now().UTC())
+	q := r.URL.Query()
+	from, to, err := parseAvailabilityRange(q.Get("from"), q.Get("to"))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid date")
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	list, err := s.Metrics.Availability(r.Context(), corporateScope(r), from, to)
+	// The future has not happened yet, so it must not be reported as unknown.
+	// Clamp the upper bound to now; a partial "today" then shows only elapsed
+	// time instead of counting the rest of the day as a collection gap.
+	to = clampToNow(to, time.Now().UTC())
+	if !to.After(from) {
+		writeError(w, http.StatusBadRequest, "range has not started yet")
+		return
+	}
+	report, err := s.Metrics.Availability(r.Context(), corporateScope(r), from, to)
 	if err != nil {
 		writeServiceError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, list)
+	writeJSON(w, http.StatusOK, report)
 }
 
-// dayRange parses an optional YYYY-MM-DD date into its UTC [start, next-day)
-// window. Empty means "today" (the date part of now). A date is parsed as a
-// calendar day, not an instant, so it is NOT parseTime (RFC3339).
-func dayRange(date string, now time.Time) (time.Time, time.Time, error) {
-	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
-	if date != "" {
-		d, err := time.Parse("2006-01-02", date)
-		if err != nil {
-			return time.Time{}, time.Time{}, err
-		}
-		start = d.UTC()
+// clampToNow caps an upper bound at now so a range that reaches into the future
+// is measured only up to the present. Future time is "not yet observed", not a
+// collection gap, and must not inflate unknown duration or depress coverage.
+func clampToNow(to, now time.Time) time.Time {
+	if to.After(now) {
+		return now
 	}
-	return start, start.AddDate(0, 0, 1), nil
+	return to
+}
+
+// parseAvailabilityRange validates the browser-local ISO-8601 bounds and returns
+// them normalized to UTC. Errors are written straight to the client as 400s.
+func parseAvailabilityRange(rawFrom, rawTo string) (time.Time, time.Time, error) {
+	from, err := parseTime(rawFrom)
+	if err != nil || from.IsZero() {
+		return time.Time{}, time.Time{}, errors.New("invalid from")
+	}
+	to, err := parseTime(rawTo)
+	if err != nil || to.IsZero() {
+		return time.Time{}, time.Time{}, errors.New("invalid to")
+	}
+	from, to = from.UTC(), to.UTC()
+	if !to.After(from) {
+		return time.Time{}, time.Time{}, errors.New("to must be after from")
+	}
+	if to.Sub(from) > availabilityRange {
+		return time.Time{}, time.Time{}, errors.New("range exceeds 30 days")
+	}
+	return from, to, nil
 }
 
 func (s *Server) latestMetrics(w http.ResponseWriter, r *http.Request) {

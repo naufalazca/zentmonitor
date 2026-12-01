@@ -138,7 +138,10 @@ function clearAuth() {
   window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
 }
 
-export async function login(username: string, password: string): Promise<Session> {
+export async function login(
+  username: string,
+  password: string
+): Promise<Session> {
   const response = await fetch(`${baseUrl}/api/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -300,23 +303,56 @@ export async function fetchAvailableMetrics(
   return body as MetricGroup[]
 }
 
-export type DailyAvailability = {
-  target_id: string
-  day: string
-  up_ratio: number
-  availability_pct: number
-  samples: number
+// AvailabilitySummary is device-time: durations add across devices, so the
+// aggregate is seconds of one device being up/down, not an average of percents.
+export type AvailabilitySummary = {
+  up_seconds: number
+  down_seconds: number
+  unknown_seconds: number
+  observed_seconds: number
+  coverage_pct: number
+  // Null when nothing was observed (no samples to judge downtime).
+  downtime_pct: number | null
 }
 
-// fetchAvailability returns per-device uptime for one UTC day. `date` is
-// YYYY-MM-DD; omit it for today.
+export type TargetAvailability = AvailabilitySummary & {
+  target_id: string
+  name: string
+  host: string
+  kind: TargetKind
+}
+
+export type AvailabilityReport = {
+  from: string
+  to: string
+  range_seconds: number
+  devices: TargetAvailability[]
+  total: AvailabilitySummary
+}
+
+export type AvailabilityParams = {
+  // ISO-8601 timestamps with offset, already converted to the browser's zone.
+  from: string
+  to: string
+}
+
+// fetchAvailability returns the backend-computed downtime breakdown for a time
+// range. All aggregation happens server-side; the UI only renders it.
 export async function fetchAvailability(
-  date?: string
-): Promise<DailyAvailability[]> {
-  const query = date ? `?date=${encodeURIComponent(date)}` : ""
-  const body = await get<unknown>(`/api/metrics/availability${query}`)
-  if (!Array.isArray(body)) throw new Error("Invalid API response")
-  return body as DailyAvailability[]
+  params: AvailabilityParams
+): Promise<AvailabilityReport> {
+  const query = new URLSearchParams({ from: params.from, to: params.to })
+  const body = await get<unknown>(
+    `/api/metrics/availability?${query.toString()}`
+  )
+  if (
+    !body ||
+    typeof body !== "object" ||
+    !Array.isArray((body as { devices?: unknown }).devices)
+  ) {
+    throw new Error("Invalid API response")
+  }
+  return body as AvailabilityReport
 }
 
 export type MetricsResponse = {
@@ -357,7 +393,11 @@ export async function fetchMetrics(params: {
   }
   const response = await sendRaw("GET", `/api/metrics?${query.toString()}`)
   const body: unknown = await response.json().catch(() => null)
-  if (!body || typeof body !== "object" || !Array.isArray((body as { points?: unknown }).points)) {
+  if (
+    !body ||
+    typeof body !== "object" ||
+    !Array.isArray((body as { points?: unknown }).points)
+  ) {
     throw new Error("Invalid API response")
   }
   const payload = body as { points: Metric[]; stats?: SeriesStat[] }
@@ -431,7 +471,10 @@ export async function createCorporate(name: string): Promise<Corporate> {
   return send<Corporate>("POST", "/api/corporates", { name })
 }
 
-export async function updateCorporate(id: string, name: string): Promise<Corporate> {
+export async function updateCorporate(
+  id: string,
+  name: string
+): Promise<Corporate> {
   return send<Corporate>("PUT", `/api/corporates/${encodeURIComponent(id)}`, {
     name,
   })

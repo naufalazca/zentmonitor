@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"time"
 
@@ -145,81 +146,277 @@ func effectiveBucket(from, to time.Time, requested int) int64 {
 	return minBucket
 }
 
-// DailyAvailability is one device's uptime fraction for one UTC day, derived
-// from icmp.up samples (value is strictly 0/1, so avg is the uptime fraction).
-// It is not a Metric: there is no per-series value, just a day aggregate, so it
-// bypasses withDisplay.
-type DailyAvailability struct {
-	TargetID        string    `json:"target_id"`
-	Day             time.Time `json:"day"`
-	UpRatio         float64   `json:"up_ratio"`
-	AvailabilityPct float64   `json:"availability_pct"`
-	Samples         int       `json:"samples"`
+// Availability interval: a sample's 0/1 state holds until the next sample but
+// never longer than 2x the target's current interval. Beyond that the gap is
+// unknown, because a poll that never wrote a row cannot be distinguished from
+// an outage. After the last sample the rest of the range is unknown too.
+//
+// Target interval history is not stored, so target.IntervalSeconds is only a
+// heuristic: if the cadence changed, a gap may be misclassified. Callers must
+// treat unknown as "not observed", never as up or down.
+const (
+	defaultAvailabilityInterval = 300 * time.Second
+	availabilityGapFactor       = 2
+)
+
+// AvailabilitySummary is device-time: durations add up across devices, so the
+// aggregate is "seconds of one device being up/down", not an average of percents.
+type AvailabilitySummary struct {
+	UpSeconds       int64    `json:"up_seconds"`
+	DownSeconds     int64    `json:"down_seconds"`
+	UnknownSeconds  int64    `json:"unknown_seconds"`
+	ObservedSeconds int64    `json:"observed_seconds"`
+	CoveragePct     float64  `json:"coverage_pct"`
+	DowntimePct     *float64 `json:"downtime_pct"`
 }
 
-// DailyAvailability groups icmp.up samples per target per UTC day over [from,to].
-// corporateID, when set, scopes to one corporate's targets (client role); an
-// empty id reads every target (global roles). The window is capped by maxRange
-// so a bad caller cannot scan all history. Script targets never emit icmp.up, so
-// they drop out naturally.
-func (s *DB) DailyAvailability(ctx context.Context, corporateID string, from, to time.Time) ([]DailyAvailability, error) {
-	if to.IsZero() {
-		to = time.Now()
+// TargetAvailability is one device's status breakdown over the range plus the
+// metadata the UI needs to render it without a second target fetch.
+type TargetAvailability struct {
+	TargetID string `json:"target_id"`
+	Name     string `json:"name"`
+	Host     string `json:"host"`
+	Kind     string `json:"kind"`
+	AvailabilitySummary
+}
+
+// AvailabilityReport is the full range response. RangeSeconds is wall-clock
+// range length; summary coverage divides observed device-time by
+// RangeSeconds * len(Devices).
+type AvailabilityReport struct {
+	From         time.Time            `json:"from"`
+	To           time.Time            `json:"to"`
+	RangeSeconds int64                `json:"range_seconds"`
+	Devices      []TargetAvailability `json:"devices"`
+	Total        AvailabilitySummary  `json:"total"`
+}
+
+type upSample struct {
+	ts time.Time
+	up bool
+}
+
+// Availability segments icmp.up samples over [from,to) for every target in
+// scope, including targets with no samples (full unknown). corporateID scopes
+// both the target list and the metric rows, so metadata cannot leak across
+// corporates. The caller already validates/caps the range.
+func (s *DB) Availability(ctx context.Context, corporateID string, from, to time.Time) (AvailabilityReport, error) {
+	report := AvailabilityReport{From: from.UTC(), To: to.UTC()}
+	if !to.After(from) {
+		return report, nil
 	}
-	if from.IsZero() {
-		from = to.Add(-defaultRange)
+	report.RangeSeconds = int64(to.Sub(from) / time.Second)
+	report.Devices = make([]TargetAvailability, 0)
+
+	targets, err := s.listTargets(ctx, corporateID)
+	if err != nil {
+		return report, err
 	}
-	if to.Sub(from) > maxRange {
-		from = to.Add(-maxRange)
+	if len(targets) == 0 {
+		return report, nil
 	}
 
-	query, scoped := dailyAvailabilityQuery(corporateID)
+	query, scoped := availabilitySamplesQuery(corporateID)
 	args := []any{from, to}
 	if scoped {
 		args = append(args, corporateID)
 	}
-
 	rows, err := s.pool.Query(ctx, query, args...)
 	if err != nil {
-		return nil, err
+		return report, err
 	}
 	defer rows.Close()
 
-	out := make([]DailyAvailability, 0)
+	byTarget := make(map[string][]upSample)
 	for rows.Next() {
-		var a DailyAvailability
-		if err := rows.Scan(&a.TargetID, &a.Day, &a.UpRatio, &a.Samples); err != nil {
-			return nil, err
+		var id string
+		var ts time.Time
+		var value float64
+		if err := rows.Scan(&id, &ts, &value); err != nil {
+			return report, err
 		}
-		a.AvailabilityPct = a.UpRatio * 100
-		out = append(out, a)
+		byTarget[id] = append(byTarget[id], upSample{ts: ts, up: value >= 0.5})
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return report, err
+	}
+
+	for _, t := range targets {
+		samples := normalizeSamples(byTarget[t.ID])
+		up, down := segmentStatus(samples, from, to, availabilityInterval(t))
+		upSec := int64(up / time.Second)
+		downSec := int64(down / time.Second)
+		observed := upSec + downSec
+		unknown := report.RangeSeconds - observed
+		if unknown < 0 {
+			unknown = 0
+		}
+		a := TargetAvailability{
+			TargetID: t.ID,
+			Name:     t.Name,
+			Host:     targetHost(t),
+			Kind:     string(t.Kind),
+			AvailabilitySummary: AvailabilitySummary{
+				UpSeconds:       upSec,
+				DownSeconds:     downSec,
+				UnknownSeconds:  unknown,
+				ObservedSeconds: observed,
+				CoveragePct:     percent(observed, report.RangeSeconds),
+				DowntimePct:     downtimePercent(upSec, downSec),
+			},
+		}
+		report.Devices = append(report.Devices, a)
+		report.Total.UpSeconds += a.UpSeconds
+		report.Total.DownSeconds += a.DownSeconds
+		report.Total.UnknownSeconds += a.UnknownSeconds
+		report.Total.ObservedSeconds += a.ObservedSeconds
+	}
+	devTotal := report.RangeSeconds * int64(len(report.Devices))
+	report.Total.CoveragePct = percent(report.Total.ObservedSeconds, devTotal)
+	report.Total.DowntimePct = downtimePercent(report.Total.UpSeconds, report.Total.DownSeconds)
+	return report, nil
 }
 
-// dailyAvailabilityQuery builds the per-day icmp.up aggregate. scoped=true means
-// the caller must bind corporateID as $3 (target_id subquery), matching the
-// corporateScope pattern used elsewhere. $1/$2 are always from/to.
-func dailyAvailabilityQuery(corporateID string) (string, bool) {
+// availabilitySamplesQuery fetches one sample before `from` per target (to
+// establish the initial state at the range boundary) plus every in-range sample.
+// The union is ordered per target so the Go segmenter sees a timeline. $1/$2 are
+// from/to, $3 is corporateID when scoped.
+func availabilitySamplesQuery(corporateID string) (string, bool) {
 	scope := ""
 	scoped := corporateID != ""
 	if scoped {
-		scope = "\n\t\t  AND target_id IN (SELECT id FROM targets WHERE corporate_id = $3::uuid)"
+		scope = "\n\t\t\t  AND target_id IN (SELECT id FROM targets WHERE corporate_id = $3::uuid)"
 	}
-	// Truncate in UTC, not the DB session timezone: a non-UTC session would
-	// split a single UTC day at the local midnight into two buckets, yielding
-	// two rows per target for one calendar day. AT TIME ZONE round-trips back to
-	// a timestamptz (UTC midnight) and works on every PG version.
 	return fmt.Sprintf(`
-		SELECT target_id,
-		       date_trunc('day', ts AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS day,
-		       round(avg(value)::numeric, 4)::float8 AS up_ratio,
-		       count(*) AS samples
+		SELECT target_id, ts, value FROM (
+			SELECT DISTINCT ON (target_id) target_id, ts, value
+			FROM metrics
+			WHERE metric = 'icmp.up'
+			  AND ts < $1::timestamptz%s
+			ORDER BY target_id, ts DESC
+		) prior
+		UNION ALL
+		SELECT target_id, ts, value
 		FROM metrics
 		WHERE metric = 'icmp.up'
 		  AND ts >= $1::timestamptz AND ts < $2::timestamptz%s
-		GROUP BY target_id, day
-		ORDER BY day, target_id`, scope), scoped
+		ORDER BY target_id, ts`, scope, scope), scoped
+}
+
+// normalizeSamples sorts by time and drops duplicate timestamps (keeping the
+// last value), so the segmenter can assume a strictly increasing timeline.
+func normalizeSamples(samples []upSample) []upSample {
+	if len(samples) < 2 {
+		return samples
+	}
+	sort.SliceStable(samples, func(i, j int) bool { return samples[i].ts.Before(samples[j].ts) })
+	out := samples[:1]
+	for _, s := range samples[1:] {
+		if s.ts.Equal(out[len(out)-1].ts) {
+			out[len(out)-1] = s
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// segmentStatus walks the sample timeline and returns how long the device was
+// up and down inside [from,to). Every part not covered by a sample within
+// 2x interval is left out; the caller derives unknown as range - up - down.
+func segmentStatus(samples []upSample, from, to time.Time, interval time.Duration) (up, down time.Duration) {
+	if !to.After(from) {
+		return 0, 0
+	}
+	if interval <= 0 {
+		interval = defaultAvailabilityInterval
+	}
+	maxGap := time.Duration(availabilityGapFactor) * interval
+	cursor := from
+	for i, s := range samples {
+		start := s.ts
+		if start.Before(from) {
+			start = from
+		}
+		// No sample exists before the range and the first observation is up:
+		// attribute the leading gap to up instead of unknown. A device that is
+		// healthy now should read as 100% for the day, not lose its bar to the
+		// minutes before polling/data started. Only backfill up — never invent
+		// downtime for an unobserved leading window.
+		if i == 0 && s.up {
+			start = from
+		}
+		if !start.Before(to) {
+			break
+		}
+		end := s.ts.Add(maxGap)
+		if end.After(to) {
+			end = to
+		}
+		if i+1 < len(samples) {
+			if next := samples[i+1].ts; next.Before(end) {
+				end = next
+			}
+		} else if s.up {
+			// Last observation is up and nothing follows: extend to the range end
+			// so a device that is healthy now reads as 100% instead of losing its
+			// bar to the lag since the final poll. Never extend down this way —
+			// a silent device must stay capped at 2x and then unknown.
+			end = to
+		}
+		if start.Before(cursor) {
+			start = cursor
+		}
+		if !end.After(start) {
+			continue
+		}
+		if s.up {
+			up += end.Sub(start)
+		} else {
+			down += end.Sub(start)
+		}
+		cursor = end
+	}
+	return up, down
+}
+
+// availabilityInterval uses the cadence the poller actually applies.
+func availabilityInterval(t Target) time.Duration {
+	if t.IntervalSeconds <= 0 {
+		return defaultAvailabilityInterval
+	}
+	return time.Duration(t.IntervalSeconds) * time.Second
+}
+
+// targetHost extracts the configured host (icmp/snmp). Script targets have none.
+func targetHost(t Target) string {
+	var cfg struct {
+		Host string `json:"host"`
+	}
+	if len(t.Config) > 0 {
+		_ = json.Unmarshal(t.Config, &cfg)
+	}
+	return cfg.Host
+}
+
+// percent rounds to two decimals; only percentages are rounded, durations stay
+// integer seconds.
+func percent(part, whole int64) float64 {
+	if whole <= 0 {
+		return 0
+	}
+	return math.Round(float64(part)/float64(whole)*10000) / 100
+}
+
+// downtimePercent divides by observed time only, so unknown time is excluded.
+// Null when nothing was observed instead of a misleading 0%.
+func downtimePercent(up, down int64) *float64 {
+	observed := up + down
+	if observed <= 0 {
+		return nil
+	}
+	v := math.Round(float64(down)/float64(observed)*10000) / 100
+	return &v
 }
 
 func (s *DB) QueryMetrics(ctx context.Context, f MetricFilter) ([]Metric, error) {

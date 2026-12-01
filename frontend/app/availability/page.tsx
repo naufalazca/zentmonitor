@@ -1,7 +1,13 @@
 "use client"
 
-import { CircleCheck, CircleX, RefreshCw, TriangleAlert } from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import {
+  CircleAlert,
+  CircleCheck,
+  CircleX,
+  RefreshCw,
+  TriangleAlert,
+} from "lucide-react"
+import { useCallback, useEffect, useRef, useState } from "react"
 
 import { Alert } from "@/components/ui/alert"
 import { AuthGuard } from "@/components/base/auth-guard"
@@ -10,16 +16,16 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
   fetchAvailability,
-  fetchDevices,
-  type DailyAvailability,
-  type Device,
+  type AvailabilityReport,
+  type TargetAvailability,
 } from "@/lib/api"
 
 type Tone = "up" | "warn" | "down"
 
-function toneOf(pct: number): Tone {
-  if (pct >= 99.5) return "up"
-  if (pct >= 95) return "warn"
+function toneOf(downtimePct: number | null): Tone {
+  if (downtimePct === null) return "warn"
+  if (downtimePct <= 0.5) return "up"
+  if (downtimePct <= 5) return "warn"
   return "down"
 }
 
@@ -27,12 +33,6 @@ const toneText: Record<Tone, string> = {
   up: "text-success",
   warn: "text-warning",
   down: "text-destructive",
-}
-
-const toneBar: Record<Tone, string> = {
-  up: "bg-success",
-  warn: "bg-warning",
-  down: "bg-destructive",
 }
 
 const toneDot: Record<Tone, string> = {
@@ -47,66 +47,87 @@ function statusLabel(tone: Tone) {
   return "Gangguan"
 }
 
-// countryFlag turns an ISO 3166-1 alpha-2 code into its regional-indicator
-// emoji flag (ID -> 🇮🇩). No asset, no dependency; unknown/invalid codes yield "".
-function countryFlag(code: string) {
-  const cc = code.trim().toUpperCase()
-  if (!/^[A-Z]{2}$/.test(cc)) return ""
-  return String.fromCodePoint(
-    ...[...cc].map((c) => 0x1f1e6 + c.charCodeAt(0) - 65)
-  )
-}
-
 function todayLocalInput() {
   const now = new Date()
   const offset = now.getTimezoneOffset() * 60000
   return new Date(now.getTime() - offset).toISOString().slice(0, 10)
 }
 
+// ISO timestamp for local midnight `days` after the given YYYY-MM-DD date.
+// Built with the local Date constructor so DST days keep their real length
+// (23/25h) instead of assuming 24h; toISOString then carries the offset.
+function localDayBoundary(date: string, days: number): string {
+  const [year, month, day] = date.split("-").map(Number)
+  const local = new Date(year, month - 1, day + days, 0, 0, 0, 0)
+  return local.toISOString()
+}
+
 function formatDate(value: string) {
-  if (!value) return "Hari ini"
-  return new Date(`${value}T00:00:00`).toLocaleDateString("id-ID", {
-    weekday: "long",
+  const [year, month, day] = value.split("-").map(Number)
+  return new Date(year, month - 1, day).toLocaleDateString("id-ID", {
     day: "numeric",
-    month: "long",
+    month: "short",
     year: "numeric",
   })
 }
 
-type Merged = {
-  targetId: string
-  name: string
-  host: string
-  kind: string
-  samples: number
-  pct: number
-  asn: string
-  asName: string
-  asDomain: string
-  countryCode: string
-  country: string
+// formatDuration renders whole seconds as the largest useful units.
+function formatDuration(seconds: number) {
+  if (seconds <= 0) return "0 dtk"
+  const days = Math.floor(seconds / 86400)
+  const hours = Math.floor((seconds % 86400) / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  const secs = seconds % 60
+  const parts: string[] = []
+  if (days) parts.push(`${days} hari`)
+  if (hours) parts.push(`${hours} jam`)
+  if (minutes) parts.push(`${minutes} mnt`)
+  if (!days && !hours && secs) parts.push(`${secs} dtk`)
+  return parts.join(" ")
 }
 
-function HeartbeatBar({ pct }: { pct: number }) {
-  const tone = toneOf(pct)
-  const width = Math.max(0, Math.min(100, pct))
+function formatPct(value: number | null) {
+  return value === null ? "—" : `${value.toFixed(2)}%`
+}
+
+// uptimePct is the headline metric: up / (up + down). Null when nothing was
+// observed. A healthy device reads 100%, matching the green tone.
+function uptimePct(downtimePct: number | null): number | null {
+  return downtimePct === null ? null : 100 - downtimePct
+}
+
+function timezoneLabel() {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || "lokal"
+}
+
+// UsageBar shows each device's range split into up/down/unknown. Widths are
+// device-time fractions of the queried range, so the bar matches the numbers.
+function UsageBar({
+  row,
+  rangeSeconds,
+}: {
+  row: TargetAvailability
+  rangeSeconds: number
+}) {
+  const total = Math.max(rangeSeconds, 1)
+  const pct = (seconds: number) => `${(seconds / total) * 100}%`
   return (
     <div
       aria-hidden="true"
-      className="relative h-3 w-full overflow-hidden rounded-full bg-destructive/25"
-      title={`${pct.toFixed(2)}% tersedia`}
+      className="flex h-3 w-full overflow-hidden rounded-full bg-muted"
+      title={`${formatDuration(row.up_seconds)} up · ${formatDuration(row.down_seconds)} down · ${formatDuration(row.unknown_seconds)} unknown`}
     >
+      <div className="bg-success" style={{ width: pct(row.up_seconds) }} />
       <div
-        className={`absolute inset-y-0 left-0 rounded-full ${toneBar[tone]}`}
-        style={{ width: `${width}%` }}
+        className="bg-destructive"
+        style={{ width: pct(row.down_seconds) }}
       />
-      {/* Tick texture gives the segmented uptime-bar look without implying an
-          order we do not have (we only know the ratio, not the timeline). */}
       <div
-        className="absolute inset-0 opacity-30"
+        className="bg-muted-foreground/30"
         style={{
+          width: pct(row.unknown_seconds),
           backgroundImage:
-            "repeating-linear-gradient(90deg, transparent 0 5px, var(--background) 5px 6px)",
+            "repeating-linear-gradient(45deg, transparent 0 3px, var(--background) 3px 4px)",
         }}
       />
     </div>
@@ -114,82 +135,44 @@ function HeartbeatBar({ pct }: { pct: number }) {
 }
 
 function AvailabilityContent() {
-  const [date, setDate] = useState(todayLocalInput)
-  const [rows, setRows] = useState<DailyAvailability[]>([])
-  const [devices, setDevices] = useState<Device[]>([])
+  const [startDate, setStartDate] = useState(todayLocalInput)
+  const [endDate, setEndDate] = useState(todayLocalInput)
+  const [report, setReport] = useState<AvailabilityReport | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const fetching = useRef(false)
 
   const load = useCallback(async () => {
+    if (startDate > endDate) {
+      setError("Tanggal awal harus sebelum atau sama dengan tanggal akhir.")
+      setLoading(false)
+      return
+    }
     if (fetching.current) return
     fetching.current = true
     setError("")
     try {
-      const [availability, list] = await Promise.all([
-        fetchAvailability(date || todayLocalInput()),
-        fetchDevices(),
-      ])
-      setRows(availability)
-      setDevices(list)
+      const data = await fetchAvailability({
+        from: localDayBoundary(startDate, 0),
+        to: localDayBoundary(endDate, 1),
+      })
+      setReport(data)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Request failed")
     } finally {
       setLoading(false)
       fetching.current = false
     }
-  }, [date])
+  }, [startDate, endDate])
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0)
     return () => window.clearTimeout(timer)
   }, [load])
 
-  const table = useMemo<Merged[]>(() => {
-    const deviceById = new Map(devices.map((device) => [device.id, device]))
-    // Merge by target so a single-day view always shows one row per device,
-    // even if the backend returns more than one day bucket (samples-weight the
-    // ratio so the merged pct stays correct).
-    const acc = new Map<string, Merged>()
-    for (const row of rows) {
-      const device = deviceById.get(row.target_id)
-      const prev = acc.get(row.target_id)
-      const samples = (prev?.samples ?? 0) + row.samples
-      const weighted =
-        samples > 0
-          ? ((prev?.pct ?? 0) * (prev?.samples ?? 0) +
-              row.up_ratio * 100 * row.samples) /
-            samples
-          : 0
-      acc.set(row.target_id, {
-        targetId: row.target_id,
-        name: device?.name ?? row.target_id,
-        host: String(device?.config?.host ?? ""),
-        kind: device?.kind ?? "",
-        samples,
-        pct: weighted,
-        asn: device?.ip_asn ?? "",
-        asName: device?.as_name ?? "",
-        asDomain: device?.as_domain ?? "",
-        countryCode: device?.country_code ?? "",
-        country: device?.country ?? "",
-      })
-    }
-    return [...acc.values()].sort((a, b) => {
-      if (a.pct !== b.pct) return a.pct - b.pct
-      return a.name.localeCompare(b.name)
-    })
-  }, [rows, devices])
-
-  const summary = useMemo(() => {
-    if (table.length === 0) return { avg: 0, down: 0, total: 0 }
-    const avg =
-      table.reduce((sum, row) => sum + row.pct, 0) / table.length
-    const down = table.filter((row) => toneOf(row.pct) !== "up").length
-    return { avg, down, total: table.length }
-  }, [table])
-
-  const overallTone = table.length === 0 ? "warn" : toneOf(summary.avg)
+  const devices = report?.devices ?? []
+  const total = report?.total
+  const overallTone = toneOf(total?.downtime_pct ?? null)
 
   return (
     <PageLayout>
@@ -197,14 +180,26 @@ function AvailabilityContent() {
         actions={
           <>
             <Input
-              aria-label="Tanggal"
-              className="w-[180px]"
-              max={todayLocalInput()}
+              aria-label="Tanggal awal"
+              className="w-[150px]"
+              max={endDate}
               type="date"
-              value={date}
+              value={startDate}
               onChange={(event) => {
                 setLoading(true)
-                setDate(event.target.value)
+                setStartDate(event.target.value)
+              }}
+            />
+            <Input
+              aria-label="Tanggal akhir"
+              className="w-[150px]"
+              min={startDate}
+              max={todayLocalInput()}
+              type="date"
+              value={endDate}
+              onChange={(event) => {
+                setLoading(true)
+                setEndDate(event.target.value)
               }}
             />
             <Button
@@ -217,60 +212,102 @@ function AvailabilityContent() {
             </Button>
           </>
         }
-        description={`Ketersediaan harian per device, dihitung dari sampel icmp.up (UTC) · ${formatDate(date)}.`}
+        description={`Ringkasan downtime per device dari sampel icmp.up · ${formatDate(startDate)} – ${formatDate(endDate)} · zona waktu ${timezoneLabel()}.`}
         title="Ketersediaan"
       />
       {error ? <Alert variant="destructive">{error}</Alert> : null}
 
       {loading ? (
-        <div className="rounded-xl bg-card border border-border p-6 text-center text-sm text-muted-foreground">
+        <div className="rounded-xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">
           Memuat ketersediaan…
         </div>
-      ) : table.length === 0 ? (
-        <div className="rounded-xl bg-card border border-border p-8 text-center">
-          <p className="font-medium">Belum ada data ketersediaan</p>
+      ) : devices.length === 0 ? (
+        <div className="rounded-xl border border-border bg-card p-8 text-center">
+          <p className="font-medium">Belum ada device</p>
           <p className="mt-2 text-sm text-muted-foreground">
-            Tidak ada sampel icmp.up pada tanggal ini.
+            Tidak ada device dalam cakupan pada rentang ini.
           </p>
         </div>
       ) : (
-        <div className="mx-auto w-full max-w-3xl space-y-6">
-          <section
-            aria-live="polite"
-            className="flex items-center gap-4 rounded-xl bg-card border border-border px-6 py-5"
-          >
-            <span
-              className={`size-3 shrink-0 rounded-full ${toneDot[overallTone]}`}
-            />
-            <div className="min-w-0 flex-1">
-              <p className="font-semibold">
-                {summary.down === 0 ? "Semua sistem operasional" : `${summary.down} device terganggu`}
-              </p>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                {summary.total} device dipantau · rata-rata{" "}
-                {summary.avg.toFixed(2)}%
-              </p>
-            </div>
-            {overallTone === "up" ? (
-              <CircleCheck aria-hidden="true" className="size-6 text-success" />
-            ) : overallTone === "warn" ? (
-              <TriangleAlert aria-hidden="true" className="size-6 text-warning" />
-            ) : (
-              <CircleX aria-hidden="true" className="size-6 text-destructive" />
-            )}
-          </section>
+        <div className="mx-auto w-full max-w-6xl space-y-6">
+          {total ? (
+            <section
+              aria-live="polite"
+              className="flex items-center gap-4 rounded-xl border border-border bg-card px-6 py-5"
+            >
+              <span
+                className={`size-3 shrink-0 rounded-full ${toneDot[overallTone]}`}
+              />
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">
+                  {total.down_seconds === 0
+                    ? "Tidak ada downtime teramati"
+                    : `Total downtime ${formatDuration(total.down_seconds)}`}
+                </p>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {devices.length} device · uptime{" "}
+                  {formatPct(uptimePct(total.downtime_pct))} · unknown{" "}
+                  {formatDuration(total.unknown_seconds)}
+                </p>
+              </div>
+              {overallTone === "up" ? (
+                <CircleCheck
+                  aria-hidden="true"
+                  className="size-6 text-success"
+                />
+              ) : overallTone === "warn" ? (
+                <TriangleAlert
+                  aria-hidden="true"
+                  className="size-6 text-warning"
+                />
+              ) : (
+                <CircleX
+                  aria-hidden="true"
+                  className="size-6 text-destructive"
+                />
+              )}
+            </section>
+          ) : null}
 
-          <ul className="space-y-3">
-            {table.map((row) => {
-              const tone = toneOf(row.pct)
+          <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+            {devices.map((row) => {
+              const tone = toneOf(row.downtime_pct)
+              // Script devices never emit icmp.up, so availability cannot be
+              // derived. Show an explicit "not monitorable" notice instead of a
+              // misleading all-unknown downtime card.
+              if (row.kind === "script") {
+                return (
+                  <li
+                    className="flex flex-col rounded-xl border border-dashed border-border bg-card/50 p-5"
+                    key={row.target_id}
+                  >
+                    <div className="flex items-start gap-3">
+                      <CircleAlert
+                        aria-hidden="true"
+                        className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-medium">{row.name}</p>
+                        <p className="truncate font-mono text-xs text-muted-foreground">
+                          script
+                        </p>
+                      </div>
+                    </div>
+                    <p className="mt-4 text-sm text-muted-foreground">
+                      Device bersistem script saat ini belum dapat termonitor
+                      ketersediaannya.
+                    </p>
+                  </li>
+                )
+              }
               return (
                 <li
-                  className="rounded-xl bg-card border border-border px-5 py-4 transition-colors hover:border-primary/40"
-                  key={row.targetId}
+                  className="flex flex-col rounded-xl border border-border bg-card p-5 transition-colors hover:border-primary/40"
+                  key={row.target_id}
                 >
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-start gap-3">
                     <span
-                      className={`size-2.5 shrink-0 rounded-full ${toneDot[tone]}`}
+                      className={`mt-1.5 size-2.5 shrink-0 rounded-full ${toneDot[tone]}`}
                     />
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-medium">{row.name}</p>
@@ -278,37 +315,48 @@ function AvailabilityContent() {
                         {row.host || "—"}
                         {row.kind ? ` · ${row.kind}` : ""}
                       </p>
-                      {(row.asn || row.country) && (
-                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                          {[row.asn, countryFlag(row.countryCode)]
-                            .filter(Boolean)
-                            .join(" · ")}
-                          {row.asName ? (
-                            <span className="text-muted-foreground/70">
-                              {row.asn || row.countryCode ? " — " : ""}
-                              {row.asName}
-                            </span>
-                          ) : null}
-                        </p>
-                      )}
                     </div>
                     <div className="text-right">
                       <p
-                        className={`font-mono text-lg font-semibold tabular-nums ${toneText[tone]}`}
+                        className={`font-mono text-xl leading-none font-semibold tabular-nums ${toneText[tone]}`}
                       >
-                        {row.pct.toFixed(2)}%
+                        {formatPct(uptimePct(row.downtime_pct))}
                       </p>
-                      <p className="text-[11px] text-muted-foreground">
+                      <p className="mt-1 text-[11px] text-muted-foreground">
                         {statusLabel(tone)}
                       </p>
                     </div>
                   </div>
-                  <div className="mt-3 flex items-center gap-3">
-                    <HeartbeatBar pct={row.pct} />
-                    <span className="shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
-                      {row.samples}
-                    </span>
+
+                  <div className="mt-4">
+                    <UsageBar
+                      row={row}
+                      rangeSeconds={report?.range_seconds ?? 1}
+                    />
                   </div>
+
+                  <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                    <div className="flex items-baseline justify-between">
+                      <dt className="text-muted-foreground">Down</dt>
+                      <dd className="font-mono tabular-nums">
+                        {formatDuration(row.down_seconds)}
+                      </dd>
+                    </div>
+                    <div className="flex items-baseline justify-between">
+                      <dt className="text-muted-foreground">Up</dt>
+                      <dd className="font-mono tabular-nums">
+                        {formatDuration(row.up_seconds)}
+                      </dd>
+                    </div>
+                    <div className="col-span-2 flex items-baseline justify-between border-t border-border/60 pt-2">
+                      <dt className="text-muted-foreground">
+                        Unknown (celah data)
+                      </dt>
+                      <dd className="font-mono tabular-nums">
+                        {formatDuration(row.unknown_seconds)}
+                      </dd>
+                    </div>
+                  </dl>
                 </li>
               )
             })}

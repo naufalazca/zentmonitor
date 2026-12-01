@@ -6,41 +6,139 @@ import (
 	"time"
 )
 
-// The availability aggregate is the source of truth for uptime; it must run on
-// plain PG and Timescale (date_trunc/avg both do), always filter to icmp.up, and
-// group per UTC day. Corporate scope must fold in as the subquery a client
-// cannot bypass.
-func TestDailyAvailabilityQuery(t *testing.T) {
-	q, scoped := dailyAvailabilityQuery("")
+// The availability sample query must fetch the last sample before the range
+// (initial state), all in-range samples, filter to icmp.up, use an exclusive
+// upper bound, and fold corporate scope into both halves so metadata and rows
+// stay inside one corporate.
+func TestAvailabilitySamplesQuery(t *testing.T) {
+	q, scoped := availabilitySamplesQuery("")
 	if scoped {
 		t.Fatal("no corporate id must not scope")
 	}
+	lower := strings.ToLower(q)
 	for _, want := range []string{
 		"metric = 'icmp.up'",
-		"date_trunc('day', ts at time zone 'utc')",
-		"group by target_id, day",
+		"ts < $1::timestamptz",
 		"ts >= $1::timestamptz and ts < $2::timestamptz",
+		"distinct on (target_id)",
+		"order by target_id, ts desc",
 	} {
-		if !strings.Contains(strings.ToLower(q), strings.ToLower(want)) {
+		if !strings.Contains(lower, want) {
 			t.Fatalf("query missing %q:\n%s", want, q)
 		}
 	}
-	// Truncation must be pinned to UTC and the upper bound exclusive, or a
-	// non-UTC session / a sample at next-midnight splits one day into two rows
-	// for the same target (React duplicate key).
-	if strings.Contains(q, "date_trunc('day', ts)") {
-		t.Fatalf("day truncation must be UTC-pinned, not session-tz:\n%s", q)
-	}
-	if strings.Contains(q, "corporate_id") {
+	if strings.Contains(lower, "corporate_id") {
 		t.Fatalf("unscoped query must not reference corporate_id:\n%s", q)
 	}
 
-	q, scoped = dailyAvailabilityQuery("f8bbf7d4-1e38-4739-943d-908fccd29603")
+	q, scoped = availabilitySamplesQuery("f8bbf7d4-1e38-4739-943d-908fccd29603")
 	if !scoped {
 		t.Fatal("corporate id must scope")
 	}
-	if !strings.Contains(q, "target_id IN (SELECT id FROM targets WHERE corporate_id = $3::uuid)") {
-		t.Fatalf("corporate scope subquery missing:\n%s", q)
+	if got := strings.Count(q, "target_id IN (SELECT id FROM targets WHERE corporate_id = $3::uuid)"); got != 2 {
+		t.Fatalf("corporate scope must apply to both sample halves, got %d:\n%s", got, q)
+	}
+}
+
+func TestSegmentStatus(t *testing.T) {
+	from := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	to := from.Add(time.Hour)
+	min := time.Minute
+	interval := 10 * time.Minute
+	sample := func(offset time.Duration, up bool) upSample {
+		return upSample{ts: from.Add(offset), up: up}
+	}
+
+	tests := []struct {
+		name     string
+		samples  []upSample
+		wantUp   time.Duration
+		wantDown time.Duration
+	}{
+		{
+			name:     "down then up transition",
+			samples:  []upSample{sample(20*min, false), sample(30*min, true)},
+			wantUp:   30 * min,
+			wantDown: 10 * min,
+		},
+		{
+			// First-ever sample is up: leading unobserved minutes belong to up and
+			// the trailing edge extends to the range end, so a healthy device reads
+			// as full coverage, not a missing bar.
+			name:    "first up sample backfills leading gap",
+			samples: []upSample{sample(10*min, true)},
+			wantUp:  60 * min,
+		},
+		{
+			// First-ever sample is down: do NOT backfill, the leading window stays
+			// unknown because inventing downtime would be wrong.
+			name:     "first down sample does not backfill",
+			samples:  []upSample{sample(40*min, false)},
+			wantDown: 20 * min,
+		},
+		{
+			name:     "sample before range sets initial state, clipped at from",
+			samples:  []upSample{sample(-5*min, true), sample(15*min, false)},
+			wantUp:   15 * min,
+			wantDown: 20 * min,
+		},
+		{
+			name:    "gap within 2x interval stays classified",
+			samples: []upSample{sample(0, true), sample(20*min, true)},
+			wantUp:  60 * min,
+		},
+		{
+			name:    "gap over 2x interval goes unknown",
+			samples: []upSample{sample(0, true), sample(40*min, true)},
+			wantUp:  40 * min,
+		},
+		{
+			// A trailing up sample with nothing after it extends to the range end:
+			// a device that is healthy now reads full, not a stale-gap bar.
+			name:    "last up sample extends to range end",
+			samples: []upSample{sample(0, true)},
+			wantUp:  60 * min,
+		},
+		{
+			// A trailing down sample does NOT extend: a silent device stays capped
+			// at 2x interval, and the rest stays unknown.
+			name:     "last down sample capped at 2x interval",
+			samples:  []upSample{sample(0, false)},
+			wantDown: 20 * min,
+		},
+		{
+			name:     "up then down clipped at to",
+			samples:  []upSample{sample(45*min, true), sample(50*min, false)},
+			wantUp:   50 * min,
+			wantDown: 10 * min,
+		},
+		{
+			name:     "no samples is fully unknown",
+			samples:  nil,
+			wantUp:   0,
+			wantDown: 0,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			up, down := segmentStatus(normalizeSamples(tc.samples), from, to, interval)
+			if up != tc.wantUp || down != tc.wantDown {
+				t.Fatalf("got up=%v down=%v; want up=%v down=%v", up, down, tc.wantUp, tc.wantDown)
+			}
+		})
+	}
+}
+
+func TestDowntimePercent(t *testing.T) {
+	if p := downtimePercent(0, 0); p != nil {
+		t.Fatalf("observed=0 must be null, got %v", *p)
+	}
+	p := downtimePercent(90, 10)
+	if p == nil || *p != 10 {
+		t.Fatalf("downtime pct = %v, want 10", p)
+	}
+	if got := percent(1, 3); got != 33.33 {
+		t.Fatalf("percent rounding = %v, want 33.33", got)
 	}
 }
 

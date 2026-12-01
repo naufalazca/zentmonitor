@@ -39,11 +39,10 @@ func (s *MetricService) Latest(ctx context.Context, targetID, corporateID string
 	return withDisplay(list), nil
 }
 
-// Availability returns per-device, per-day uptime over [from,to]. The model
-// already fills availability_pct (up_ratio*100); this stays a thin pass-through
-// so there is one place to add filters later.
-func (s *MetricService) Availability(ctx context.Context, corporateID string, from, to time.Time) ([]models.DailyAvailability, error) {
-	return s.db.DailyAvailability(ctx, corporateID, from, to)
+// Availability returns the per-device and aggregate downtime breakdown over
+// [from,to]. It is a thin pass-through so filters can be added in one place.
+func (s *MetricService) Availability(ctx context.Context, corporateID string, from, to time.Time) (models.AvailabilityReport, error) {
+	return s.db.Availability(ctx, corporateID, from, to)
 }
 
 // Stats returns per-series min/avg/max over the same filter as Query. It is a
