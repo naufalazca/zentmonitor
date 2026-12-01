@@ -138,6 +138,83 @@ func effectiveBucket(from, to time.Time, requested int) int64 {
 	return minBucket
 }
 
+// DailyAvailability is one device's uptime fraction for one UTC day, derived
+// from icmp.up samples (value is strictly 0/1, so avg is the uptime fraction).
+// It is not a Metric: there is no per-series value, just a day aggregate, so it
+// bypasses withDisplay.
+type DailyAvailability struct {
+	TargetID        string    `json:"target_id"`
+	Day             time.Time `json:"day"`
+	UpRatio         float64   `json:"up_ratio"`
+	AvailabilityPct float64   `json:"availability_pct"`
+	Samples         int       `json:"samples"`
+}
+
+// DailyAvailability groups icmp.up samples per target per UTC day over [from,to].
+// corporateID, when set, scopes to one corporate's targets (client role); an
+// empty id reads every target (global roles). The window is capped by maxRange
+// so a bad caller cannot scan all history. Script targets never emit icmp.up, so
+// they drop out naturally.
+func (s *DB) DailyAvailability(ctx context.Context, corporateID string, from, to time.Time) ([]DailyAvailability, error) {
+	if to.IsZero() {
+		to = time.Now()
+	}
+	if from.IsZero() {
+		from = to.Add(-defaultRange)
+	}
+	if to.Sub(from) > maxRange {
+		from = to.Add(-maxRange)
+	}
+
+	query, scoped := dailyAvailabilityQuery(corporateID)
+	args := []any{from, to}
+	if scoped {
+		args = append(args, corporateID)
+	}
+
+	rows, err := s.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]DailyAvailability, 0)
+	for rows.Next() {
+		var a DailyAvailability
+		if err := rows.Scan(&a.TargetID, &a.Day, &a.UpRatio, &a.Samples); err != nil {
+			return nil, err
+		}
+		a.AvailabilityPct = a.UpRatio * 100
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+// dailyAvailabilityQuery builds the per-day icmp.up aggregate. scoped=true means
+// the caller must bind corporateID as $3 (target_id subquery), matching the
+// corporateScope pattern used elsewhere. $1/$2 are always from/to.
+func dailyAvailabilityQuery(corporateID string) (string, bool) {
+	scope := ""
+	scoped := corporateID != ""
+	if scoped {
+		scope = "\n\t\t  AND target_id IN (SELECT id FROM targets WHERE corporate_id = $3::uuid)"
+	}
+	// Truncate in UTC, not the DB session timezone: a non-UTC session would
+	// split a single UTC day at the local midnight into two buckets, yielding
+	// two rows per target for one calendar day. AT TIME ZONE round-trips back to
+	// a timestamptz (UTC midnight) and works on every PG version.
+	return fmt.Sprintf(`
+		SELECT target_id,
+		       date_trunc('day', ts AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS day,
+		       round(avg(value)::numeric, 4)::float8 AS up_ratio,
+		       count(*) AS samples
+		FROM metrics
+		WHERE metric = 'icmp.up'
+		  AND ts >= $1::timestamptz AND ts < $2::timestamptz%s
+		GROUP BY target_id, day
+		ORDER BY day, target_id`, scope), scoped
+}
+
 func (s *DB) QueryMetrics(ctx context.Context, f MetricFilter) ([]Metric, error) {
 	query, args, err := buildMetricsQuery(f)
 	if err != nil {

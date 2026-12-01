@@ -66,6 +66,38 @@ func (s *Server) availableMetrics(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list)
 }
 
+// availabilityMetrics returns per-device uptime for one UTC day. `date` is
+// YYYY-MM-DD (default: today UTC); the window is [date, date+1d).
+func (s *Server) availabilityMetrics(w http.ResponseWriter, r *http.Request) {
+	date := r.URL.Query().Get("date")
+	from, to, err := dayRange(date, time.Now().UTC())
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid date")
+		return
+	}
+	list, err := s.Metrics.Availability(r.Context(), corporateScope(r), from, to)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// dayRange parses an optional YYYY-MM-DD date into its UTC [start, next-day)
+// window. Empty means "today" (the date part of now). A date is parsed as a
+// calendar day, not an instant, so it is NOT parseTime (RFC3339).
+func dayRange(date string, now time.Time) (time.Time, time.Time, error) {
+	start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	if date != "" {
+		d, err := time.Parse("2006-01-02", date)
+		if err != nil {
+			return time.Time{}, time.Time{}, err
+		}
+		start = d.UTC()
+	}
+	return start, start.AddDate(0, 0, 1), nil
+}
+
 func (s *Server) latestMetrics(w http.ResponseWriter, r *http.Request) {
 	list, err := s.Metrics.Latest(r.Context(), r.URL.Query().Get("target_id"), corporateScope(r))
 	if err != nil {

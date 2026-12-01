@@ -8,6 +8,21 @@ import (
 	"zentmonitor/models"
 )
 
+// The default poll cadence must match the column default (migration 00013); a
+// drift here silently desyncs health staleness from the real schedule.
+func TestDefaultInterval(t *testing.T) {
+	if got := normalize(models.Target{}).IntervalSeconds; got != 300 {
+		t.Fatalf("normalize default interval = %d, want 300", got)
+	}
+	p := New(nil, 1)
+	if got := p.intervalSecs.Load(); got != 300 {
+		t.Fatalf("New intervalSecs = %d, want 300", got)
+	}
+	if got := p.Health(time.Now()).IntervalSeconds; got != 300 {
+		t.Fatalf("Health interval = %d, want 300", got)
+	}
+}
+
 func TestOctetRate(t *testing.T) {
 	base := time.Unix(1000, 0)
 	tp := metricSample{value: 8000, ts: base}

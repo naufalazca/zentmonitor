@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"strings"
+	"time"
 
 	"zentmonitor/models"
 )
@@ -36,6 +37,13 @@ func (s *MetricService) Latest(ctx context.Context, targetID, corporateID string
 		return nil, err
 	}
 	return withDisplay(list), nil
+}
+
+// Availability returns per-device, per-day uptime over [from,to]. The model
+// already fills availability_pct (up_ratio*100); this stays a thin pass-through
+// so there is one place to add filters later.
+func (s *MetricService) Availability(ctx context.Context, corporateID string, from, to time.Time) ([]models.DailyAvailability, error) {
+	return s.db.DailyAvailability(ctx, corporateID, from, to)
 }
 
 func withDisplay(list []models.Metric) []models.Metric {

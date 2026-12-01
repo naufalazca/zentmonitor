@@ -58,7 +58,7 @@ function initialForm(device: Device | null): FormState {
       ...(device?.config ?? {}),
       version: device?.config?.version ?? "2c",
     },
-    interval_seconds: device?.interval_seconds ?? 60,
+    interval_seconds: device?.interval_seconds ?? 300,
     timeout_seconds: device?.timeout_seconds ?? 10,
     enabled: device?.enabled ?? true,
     corporate_id: device?.corporate_id ?? "",

@@ -54,7 +54,7 @@ func TestTrackInterval(t *testing.T) {
 		t.Fatalf("interval=%d want 15 (fastest active target)", got)
 	}
 	p.trackInterval(map[string]models.Target{})
-	if got := p.intervalSecs.Load(); got != 60 {
-		t.Fatalf("interval=%d want 60 default with no targets", got)
+	if got := p.intervalSecs.Load(); got != defaultIntervalSeconds {
+		t.Fatalf("interval=%d want %d default with no targets", got, defaultIntervalSeconds)
 	}
 }

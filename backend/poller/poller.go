@@ -13,6 +13,12 @@ import (
 	"zentmonitor/models"
 )
 
+// defaultIntervalSeconds is the poll cadence for targets that carry no explicit
+// interval. It matches the targets.interval_seconds column default (migration
+// 00013): 5 minutes. Availability is derived from icmp.up samples, so a coarse
+// cadence still shows outages without 5x the write volume.
+const defaultIntervalSeconds = 300
+
 // Store is the slice of persistence the engine needs.
 type Store interface {
 	ListTargets(ctx context.Context) ([]models.Target, error)
@@ -51,7 +57,7 @@ func New(store Store, workers int) *Poller {
 		reloadCh:   make(chan struct{}, 1),
 		previous:   make(map[string]metricSample),
 	}
-	p.intervalSecs.Store(60)
+	p.intervalSecs.Store(defaultIntervalSeconds)
 	return p
 }
 
@@ -258,7 +264,7 @@ func (p *Poller) pollOne(ctx context.Context, t models.Target) {
 }
 
 // trackInterval records the fastest active target interval so health can judge
-// staleness. No active targets keeps the documented 60s default.
+// staleness. No active targets keeps the documented 300s default.
 func (p *Poller) trackInterval(tmap map[string]models.Target) {
 	min := 0
 	for _, t := range tmap {
@@ -267,7 +273,7 @@ func (p *Poller) trackInterval(tmap map[string]models.Target) {
 		}
 	}
 	if min <= 0 {
-		min = 60
+		min = defaultIntervalSeconds
 	}
 	p.intervalSecs.Store(int64(min))
 }
@@ -288,7 +294,7 @@ func targetInterfaceAllowlist(t models.Target) map[string]bool {
 
 func normalize(t models.Target) models.Target {
 	if t.IntervalSeconds <= 0 {
-		t.IntervalSeconds = 60
+		t.IntervalSeconds = defaultIntervalSeconds
 	}
 	if t.TimeoutSeconds <= 0 {
 		t.TimeoutSeconds = 10
@@ -309,7 +315,7 @@ type PollerHealth struct {
 func (p *Poller) Health(now time.Time) PollerHealth {
 	interval := int(p.intervalSecs.Load())
 	if interval <= 0 {
-		interval = 60
+		interval = defaultIntervalSeconds
 	}
 	h := PollerHealth{
 		Running:         p.running.Load(),

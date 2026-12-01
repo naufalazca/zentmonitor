@@ -298,6 +298,25 @@ export async function fetchAvailableMetrics(
   return body as MetricGroup[]
 }
 
+export type DailyAvailability = {
+  target_id: string
+  day: string
+  up_ratio: number
+  availability_pct: number
+  samples: number
+}
+
+// fetchAvailability returns per-device uptime for one UTC day. `date` is
+// YYYY-MM-DD; omit it for today.
+export async function fetchAvailability(
+  date?: string
+): Promise<DailyAvailability[]> {
+  const query = date ? `?date=${encodeURIComponent(date)}` : ""
+  const body = await get<unknown>(`/api/metrics/availability${query}`)
+  if (!Array.isArray(body)) throw new Error("Invalid API response")
+  return body as DailyAvailability[]
+}
+
 export type MetricsResponse = {
   points: Metric[]
   bucketSeconds: number

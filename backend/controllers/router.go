@@ -81,6 +81,7 @@ func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 					r.Get("/", s.queryMetrics)
 					r.Get("/latest", s.latestMetrics)
 					r.Get("/available", s.availableMetrics)
+					r.Get("/availability", s.availabilityMetrics)
 				})
 
 				r.Route("/page-layouts/{page}", func(r chi.Router) {

@@ -100,7 +100,7 @@ func normalizeTarget(t *models.Target) error {
 		return &ValidationError{"config must be valid JSON"}
 	}
 	if t.IntervalSeconds <= 0 {
-		t.IntervalSeconds = 60
+		t.IntervalSeconds = 300
 	}
 	if t.TimeoutSeconds <= 0 {
 		t.TimeoutSeconds = 10
