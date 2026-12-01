@@ -28,6 +28,13 @@ export type Target = {
   enabled: boolean
   corporate_id?: string | null
   created_at: string
+  // IP ownership + country resolved from the local IPinfo Lite database. Null
+  // when the host is a hostname or the database was unavailable.
+  ip_asn?: string | null
+  as_name?: string | null
+  as_domain?: string | null
+  country_code?: string | null
+  country?: string | null
 }
 
 export type DeviceInput = Pick<

@@ -26,6 +26,13 @@ type Config struct {
 	// the users table is empty. Both empty skips seeding.
 	SeedSuperadminUsername string
 	SeedSuperadminPassword string
+	// GeoIPDBPath is the local IPinfo Lite MMDB. Empty disables lookups.
+	GeoIPDBPath string
+	// GeoIPAutoUpdate downloads a fresh MMDB every GeoIPUpdateInterval hours
+	// (needs IPInfoToken). Off when the token is missing.
+	GeoIPAutoUpdate     bool
+	GeoIPUpdateInterval int
+	IPInfoToken         string
 }
 
 func Load() (Config, error) {
@@ -40,6 +47,10 @@ func Load() (Config, error) {
 		JWTSecret:              env("JWT_SECRET", ""),
 		SeedSuperadminUsername: env("AUTH_USERNAME", "admin"),
 		SeedSuperadminPassword: env("AUTH_PASSWORD", ""),
+		GeoIPDBPath:            env("GEOIP_DB_PATH", ""),
+		GeoIPAutoUpdate:        envBool("GEOIP_AUTO_UPDATE", true),
+		GeoIPUpdateInterval:    envInt("GEOIP_UPDATE_INTERVAL", 24),
+		IPInfoToken:            env("IPINFO_TOKEN", ""),
 	}
 	if c.PollerWorkers < 1 {
 		return c, fmt.Errorf("POLLER_WORKERS must be >= 1")

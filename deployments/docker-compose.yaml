@@ -59,8 +59,18 @@ services:
       # sesi batal setiap restart; di production (APP_ENV) server gagal start.
       APP_ENV: production
       JWT_SECRET: ${JWT_SECRET:-}
+      # GeoIP (IPinfo Lite, country + ASN). DB diunduh otomatis ke named volume
+      # `geodb`; butuh IPINFO_TOKEN. Kosongkan GEOIP_DB_PATH untuk menonaktifkan.
+      GEOIP_DB_PATH: ${GEOIP_DB_PATH:-/data/geoip/country_asn.mmdb}
+      GEOIP_AUTO_UPDATE: ${GEOIP_AUTO_UPDATE:-true}
+      GEOIP_UPDATE_INTERVAL: ${GEOIP_UPDATE_INTERVAL:-24}
+      IPINFO_TOKEN: ${IPINFO_TOKEN:-}
     ports:
       - "${HTTP_PORT:-8080}:8080"
+    volumes:
+      # Named volume untuk MMDB. Persist lintas restart/deploy; updater mengisi
+      # sendiri. Backup cukup `docker run --rm -v zentmonitor_geodb:/d ...`.
+      - ${GEOIP_PATH:-geodb}:/data/geoip
     depends_on:
       timescaledb:
         condition: service_healthy
@@ -74,6 +84,7 @@ services:
 
 volumes:
   pgdata:
+  geodb:
 
 networks:
   backend:

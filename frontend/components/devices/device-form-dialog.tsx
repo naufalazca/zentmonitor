@@ -378,6 +378,32 @@ export function DeviceFormDialog({
               />
             </div>
           ) : null}
+          {device && (device.ip_asn || device.as_name || device.country) ? (
+            <div className="rounded-md border border-border bg-card/50 px-3 py-2 text-sm">
+              <p className="text-xs text-muted-foreground">Pemilik IP</p>
+              <p>
+                {[device.ip_asn, device.as_name]
+                  .filter(Boolean)
+                  .join(" · ") || "Tidak diketahui"}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {[device.country || device.country_code, device.as_domain]
+                  .filter(Boolean)
+                  .join(" · ") || "Negara tidak diketahui"}
+              </p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                Diperbarui otomatis saat host diubah.{" "}
+                <a
+                  className="underline underline-offset-2 hover:text-foreground"
+                  href="https://ipinfo.io"
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  powered by IPinfo
+                </a>
+              </p>
+            </div>
+          ) : null}
           <div className="grid gap-2">
             <Label>Korporat</Label>
             <Select

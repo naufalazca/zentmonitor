@@ -13,6 +13,9 @@
 backend/zentmonitor
 backend/zentmonitor.exe
 
+# geoip database (downloaded at runtime; see geoip notes)
+*.mmdb
+
 # python
 __pycache__/
 *.pyc

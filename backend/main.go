@@ -75,11 +75,18 @@ func run() error {
 		}
 	}()
 
+	geo := services.NewGeoIP(cfg.GeoIPDBPath, cfg.IPInfoToken)
+	defer geo.Close()
+	if cfg.GeoIPAutoUpdate && cfg.GeoIPDBPath != "" {
+		interval := time.Duration(cfg.GeoIPUpdateInterval) * time.Hour
+		go geo.StartAutoUpdate(ctx, interval)
+	}
+
 	hm := controllers.NewHTTPMetrics()
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: controllers.NewRouter(&controllers.Server{
-			Targets:      services.NewTargetService(st, p.Reload),
+			Targets:      services.NewTargetService(st, p.Reload, geo),
 			Metrics:      services.NewMetricService(st),
 			Discovery:    services.NewDiscoveryService(),
 			Credentials:  services.NewOLTCredentialService(st),

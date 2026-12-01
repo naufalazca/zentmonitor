@@ -14,10 +14,11 @@ import (
 type TargetService struct {
 	db     *models.DB
 	reload func()
+	geo    *GeoIP
 }
 
-func NewTargetService(db *models.DB, reload func()) *TargetService {
-	return &TargetService{db: db, reload: reload}
+func NewTargetService(db *models.DB, reload func(), geo *GeoIP) *TargetService {
+	return &TargetService{db: db, reload: reload, geo: geo}
 }
 
 // snmpSelection is the part of an SNMP config the update diff cares about.
@@ -69,6 +70,7 @@ func (s *TargetService) Create(ctx context.Context, t models.Target) (models.Tar
 	if err := validateKindConfig(&t); err != nil {
 		return models.Target{}, err
 	}
+	s.enrichGeo(&t)
 	out, err := s.db.CreateTarget(ctx, t)
 	if err == nil {
 		s.triggerReload()
@@ -100,6 +102,7 @@ func (s *TargetService) Update(ctx context.Context, t models.Target, confirm []s
 	if err := validateKindConfig(&t); err != nil {
 		return UpdateResult{}, err
 	}
+	s.enrichGeo(&t)
 
 	oldSel := parseSelection(existing.Config)
 	removed := removedInterfaces(oldSel.Interfaces, parseSelection(t.Config).Interfaces)
@@ -215,6 +218,34 @@ func (s *TargetService) triggerReload() {
 	if s.reload != nil {
 		s.reload()
 	}
+}
+
+// enrichGeo fills the target's IP ownership/country from the local MMDB. It is
+// best-effort: a missing database, a hostname host, or a lookup miss leaves the
+// fields nil so target creation is never blocked by geo.
+func (s *TargetService) enrichGeo(t *models.Target) {
+	if s.geo == nil {
+		return
+	}
+	host := configHost(t.Config)
+	if host == "" {
+		return
+	}
+	if geo := s.geo.Lookup(host); geo != nil {
+		t.GeoFields = *geo
+	}
+}
+
+// configHost pulls the polled host out of a target config. icmp and snmp both
+// use "host"; script targets have none and yield "".
+func configHost(raw json.RawMessage) string {
+	var cfg struct {
+		Host string `json:"host"`
+	}
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &cfg)
+	}
+	return strings.TrimSpace(cfg.Host)
 }
 
 // normalizeCorporate trims a corporate id and treats an explicit empty string as

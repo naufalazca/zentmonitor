@@ -31,6 +31,18 @@ type Target struct {
 	Enabled         bool            `json:"enabled"`
 	CorporateID     *string         `json:"corporate_id"`
 	CreatedAt       time.Time       `json:"created_at"`
+	GeoFields
+}
+
+// GeoFields is the IP ownership + country resolved from the local IPinfo Lite
+// MMDB. Embedded so they flatten into the target JSON. Nil means "not resolved"
+// (hostname, or the database was unavailable at create/update time).
+type GeoFields struct {
+	IPASN       *string `json:"ip_asn"`
+	ASName      *string `json:"as_name"`
+	ASDomain    *string `json:"as_domain"`
+	CountryCode *string `json:"country_code"`
+	Country     *string `json:"country"`
 }
 
 // OLTCredential is one OLT host + login. Password is never serialized to JSON

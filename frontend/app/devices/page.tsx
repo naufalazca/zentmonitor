@@ -110,11 +110,12 @@ function DevicesContent() {
           </div>
         ) : (
           <div className="overflow-x-auto rounded-xl glass">
-            <table className="w-full min-w-[760px] text-left text-sm">
+            <table className="w-full min-w-[900px] text-left text-sm">
               <thead className="border-b border-border bg-muted/20 font-mono text-xs text-muted-foreground">
                 <tr>
                   <th className="px-5 py-4 font-medium">Nama</th>
                   <th className="px-5 py-4 font-medium">Host</th>
+                  <th className="px-5 py-4 font-medium">AS / Negara</th>
                   <th className="px-5 py-4 font-medium">Tipe</th>
                   <th className="px-5 py-4 font-medium">Status</th>
                   <th className="px-5 py-4 font-medium">Interval</th>
@@ -130,6 +131,24 @@ function DevicesContent() {
                     <td className="px-5 py-4 font-medium">{device.name}</td>
                     <td className="px-5 py-4 text-muted-foreground">
                       {String(device.config?.host ?? device.config?.path ?? "")}
+                    </td>
+                    <td className="px-5 py-4 text-muted-foreground">
+                      {device.ip_asn || device.as_name ? (
+                        <div className="flex flex-col">
+                          <span className="text-foreground">
+                            {[device.ip_asn, device.country_code]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                          {device.as_name ? (
+                            <span className="text-xs" title={device.as_name}>
+                              {device.as_name}
+                            </span>
+                          ) : null}
+                        </div>
+                      ) : (
+                        "—"
+                      )}
                     </td>
                     <td className="px-5 py-4 uppercase">{device.kind}</td>
                     <td className="px-5 py-4">
@@ -174,6 +193,17 @@ function DevicesContent() {
             </table>
           </div>
         )}
+        <p className="text-right text-xs text-muted-foreground">
+          IP data{" "}
+          <a
+            className="underline underline-offset-2 hover:text-foreground"
+            href="https://ipinfo.io"
+            rel="noreferrer"
+            target="_blank"
+          >
+            powered by IPinfo
+          </a>
+        </p>
       </PageLayout>
       <DeviceFormDialog
         open={formOpen}
