@@ -263,6 +263,8 @@ export type MonitoringResponse = {
       total_bytes: number
       chunks: number
       compressed_chunks: number
+      pg_memory_bytes: number
+      has_pg_memory: boolean
       error?: string
     }
     error?: string

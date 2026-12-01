@@ -99,10 +99,23 @@ function Card({
   )
 }
 
-function Row({ label, value }: { label: string; value: React.ReactNode }) {
+function Row({
+  label,
+  value,
+  hint,
+}: {
+  label: string
+  value: React.ReactNode
+  hint?: string
+}) {
   return (
-    <div className="flex items-center justify-between gap-3">
-      <dt className="text-muted-foreground">{label}</dt>
+    <div className="flex items-start justify-between gap-3">
+      <dt className="text-muted-foreground">
+        {label}
+        {hint && (
+          <span className="block text-xs opacity-60">{hint}</span>
+        )}
+      </dt>
       <dd className="font-medium tabular-nums">{value}</dd>
     </div>
   )
@@ -266,10 +279,26 @@ export function Monitoring() {
           title="Beban server"
           icon={<Server className="size-4 text-muted-foreground" />}
         >
-          <Row label="Goroutines" value={num(server?.goroutines)} />
-          <Row label="In flight" value={num(server?.in_flight)} />
-          <Row label="Heap" value={`${num(server?.heap_alloc_mb, 1)} MB`} />
-          <Row label="Uptime" value={uptime(server?.uptime_seconds)} />
+          <Row
+            label="Goroutine"
+            value={num(server?.goroutines)}
+            hint="Proses berjalan"
+          />
+          <Row
+            label="Permintaan aktif"
+            value={num(server?.in_flight)}
+            hint="Sedang diproses"
+          />
+          <Row
+            label="Memori (heap)"
+            value={`${num(server?.heap_alloc_mb, 1)} MB`}
+            hint="Dipakai aplikasi"
+          />
+          <Row
+            label="Waktu aktif"
+            value={uptime(server?.uptime_seconds)}
+            hint="Sejak server hidup"
+          />
         </Card>
 
         <Card
@@ -300,6 +329,13 @@ export function Monitoring() {
             value={database?.metrics_hypertable ? "ya" : "tidak"}
           />
           <Row label="Latensi" value={`${num(database?.latency_ms)} ms`} />
+          {stats?.has_pg_memory ? (
+            <Row
+              label="Memori Postgres"
+              value={bytes(stats.pg_memory_bytes)}
+              hint="Shared memory"
+            />
+          ) : null}
           {database?.error ? (
             <p className="pt-1 text-xs break-words text-destructive">
               {database.error}

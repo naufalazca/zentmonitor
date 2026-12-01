@@ -17,7 +17,12 @@ type DBStats struct {
 	TotalBytes     int64   `json:"total_bytes"`
 	Chunks         int     `json:"chunks"`
 	Compressed     int     `json:"compressed_chunks"`
-	Error          string  `json:"error,omitempty"`
+	// PgMemoryBytes is total Postgres shared-memory usage (pg_shmem_allocations).
+	// Only set when the view is queryable (PG 13+, permitted role); otherwise the
+	// UI hides it. Local dev Postgres without access simply omits the row.
+	PgMemoryBytes   int64  `json:"pg_memory_bytes"`
+	HasPgMemory     bool   `json:"has_pg_memory"`
+	Error           string `json:"error,omitempty"`
 }
 
 type DBHealth struct {
@@ -113,5 +118,16 @@ func (s *DB) stats(ctx context.Context, hypertable bool) DBStats {
 
 	st.RowsApprox = true
 	st.InsertRate = float64(recent) / insertWindow
+
+	// Optional: total Postgres shared memory. pg_shmem_allocations exists on
+	// PG 13+ but is not always readable (role perms, forks). Read failures are
+	// swallowed so the row is simply hidden, never a stats error.
+	var shmem int64
+	if err := s.pool.QueryRow(ctx,
+		`SELECT COALESCE(sum(allocated_size), 0) FROM pg_shmem_allocations`,
+	).Scan(&shmem); err == nil {
+		st.PgMemoryBytes = shmem
+		st.HasPgMemory = true
+	}
 	return st
 }
