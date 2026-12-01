@@ -227,7 +227,7 @@ export function Sidebar({ className }: SidebarProps) {
     <>
       <aside
         className={cn(
-          "hidden min-h-[calc(100svh-72px)] w-64 shrink-0 border-r border-sidebar-border bg-sidebar/80 backdrop-blur-xl md:block",
+          "hidden sticky top-[72px] h-[calc(100svh-72px)] w-64 shrink-0 overflow-y-auto border-r border-sidebar-border bg-sidebar/80 backdrop-blur-xl md:block",
           className
         )}
       >

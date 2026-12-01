@@ -22,6 +22,7 @@ import {
   CardHeader,
   CardTitle,
 } from "./card"
+import { seriesColor } from "./series-color"
 
 // Optical power and module temperature are polled under the health group but are
 // per-interface (keyed by ifIndex). Surface them with the interfaces instead of
@@ -40,29 +41,15 @@ export const hiddenMetrics = new Set([
   "mtxrHlProcessorFrequency",
 ])
 
-// Series colors come from the theme chart tokens so they track light/dark mode
-// instead of being hardcoded. Beyond the palette, dash patterns keep series
-// distinct.
-const colors = [
-  "var(--chart-1)",
-  "var(--chart-2)",
-  "var(--chart-3)",
-  "var(--chart-4)",
-  "var(--chart-5)",
-  "var(--color-info)",
-  "var(--color-warning)",
-  "var(--color-success)",
-  "var(--color-destructive)",
-  "var(--primary)",
-]
-
-// A different dash per series keeps near-identical lines readable even where
-// they overlap, instead of the last-drawn line hiding the ones below it.
-const dashes = ["", "6 3", "2 3", "10 3 2 3"]
-
 export type Chart = { data: Record<string, number>[]; series: Series[] }
 type Axis = "rate" | "count"
-type Series = { key: string; label: string; axis: Axis; unit: string }
+type Series = {
+  key: string
+  metric: string
+  label: string
+  axis: Axis
+  unit: string
+}
 export type ChartSpec = { name: string; chart: Chart }
 
 // ifIn* is traffic received by the device (download); ifOut* is sent (upload).
@@ -174,6 +161,7 @@ export function makeChart(metrics: Metric[]): Chart {
     if (!series) {
       series = {
         key: `series_${keys.size}`,
+        metric: point.metric,
         label: seriesName(point),
         axis: axisFor(point.metric),
         unit: unitFor(point.metric, point.display),
@@ -388,20 +376,11 @@ function ChartTooltip({
   )
 }
 
-function SeriesSwatch({
-  color,
-  dash,
-  muted,
-}: {
-  color: string
-  dash: string
-  muted: boolean
-}) {
+function SeriesSwatch({ color, muted }: { color: string; muted: boolean }) {
   return (
     <svg aria-hidden="true" className="h-2 w-5 shrink-0" viewBox="0 0 20 8">
       <line
         stroke={muted ? "var(--muted-foreground)" : color}
-        strokeDasharray={dash || undefined}
         strokeLinecap="round"
         strokeWidth={2.5}
         x1="1"
@@ -637,10 +616,8 @@ function ChartCard({
                     trigger={hover ? "hover" : "click"}
                     wrapperStyle={{ outline: "none", zIndex: 20 }}
                   />
-                  {chart.series.map((series, index) => {
-                    const color = colors[index % colors.length]
-                    const dash =
-                      dashes[Math.floor(index / colors.length) % dashes.length]
+                  {chart.series.map((series) => {
+                    const color = seriesColor(series.metric)
                     return (
                       <Line
                         activeDot={{ r: 5, strokeWidth: 2, fill: color }}
@@ -651,7 +628,6 @@ function ChartCard({
                         key={series.key}
                         name={series.label}
                         stroke={color}
-                        strokeDasharray={dash || undefined}
                         strokeWidth={2}
                         type="linear"
                         yAxisId={series.axis}
@@ -695,10 +671,8 @@ function ChartCard({
         {chart.series.length > 1 && (
           <div className="border-t px-3 py-2.5 sm:px-4">
             <div className="flex flex-wrap gap-x-5 gap-y-2">
-              {chart.series.map((series, index) => {
-                const color = colors[index % colors.length]
-                const dash =
-                  dashes[Math.floor(index / colors.length) % dashes.length]
+              {chart.series.map((series) => {
+                const color = seriesColor(series.metric)
                 const off = hidden.has(series.key)
                 return (
                   <button
@@ -725,7 +699,7 @@ function ChartCard({
                         </svg>
                       )}
                     </span>
-                    <SeriesSwatch color={color} dash={dash} muted={off} />
+                    <SeriesSwatch color={color} muted={off} />
                     <span className={`truncate ${off ? "line-through" : ""}`}>
                       {series.label}
                     </span>
