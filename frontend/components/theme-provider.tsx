@@ -22,12 +22,16 @@ function isTypingTarget(target: EventTarget | null) {
 }
 
 function getInitialTheme(): Theme {
-  if (typeof window === "undefined") return "light"
+  if (typeof window === "undefined") return "dark"
   const saved = window.localStorage.getItem("theme")
   if (saved === "dark" || saved === "light") return saved
-  return window.matchMedia("(prefers-color-scheme: dark)").matches
-    ? "dark"
-    : "light"
+  return "dark"
+}
+
+function applyTheme(theme: Theme) {
+  const root = document.documentElement
+  root.classList.toggle("dark", theme === "dark")
+  root.classList.toggle("light", theme === "light")
 }
 
 function ThemeProvider({ children }: { children: React.ReactNode }) {
@@ -37,11 +41,11 @@ function ThemeProvider({ children }: { children: React.ReactNode }) {
   const setTheme = React.useCallback((theme: Theme) => {
     setResolvedTheme(theme)
     window.localStorage.setItem("theme", theme)
-    document.documentElement.classList.toggle("dark", theme === "dark")
+    applyTheme(theme)
   }, [])
 
   React.useEffect(() => {
-    document.documentElement.classList.toggle("dark", resolvedTheme === "dark")
+    applyTheme(resolvedTheme)
   }, [resolvedTheme])
 
   React.useEffect(() => {

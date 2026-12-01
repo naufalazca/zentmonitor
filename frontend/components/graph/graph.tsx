@@ -359,7 +359,7 @@ export function Graph() {
   const selectedDevice = devices.find((device) => device.id === targetId)
 
   const controls = (
-    <Card className="p-4 transition-shadow hover:shadow-sm sm:p-5">
+    <Card className="p-6 transition-shadow hover:shadow-sm">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="grid max-w-xl flex-1 gap-2 text-sm font-medium">
           <span id="graph-device-label">Device</span>
@@ -374,7 +374,7 @@ export function Graph() {
             }}
           >
             <SelectTrigger
-              className="w-full min-h-11"
+              className="min-h-11 w-full"
               aria-labelledby="graph-device-label"
             >
               <SelectValue>
@@ -493,7 +493,7 @@ export function Graph() {
                       const speed = speeds.find((item) => item.id === id)
                       return (
                         <StatCard
-                          className="bg-muted/30 p-3 hover:bg-muted/60"
+                          className="border border-border bg-card/50 p-3 hover:bg-muted/60"
                           hint={
                             <span
                               className={
@@ -521,7 +521,7 @@ export function Graph() {
             <div className="mt-4 grid gap-3 border-t pt-4 sm:grid-cols-2 lg:grid-cols-3">
               {healthStates.map(({ label, value, text }) => (
                 <StatCard
-                  className="bg-muted/30 p-3 hover:bg-muted/60"
+                  className="border border-border bg-card/50 p-3 hover:bg-muted/60"
                   key={label}
                   label={label}
                   value={text || (value === 1 ? "ON" : "OFF")}
@@ -530,7 +530,7 @@ export function Graph() {
               ))}
               {hasReachable && (
                 <StatCard
-                  className="bg-muted/30 p-3 hover:bg-muted/60"
+                  className="border border-border bg-card/50 p-3 hover:bg-muted/60"
                   label="Terjangkau"
                   value={
                     <span
@@ -569,9 +569,11 @@ export function Graph() {
 
   const chartsWidget = !charts.length ? (
     oltCards.length > 0 ? null : (
-      <div className="grid gap-4 sm:gap-5 xl:grid-cols-2">
+      <div className="grid gap-6 xl:grid-cols-2">
         <Card className="flex min-h-[260px] items-center justify-center px-5 text-center text-sm text-muted-foreground sm:min-h-[392px]">
-          {loading ? "Memuat data metrik…" : "Belum ada metrik untuk device ini"}
+          {loading
+            ? "Memuat data metrik…"
+            : "Belum ada metrik untuk device ini"}
         </Card>
       </div>
     )
@@ -581,7 +583,7 @@ export function Graph() {
 
   const oltWidget =
     oltCards.length > 0 ? (
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
         {oltCards.map((card) => (
           <StatCard key={card.label} label={card.label} value={card.value} />
         ))}
@@ -590,7 +592,7 @@ export function Graph() {
 
   const memoryWidget =
     selectedGroups.includes("memory") && capacities.length > 0 ? (
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
         {capacities.map((volume) => {
           const total = volume.total ?? 0
           const used = volume.used ?? 0
@@ -624,11 +626,13 @@ export function Graph() {
     ) : null
 
   return (
-    <section className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <section className="space-y-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Grafik metrik</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <h1 className="text-2xl font-semibold tracking-tight">
+            Grafik metrik
+          </h1>
+          <p className="mt-2 text-sm text-muted-foreground">
             {selectedDevice
               ? `${selectedDevice.name} · ${availableGroups.length} grup metrik`
               : "Pilih device untuk melihat metrik."}

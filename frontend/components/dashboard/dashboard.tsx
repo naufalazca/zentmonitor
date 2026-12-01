@@ -3,11 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { RefreshCw } from "lucide-react"
 
-import {
-  fetchDevices,
-  type Device,
-  type PageWidget,
-} from "@/lib/api"
+import { fetchDevices, type Device, type PageWidget } from "@/lib/api"
 import { useSession } from "@/hooks/use-session"
 
 import { WidgetBoard } from "../base/widget-board"

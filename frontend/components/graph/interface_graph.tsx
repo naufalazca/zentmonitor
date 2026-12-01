@@ -42,8 +42,9 @@ export function buildInterfaceCharts(
   const out: ChartSpec[] = []
   for (const id of ids) {
     const ifPoints = byInterface.get(id)!
-    const name = ifPoints.find((point) => typeof point.labels?.name === "string")
-      ?.labels?.name
+    const name = ifPoints.find(
+      (point) => typeof point.labels?.name === "string"
+    )?.labels?.name
     const label = typeof name === "string" && name ? name : `Interface ${id}`
     const byCategory = new Map<string, Metric[]>()
     for (const point of ifPoints) {

@@ -161,20 +161,16 @@ export function WidgetBoard({
   )
 
   return (
-    <section className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <section className="space-y-6">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+          <p className="mt-2 text-sm text-muted-foreground">{description}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {toolbar}
           {!editing && editable && (
-            <Button
-              className="min-h-11"
-              disabled={loading}
-              onClick={startEdit}
-            >
+            <Button className="min-h-11" disabled={loading} onClick={startEdit}>
               <Pencil aria-hidden="true" />
               Edit tata letak
             </Button>
@@ -209,9 +205,9 @@ export function WidgetBoard({
       {before}
 
       {editing && (
-        <div className="rounded-xl border bg-card p-4 shadow-xs">
+        <div className="rounded-xl glass p-6">
           <p className="text-sm font-medium">Tambah widget</p>
-          <div className="mt-3 flex flex-wrap gap-2">
+          <div className="mt-4 flex flex-wrap gap-2">
             {addable.length === 0 ? (
               <p className="text-sm text-muted-foreground">
                 Semua widget sudah ditampilkan.
@@ -239,7 +235,7 @@ export function WidgetBoard({
       )}
 
       {shown.length === 0 ? (
-        <div className="rounded-xl border bg-card px-5 py-12 text-center shadow-xs">
+        <div className="rounded-xl glass px-6 py-12 text-center">
           <p className="text-sm text-muted-foreground">
             Belum ada widget. Tambahkan widget untuk memulai.
           </p>
@@ -251,11 +247,11 @@ export function WidgetBoard({
           )}
         </div>
       ) : (
-        <div className="space-y-5">
+        <div className="space-y-6">
           {shown.map((widget, index) => (
             <div key={widget.id}>
               {editing && (
-                <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-2">
+                <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-4 py-2">
                   <span className="text-sm font-medium">
                     {index + 1}. {name(widget)}
                   </span>

@@ -32,6 +32,33 @@ const submenus = [
   { label: "Insiden", href: "#incidents" },
 ]
 
+const itemBase =
+  "relative flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-[current=page]:bg-primary/10 aria-[current=page]:font-semibold aria-[current=page]:text-primary aria-[current=page]:shadow-[inset_2px_0_0_0_var(--primary)]"
+
+const subItemBase =
+  "relative flex min-h-10 items-center rounded-md px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-[current=page]:bg-muted/70 aria-[current=page]:font-semibold"
+
+const soonBadge =
+  "ml-auto rounded-full border border-border px-2 py-0.5 font-mono text-[10px] tracking-wide text-muted-foreground uppercase"
+
+function SectionLabel({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="px-3 pb-2 font-mono text-[11px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
+      {children}
+    </p>
+  )
+}
+
+function SoonItem({ icon, label }: { icon: React.ReactNode; label: string }) {
+  return (
+    <span className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm text-muted-foreground">
+      {icon}
+      {label}
+      <span className={soonBadge}>Segera</span>
+    </span>
+  )
+}
+
 function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname()
   const deviceActive = submenus.some(
@@ -44,9 +71,9 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const canManageUsers = session?.role === "superadmin"
 
   return (
-    <nav aria-label="Navigasi utama" className="flex h-full flex-col p-4">
-      <div className="mb-6 px-3">
-        <p className="text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
+    <nav aria-label="Navigasi utama" className="flex h-full flex-col p-6">
+      <div className="mb-8 px-3">
+        <p className="font-mono text-[11px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
           Ruang kerja
         </p>
         <p className="mt-1 text-sm font-medium">Operasional</p>
@@ -57,15 +84,10 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
         ) : null}
       </div>
 
-      <div className="space-y-1">
+      <div className="space-y-1.5">
         <Link
           aria-current={pathname === "/dashboard" ? "page" : undefined}
-          className={cn(
-            "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-            pathname === "/dashboard"
-              ? "bg-primary/10 font-semibold text-primary hover:bg-primary/15"
-              : "font-medium text-foreground"
-          )}
+          className={itemBase}
           href="/dashboard"
           onClick={onNavigate}
         >
@@ -76,10 +98,9 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
         <button
           aria-expanded={open}
           className={cn(
-            "flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-            deviceActive
-              ? "bg-primary/10 font-semibold text-primary hover:bg-primary/15"
-              : "font-medium text-foreground hover:bg-muted"
+            itemBase,
+            "w-full",
+            deviceActive && "bg-primary/10 font-semibold text-primary"
           )}
           onClick={() => setOpen((value) => !value)}
           type="button"
@@ -93,17 +114,12 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
         </button>
 
         {open && (
-          <div className="ml-5 space-y-1 border-l pl-3">
+          <div className="ml-5 space-y-1.5 border-l border-border pl-3">
             {submenus.map((item) =>
               item.href.startsWith("/") ? (
                 <Link
                   aria-current={pathname === item.href ? "page" : undefined}
-                  className={cn(
-                    "flex min-h-10 items-center rounded-md px-3 text-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-                    pathname === item.href
-                      ? "bg-muted font-semibold text-foreground"
-                      : "font-medium text-foreground"
-                  )}
+                  className={subItemBase}
                   href={item.href}
                   key={item.label}
                   onClick={onNavigate}
@@ -116,9 +132,7 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
                   key={item.label}
                 >
                   {item.label}
-                  <span className="text-[10px] tracking-wide uppercase">
-                    Segera
-                  </span>
+                  <span className={soonBadge}>Segera</span>
                 </span>
               )
             )}
@@ -128,12 +142,7 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
         {canSeeCredentials ? (
           <Link
             aria-current={pathname === "/credentials" ? "page" : undefined}
-            className={cn(
-              "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-              pathname === "/credentials"
-                ? "bg-primary/10 font-semibold text-primary hover:bg-primary/15"
-                : "font-medium text-foreground"
-            )}
+            className={itemBase}
             href="/credentials"
             onClick={onNavigate}
           >
@@ -145,12 +154,7 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
         {canManageUsers ? (
           <Link
             aria-current={pathname === "/users" ? "page" : undefined}
-            className={cn(
-              "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-              pathname === "/users"
-                ? "bg-primary/10 font-semibold text-primary hover:bg-primary/15"
-                : "font-medium text-foreground"
-            )}
+            className={itemBase}
             href="/users"
             onClick={onNavigate}
           >
@@ -162,12 +166,7 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
         {canManageUsers ? (
           <Link
             aria-current={pathname === "/corporates" ? "page" : undefined}
-            className={cn(
-              "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-              pathname === "/corporates"
-                ? "bg-primary/10 font-semibold text-primary hover:bg-primary/15"
-                : "font-medium text-foreground"
-            )}
+            className={itemBase}
             href="/corporates"
             onClick={onNavigate}
           >
@@ -176,48 +175,32 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
           </Link>
         ) : null}
 
-        <div className="my-4 border-t" />
-        <p className="px-3 pb-2 text-[11px] font-semibold tracking-[0.14em] text-muted-foreground uppercase">
-          Pemantauan
-        </p>
+        <div className="my-4 border-t border-border" />
+        <SectionLabel>Pemantauan</SectionLabel>
         <Link
           aria-current={pathname === "/monitoring" ? "page" : undefined}
-          className={cn(
-            "flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
-            pathname === "/monitoring"
-              ? "bg-primary/10 font-semibold text-primary hover:bg-primary/15"
-              : "font-medium text-foreground"
-          )}
+          className={itemBase}
           href="/monitoring"
           onClick={onNavigate}
         >
           <Gauge aria-hidden="true" className="size-4" />
           Monitoring
         </Link>
-        <span className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm text-muted-foreground">
-          <Bell aria-hidden="true" className="size-4" />
-          Peringatan
-          <span className="ml-auto text-[10px] tracking-wide uppercase">
-            Segera
-          </span>
-        </span>
-        <span className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm text-muted-foreground">
-          <Network aria-hidden="true" className="size-4" />
-          Integrasi
-          <span className="ml-auto text-[10px] tracking-wide uppercase">
-            Segera
-          </span>
-        </span>
+        <SoonItem
+          icon={<Bell aria-hidden="true" className="size-4" />}
+          label="Peringatan"
+        />
+        <SoonItem
+          icon={<Network aria-hidden="true" className="size-4" />}
+          label="Integrasi"
+        />
       </div>
 
-      <div className="mt-auto border-t pt-4">
-        <span className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm text-muted-foreground">
-          <SlidersHorizontal aria-hidden="true" className="size-4" />
-          Pengaturan
-          <span className="ml-auto text-[10px] tracking-wide uppercase">
-            Segera
-          </span>
-        </span>
+      <div className="mt-auto border-t border-border pt-4">
+        <SoonItem
+          icon={<SlidersHorizontal aria-hidden="true" className="size-4" />}
+          label="Pengaturan"
+        />
       </div>
     </nav>
   )
@@ -244,7 +227,7 @@ export function Sidebar({ className }: SidebarProps) {
     <>
       <aside
         className={cn(
-          "hidden min-h-[calc(100svh-4rem)] w-64 shrink-0 border-r bg-background md:block",
+          "hidden min-h-[calc(100svh-72px)] w-64 shrink-0 border-r border-sidebar-border bg-sidebar/80 backdrop-blur-xl md:block",
           className
         )}
       >
@@ -255,7 +238,7 @@ export function Sidebar({ className }: SidebarProps) {
         aria-controls="mobile-sidebar"
         aria-expanded={mobileOpen}
         aria-label="Buka navigasi"
-        className="fixed top-1/2 left-0 z-40 flex -translate-y-1/2 flex-col items-center gap-1.5 rounded-r-lg border border-l-0 bg-background py-3 pr-2 pl-1.5 text-[10px] font-medium tracking-wide text-muted-foreground uppercase shadow-sm transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:hidden"
+        className="fixed top-1/2 left-0 z-40 flex -translate-y-1/2 flex-col items-center gap-1.5 rounded-r-lg border border-l-0 border-border bg-background py-3 pr-2 pl-1.5 font-mono text-[10px] font-medium tracking-wide text-muted-foreground uppercase shadow-sm transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:hidden"
         onClick={() => setMobileOpen(true)}
         type="button"
       >
@@ -267,19 +250,19 @@ export function Sidebar({ className }: SidebarProps) {
         <div className="fixed inset-0 z-50 md:hidden">
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
             onClick={() => setMobileOpen(false)}
           />
           <aside
             aria-label="Navigasi utama"
-            className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r bg-background shadow-xl"
+            className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-sidebar-border bg-sidebar shadow-xl"
             id="mobile-sidebar"
           >
-            <div className="flex items-center justify-between border-b px-4 py-3">
-              <p className="text-sm font-semibold">Navigasi</p>
+            <div className="flex items-center justify-between border-b border-border px-6 py-4">
+              <p className="font-mono text-sm font-semibold">Navigasi</p>
               <button
                 aria-label="Tutup navigasi"
-                className="flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 onClick={() => setMobileOpen(false)}
                 type="button"
               >

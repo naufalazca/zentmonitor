@@ -250,10 +250,12 @@ export function DashboardGraph({
     string,
     string
   >
-  const configuredInterfaces = (device?.config?.interfaces ?? []).map((choice) => ({
-    id: String(choice),
-    label: labels[String(choice)] || `Interface ${String(choice)}`,
-  }))
+  const configuredInterfaces = (device?.config?.interfaces ?? []).map(
+    (choice) => ({
+      id: String(choice),
+      label: labels[String(choice)] || `Interface ${String(choice)}`,
+    })
+  )
   const interfaceOptions = configuredInterfaces.length
     ? configuredInterfaces
     : [...new Set(points.map((point) => String(point.labels?.ifIndex ?? "")))]
@@ -273,8 +275,8 @@ export function DashboardGraph({
   const ready = Boolean(deviceId) && config.groups.length > 0
 
   return (
-    <section className="rounded-xl border bg-card p-5 shadow-xs">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <section className="rounded-xl glass p-6">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="text-xs text-muted-foreground">
             {device
@@ -323,12 +325,15 @@ export function DashboardGraph({
         <div className="mt-4">
           {!ready ? (
             <p className="text-sm text-muted-foreground">
-              Belum ada grafik yang dipilih. Klik Edit tata letak untuk mengatur.
+              Belum ada grafik yang dipilih. Klik Edit tata letak untuk
+              mengatur.
             </p>
           ) : loading && charts.length === 0 ? (
             <p className="text-sm text-muted-foreground">Memuat data metrik…</p>
           ) : charts.length === 0 ? (
-            <p className="text-sm text-muted-foreground">Belum ada data grafik.</p>
+            <p className="text-sm text-muted-foreground">
+              Belum ada data grafik.
+            </p>
           ) : (
             <ChartGrid charts={charts} />
           )}
@@ -336,7 +341,7 @@ export function DashboardGraph({
       )}
 
       {!editing ? null : !config.deviceId ? (
-        <div className="mt-4 flex flex-wrap items-end gap-3">
+        <div className="mt-5 flex flex-wrap items-end gap-4">
           <div className="grid flex-1 gap-2 text-sm font-medium">
             <span id={`dashboard-graph-device-label-${id}`}>Device</span>
             <Select
@@ -352,7 +357,7 @@ export function DashboardGraph({
               }}
             >
               <SelectTrigger
-                className="w-full min-h-11"
+                className="min-h-11 w-full"
                 aria-labelledby={`dashboard-graph-device-label-${id}`}
               >
                 <SelectValue>Pilih device</SelectValue>
@@ -372,7 +377,9 @@ export function DashboardGraph({
         </div>
       ) : !config.groups.length ? (
         <div className="mt-4">
-          <p className="text-sm font-medium">Pilih grafik yang ingin dipantau</p>
+          <p className="text-sm font-medium">
+            Pilih grafik yang ingin dipantau
+          </p>
           {loading && !groups.length ? (
             <p className="mt-3 text-sm text-muted-foreground">Memuat metrik…</p>
           ) : groups.length === 0 ? (
@@ -429,14 +436,16 @@ export function DashboardGraph({
         !config.interfaces.length &&
         interfaceChoices.length > 0 ? (
         <div className="mt-4">
-          <p className="text-sm font-medium">Pilih interface yang ingin dipantau</p>
+          <p className="text-sm font-medium">
+            Pilih interface yang ingin dipantau
+          </p>
           <p className="mt-1 text-xs text-muted-foreground">
             Dari konfigurasi device. Centang minimal satu.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {interfaceChoices.map((item) => (
               <label
-                className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm transition-colors hover:bg-muted focus-within:ring-2 focus-within:ring-ring focus-within:outline-none"
+                className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm transition-colors focus-within:ring-2 focus-within:ring-ring focus-within:outline-none hover:bg-muted"
                 key={item.id}
               >
                 <Checkbox

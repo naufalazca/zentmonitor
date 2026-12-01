@@ -25,7 +25,9 @@ export function StatusBadge({
   const Icon = defaultIcon[variant]
   return (
     <Badge variant={variant} className={className}>
-      {showIcon && Icon ? <Icon aria-hidden="true" className="size-3.5" /> : null}
+      {showIcon && Icon ? (
+        <Icon aria-hidden="true" className="size-3.5" />
+      ) : null}
       {children}
     </Badge>
   )

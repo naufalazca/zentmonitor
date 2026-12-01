@@ -61,46 +61,46 @@ export function DeviceStats({ devices }: { devices: Device[] }) {
   return (
     <section
       aria-label="Ringkasan device"
-      className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4"
+      className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4"
     >
-      <div className="rounded-xl border bg-card p-5 shadow-xs">
+      <div className="rounded-xl glass p-6 transition-shadow hover:glow-primary">
         <div className="flex items-center justify-between">
           <p className="text-sm text-muted-foreground">Total device</p>
           <Server aria-hidden="true" className="size-4 text-muted-foreground" />
         </div>
-        <p className="mt-3 text-3xl font-semibold tracking-tight">
+        <p className="mt-3 font-mono text-3xl font-semibold tracking-tight tabular-nums">
           {counts.total}
         </p>
         <p className="mt-1 text-xs text-muted-foreground">Sedang dipantau</p>
       </div>
-      <div className="rounded-xl border bg-card p-5 shadow-xs">
+      <div className="rounded-xl glass p-6 transition-shadow hover:glow-primary">
         <div className="flex items-center justify-between">
           <p className="text-sm text-muted-foreground">Tersedia</p>
           <CheckCircle2 aria-hidden="true" className="size-4 text-success" />
         </div>
-        <p className="mt-3 text-3xl font-semibold tracking-tight text-success">
+        <p className="mt-3 font-mono text-3xl font-semibold tracking-tight text-success tabular-nums">
           {counts.up}
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
           {availability}% ketersediaan
         </p>
       </div>
-      <div className="rounded-xl border bg-card p-5 shadow-xs">
+      <div className="rounded-xl glass p-6 transition-shadow hover:glow-primary">
         <div className="flex items-center justify-between">
           <p className="text-sm text-muted-foreground">Tidak terjangkau</p>
           <XCircle aria-hidden="true" className="size-4 text-destructive" />
         </div>
-        <p className="mt-3 text-3xl font-semibold tracking-tight text-destructive">
+        <p className="mt-3 font-mono text-3xl font-semibold tracking-tight text-destructive tabular-nums">
           {counts.down}
         </p>
         <p className="mt-1 text-xs text-muted-foreground">Perlu perhatian</p>
       </div>
-      <div className="rounded-xl border bg-card p-5 shadow-xs">
+      <div className="rounded-xl glass p-6 transition-shadow hover:glow-primary">
         <div className="flex items-center justify-between">
           <p className="text-sm text-muted-foreground">Tidak diketahui</p>
           <Clock3 aria-hidden="true" className="size-4 text-muted-foreground" />
         </div>
-        <p className="mt-3 text-3xl font-semibold tracking-tight">
+        <p className="mt-3 font-mono text-3xl font-semibold tracking-tight tabular-nums">
           {counts.unknown}
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
@@ -119,21 +119,21 @@ export function DeviceTable({
   loading: boolean
 }) {
   return (
-    <section className="overflow-hidden rounded-xl border bg-card shadow-xs">
-      <div className="flex items-center justify-between border-b px-5 py-4">
+    <section className="overflow-hidden rounded-xl glass">
+      <div className="flex items-center justify-between border-b border-border px-6 py-5">
         <div>
-          <h2 className="font-semibold">Device dipantau</h2>
+          <h2 className="font-mono font-semibold">Device dipantau</h2>
           <p className="mt-1 text-xs text-muted-foreground">
             Status diperbarui otomatis tiap 10 detik
           </p>
         </div>
-        <span className="rounded-full bg-muted px-2.5 py-1 text-xs font-medium">
+        <span className="rounded-full border border-border px-2.5 py-1 font-mono text-xs font-medium">
           {devices.length} device
         </span>
       </div>
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
-          <thead className="border-b bg-muted/30 text-xs text-muted-foreground">
+          <thead className="border-b border-border bg-muted/20 font-mono text-xs text-muted-foreground">
             <tr>
               {[
                 "Device",
@@ -144,17 +144,17 @@ export function DeviceTable({
                 "Interval",
                 "Aktif",
               ].map((heading) => (
-                <th className="px-5 py-3 font-medium" key={heading} scope="col">
+                <th className="px-6 py-4 font-medium" key={heading} scope="col">
                   {heading}
                 </th>
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y">
+          <tbody className="divide-y divide-border/60">
             {loading && devices.length === 0 ? (
               <tr>
                 <td
-                  className="px-5 py-10 text-center text-muted-foreground"
+                  className="px-6 py-12 text-center text-muted-foreground"
                   colSpan={7}
                 >
                   Memuat device…
@@ -163,7 +163,7 @@ export function DeviceTable({
             ) : devices.length === 0 ? (
               <tr>
                 <td
-                  className="px-5 py-10 text-center text-muted-foreground"
+                  className="px-6 py-12 text-center text-muted-foreground"
                   colSpan={7}
                 >
                   Belum ada device
@@ -171,33 +171,36 @@ export function DeviceTable({
               </tr>
             ) : (
               devices.map((device) => (
-                <tr className="transition-colors hover:bg-muted/20" key={device.id}>
-                  <td className="px-5 py-4">
+                <tr
+                  className="transition-colors hover:bg-muted/30"
+                  key={device.id}
+                >
+                  <td className="px-6 py-4">
                     <div className="flex items-center gap-3">
                       <span
-                        className={`size-2 rounded-full ${device.status === "up" ? "bg-success" : device.status === "down" ? "bg-destructive" : "bg-muted-foreground/40"}`}
+                        className={`size-2 rounded-full ${device.status === "up" ? "bg-success shadow-[0_0_8px_var(--success)]" : device.status === "down" ? "bg-destructive shadow-[0_0_8px_var(--destructive)]" : "bg-muted-foreground/40"}`}
                       />
                       <span className="font-medium">{device.name}</span>
                     </div>
                   </td>
-                  <td className="px-5 py-4 font-mono text-xs text-muted-foreground">
+                  <td className="px-6 py-4 font-mono text-xs text-muted-foreground">
                     {device.config?.host || "—"}
                   </td>
-                  <td className="px-5 py-4">
-                    <span className="rounded-md bg-muted px-2 py-1 text-xs font-medium uppercase">
+                  <td className="px-6 py-4">
+                    <span className="rounded-md border border-border px-2 py-1 font-mono text-xs font-medium uppercase">
                       {device.kind}
                     </span>
                   </td>
-                  <td className="px-5 py-4">
+                  <td className="px-6 py-4">
                     <DeviceStatusBadge status={device.status} />
                   </td>
-                  <td className="px-5 py-4 text-muted-foreground">
+                  <td className="px-6 py-4 text-muted-foreground">
                     {relativeTime(device.lastSeen)}
                   </td>
-                  <td className="px-5 py-4 text-muted-foreground">
+                  <td className="px-6 py-4 text-muted-foreground">
                     {device.interval_seconds}s
                   </td>
-                  <td className="px-5 py-4 text-muted-foreground">
+                  <td className="px-6 py-4 text-muted-foreground">
                     {device.enabled ? "Ya" : "Tidak"}
                   </td>
                 </tr>
@@ -223,7 +226,7 @@ function HealthRow({
 }) {
   const Icon = ok ? CheckCircle2 : XCircle
   return (
-    <div className="flex items-center justify-between gap-3 rounded-md border px-4 py-3">
+    <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-card/50 px-5 py-4">
       <div className="flex items-center gap-3">
         {icon}
         <div>
@@ -268,10 +271,10 @@ export function HealthWidget() {
   }, [load])
 
   return (
-    <section className="rounded-xl border bg-card shadow-xs">
-      <div className="flex items-center justify-between border-b px-5 py-4">
+    <section className="rounded-xl glass">
+      <div className="flex items-center justify-between border-b border-border px-6 py-5">
         <div>
-          <h2 className="font-semibold">Kesehatan sistem</h2>
+          <h2 className="font-mono font-semibold">Kesehatan sistem</h2>
           <p className="mt-1 text-xs text-muted-foreground">
             Ringkasan server, database, dan poller
           </p>
@@ -286,7 +289,7 @@ export function HealthWidget() {
           <span className="sr-only sm:not-sr-only">Muat ulang</span>
         </Button>
       </div>
-      <div className="space-y-3 p-5">
+      <div className="space-y-3 p-6">
         {error ? (
           <Alert variant="destructive">{error}</Alert>
         ) : !health ? (
@@ -294,20 +297,39 @@ export function HealthWidget() {
         ) : (
           <>
             <HealthRow
-              detail={health.status === "ok" ? "Semua sistem normal" : "Ada komponen degraded"}
-              icon={<Server aria-hidden="true" className="size-4 text-muted-foreground" />}
+              detail={
+                health.status === "ok"
+                  ? "Semua sistem normal"
+                  : "Ada komponen degraded"
+              }
+              icon={
+                <Server
+                  aria-hidden="true"
+                  className="size-4 text-muted-foreground"
+                />
+              }
               label="Server API"
               ok={health.status === "ok"}
             />
             <HealthRow
               detail={`${health.database.latency_ms} ms latensi`}
-              icon={<Database aria-hidden="true" className="size-4 text-muted-foreground" />}
+              icon={
+                <Database
+                  aria-hidden="true"
+                  className="size-4 text-muted-foreground"
+                />
+              }
               label="Database"
               ok={health.database.reachable}
             />
             <HealthRow
               detail={`${health.poller.workers} worker`}
-              icon={<ServerCog aria-hidden="true" className="size-4 text-muted-foreground" />}
+              icon={
+                <ServerCog
+                  aria-hidden="true"
+                  className="size-4 text-muted-foreground"
+                />
+              }
               label="Poller"
               ok={health.poller.healthy}
             />

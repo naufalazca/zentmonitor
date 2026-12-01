@@ -328,7 +328,7 @@ export function DeviceFormDialog({
               : "Daftarkan perangkat baru untuk dipantau."}
           </DialogDescription>
         </DialogHeader>
-        <div className="-mx-1 grid gap-5 overflow-y-auto px-1 max-h-[64vh]">
+        <div className="-mx-1 grid max-h-[64vh] gap-5 overflow-y-auto px-1">
           <div className="grid gap-2">
             <Label htmlFor="device-name">Nama</Label>
             <Input
@@ -494,7 +494,7 @@ export function DeviceFormDialog({
                 <p className="text-sm text-destructive">{discoveryError}</p>
               ) : null}
               {config.vendor || config.profile ? (
-                <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm">
+                <div className="rounded-md border border-border bg-card/50 px-3 py-2 text-sm">
                   <p>Vendor: {String(config.vendor ?? "Tidak diketahui")}</p>
                   <p className="text-muted-foreground">
                     Profil: {String(config.profile ?? "Tidak terdeteksi")}

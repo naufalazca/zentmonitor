@@ -41,6 +41,11 @@ export function buildHealthCharts(points: Metric[]): ChartSpec[] {
     boardTemperature: "Board Temperature",
   }
   for (const [metric, values] of grouped)
-    if (!names[metric]) names[metric] = values[0] ? displayName(values[0]) : metric
-  return toCharts(grouped, names, ["fans", "cpuTemperature", "boardTemperature"])
+    if (!names[metric])
+      names[metric] = values[0] ? displayName(values[0]) : metric
+  return toCharts(grouped, names, [
+    "fans",
+    "cpuTemperature",
+    "boardTemperature",
+  ])
 }

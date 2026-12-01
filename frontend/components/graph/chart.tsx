@@ -95,9 +95,7 @@ function seriesName(metric: Metric) {
         : labels.ifIndex !== undefined
           ? `Interface ${String(labels.ifIndex)}`
           : ""
-  return name
-    ? `${displayName(metric)} · ${name}`
-    : displayName(metric)
+  return name ? `${displayName(metric)} · ${name}` : displayName(metric)
 }
 
 function isCounter(metric: string) {
@@ -237,8 +235,7 @@ function formatTooltipTime(value: number) {
 
 function formatValue(value: number, unit = "") {
   // rpm is a plain count — "5 k rpm" reads wrong, so keep the integer whole.
-  if (unit === "rpm")
-    return `${Math.round(value).toLocaleString("en-US")}`
+  if (unit === "rpm") return `${Math.round(value).toLocaleString("en-US")}`
   const units = ["", "k", "M", "G", "T"]
   let scaled = Math.abs(value)
   let idx = 0
@@ -335,7 +332,12 @@ function ChartTooltip({
   units: Record<string, string>
   formatLabel: (value: number) => string
   active?: boolean
-  payload?: readonly { name?: string; value?: number; color?: string; dataKey?: string | number }[]
+  payload?: readonly {
+    name?: string
+    value?: number
+    color?: string
+    dataKey?: string | number
+  }[]
   label?: number | string
 }) {
   if (!active) return null
@@ -348,8 +350,11 @@ function ChartTooltip({
   )
   return (
     <div
-      className="rounded-[10px] border border-border bg-popover px-2.5 py-2 text-xs text-popover-foreground shadow-lg"
-      style={{ maxWidth: "min(280px, calc(100vw - 48px))", overflowWrap: "anywhere" }}
+      className="rounded-[10px] glass px-2.5 py-2 text-xs text-popover-foreground shadow-lg"
+      style={{
+        maxWidth: "min(280px, calc(100vw - 48px))",
+        overflowWrap: "anywhere",
+      }}
     >
       <p className="mb-0.5 font-semibold text-muted-foreground">
         {formatLabel(Number(label))}
@@ -435,14 +440,16 @@ function ChartCard({
   const first = chart.data[0]?.timestamp
   const last = chart.data[chart.data.length - 1]?.timestamp
   const longSpan =
-    first !== undefined && last !== undefined && last - first > 24 * 60 * 60 * 1000
+    first !== undefined &&
+    last !== undefined &&
+    last - first > 24 * 60 * 60 * 1000
   const formatTick = longSpan ? formatDateTime : formatTime
   const hasData = chart.data.some((row) =>
     chart.series.some((series) => Number.isFinite(row[series.key]))
   )
   const rateUnit =
-    chart.series.find((series) => series.axis === "rate" && series.unit)?.unit ??
-    ""
+    chart.series.find((series) => series.axis === "rate" && series.unit)
+      ?.unit ?? ""
   const hasCount = chart.series.some((series) => series.axis === "count")
   const units = Object.fromEntries(
     chart.series.map((series) => [series.key, series.unit])
@@ -451,9 +458,13 @@ function ChartCard({
   // Highest visible sample, so the chart can pin a PRTG-style "Max" callout on
   // the peak instead of leaving the reader to eyeball it.
   const peak = useMemo(() => {
-    let best:
-      | { key: string; axis: Axis; unit: string; timestamp: number; value: number }
-      | null = null
+    let best: {
+      key: string
+      axis: Axis
+      unit: string
+      timestamp: number
+      value: number
+    } | null = null
     for (const row of chart.data) {
       for (const series of chart.series) {
         if (hidden.has(series.key)) continue
@@ -471,7 +482,9 @@ function ChartCard({
     }
     return best
   }, [chart, hidden])
-  const peakLabel = chart.series.find((series) => series.key === peak?.key)?.label
+  const peakLabel = chart.series.find(
+    (series) => series.key === peak?.key
+  )?.label
 
   // A missing sample span is an outage, not a trend. Insert a null row at each
   // hole's midpoint so the line simply stops at the gap edges instead of
@@ -519,141 +532,164 @@ function ChartCard({
       <CardContent className="p-0">
         <div className="p-2 sm:p-4">
           <div className="h-[260px] w-full sm:h-[320px]">
-          {!hasData ? (
-            <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground">
-              <svg aria-hidden="true" className="h-8 w-24" viewBox="0 0 96 32">
-                <line
-                  stroke="var(--destructive)"
-                  strokeDasharray="4 4"
-                  strokeLinecap="round"
-                  strokeWidth={2}
-                  x1="2"
-                  x2="94"
-                  y1="16"
-                  y2="16"
-                />
-                <circle cx="48" cy="16" fill="var(--destructive)" r="4" />
-              </svg>
-              Tidak ada data
-            </div>
-          ) : (
-          <ResponsiveContainer height="100%" width="100%">
-            <LineChart
-              data={data}
-              margin={{ top: 16, right: 16, left: 0, bottom: 4 }}
-            >
-              <CartesianGrid stroke="var(--border)" vertical />
-              <XAxis
-                dataKey="timestamp"
-                domain={["dataMin", "dataMax"]}
-                minTickGap={24}
-                tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-                tickFormatter={formatTick}
-                tickLine={false}
-                type="number"
-              />
-              <YAxis
-                domain={[0, "auto"]}
-                tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-                tickCount={5}
-                tickFormatter={(value) =>
-                  rateUnit === "dBm"
-                    ? formatValue(-Number(value))
-                    : formatValue(Number(value), rateUnit)
-                }
-                tickLine={false}
-                width={56}
-                yAxisId="rate"
-              >
-                {rateUnit && (
-                  <Label
-                    angle={-90}
-                    position="insideLeft"
-                    style={{ fill: "var(--muted-foreground)", fontSize: 11, textAnchor: "middle" }}
-                    value={rateUnit}
-                  />
-                )}
-              </YAxis>
-              {hasCount && (
-                <YAxis
-                  domain={[0, "auto"]}
-                  orientation="right"
-                  tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
-                  tickCount={5}
-                tickFormatter={(value) => formatValue(Number(value), rateUnit)}
-                  tickLine={false}
-                  width={48}
-                  yAxisId="count"
+            {!hasData ? (
+              <div className="flex h-full flex-col items-center justify-center gap-3 text-center text-sm text-muted-foreground">
+                <svg
+                  aria-hidden="true"
+                  className="h-8 w-24"
+                  viewBox="0 0 96 32"
                 >
-                  <Label
-                    angle={90}
-                    position="insideRight"
-                    style={{ fill: "var(--muted-foreground)", fontSize: 11, textAnchor: "middle" }}
-                    value="/s"
-                  />
-                </YAxis>
-              )}
-              <Tooltip
-                content={<ChartTooltip formatLabel={formatTooltipTime} units={units} />}
-                cursor={{
-                  stroke: "var(--muted-foreground)",
-                  strokeDasharray: "4 4",
-                }}
-                filterNull={false}
-                isAnimationActive={false}
-                shared
-                trigger={hover ? "hover" : "click"}
-                wrapperStyle={{ outline: "none", zIndex: 20 }}
-              />
-              {chart.series.map((series, index) => {
-                const color = colors[index % colors.length]
-                const dash =
-                  dashes[Math.floor(index / colors.length) % dashes.length]
-                return (
-                  <Line
-                    activeDot={{ r: 5, strokeWidth: 2, fill: color }}
-                    connectNulls={false}
-                    dataKey={series.key}
-                    dot={false}
-                    hide={hidden.has(series.key)}
-                    key={series.key}
-                    name={series.label}
-                    stroke={color}
-                    strokeDasharray={dash || undefined}
+                  <line
+                    stroke="var(--destructive)"
+                    strokeDasharray="4 4"
+                    strokeLinecap="round"
                     strokeWidth={2}
-                    type="linear"
-                    yAxisId={series.axis}
+                    x1="2"
+                    x2="94"
+                    y1="16"
+                    y2="16"
                   />
-                )
-              })}
-              {peak && !hidden.has(peak.key) && (
-                <ReferenceDot
-                  fill="var(--foreground)"
-                  ifOverflow="extendDomain"
-                  r={2.5}
-                  stroke="var(--background)"
-                  strokeWidth={1.5}
-                  x={peak.timestamp}
-                  y={peak.value}
-                  yAxisId={peak.axis}
+                  <circle cx="48" cy="16" fill="var(--destructive)" r="4" />
+                </svg>
+                Tidak ada data
+              </div>
+            ) : (
+              <ResponsiveContainer height="100%" width="100%">
+                <LineChart
+                  data={data}
+                  margin={{ top: 16, right: 16, left: 0, bottom: 4 }}
                 >
-                  <Label
-                    offset={10}
-                    position="top"
-                    style={{ fill: "var(--muted-foreground)", fontSize: 10, fontWeight: 600 }}
-                    value={`Max ${
-                      peak.unit === "dBm"
-                        ? `${(-peak.value).toFixed(2)} dBm`
-                        : `${formatValue(peak.value, peak.unit)} ${
-                            peak.unit || peakLabel || ""
-                          }`
-                    }`}
+                  <CartesianGrid stroke="var(--border)" vertical />
+                  <XAxis
+                    dataKey="timestamp"
+                    domain={["dataMin", "dataMax"]}
+                    minTickGap={24}
+                    tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                    tickFormatter={formatTick}
+                    tickLine={false}
+                    type="number"
                   />
-                </ReferenceDot>
-              )}
-            </LineChart>
-          </ResponsiveContainer>
-          )}
+                  <YAxis
+                    domain={[0, "auto"]}
+                    tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                    tickCount={5}
+                    tickFormatter={(value) =>
+                      rateUnit === "dBm"
+                        ? formatValue(-Number(value))
+                        : formatValue(Number(value), rateUnit)
+                    }
+                    tickLine={false}
+                    width={56}
+                    yAxisId="rate"
+                  >
+                    {rateUnit && (
+                      <Label
+                        angle={-90}
+                        position="insideLeft"
+                        style={{
+                          fill: "var(--muted-foreground)",
+                          fontSize: 11,
+                          textAnchor: "middle",
+                        }}
+                        value={rateUnit}
+                      />
+                    )}
+                  </YAxis>
+                  {hasCount && (
+                    <YAxis
+                      domain={[0, "auto"]}
+                      orientation="right"
+                      tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                      tickCount={5}
+                      tickFormatter={(value) =>
+                        formatValue(Number(value), rateUnit)
+                      }
+                      tickLine={false}
+                      width={48}
+                      yAxisId="count"
+                    >
+                      <Label
+                        angle={90}
+                        position="insideRight"
+                        style={{
+                          fill: "var(--muted-foreground)",
+                          fontSize: 11,
+                          textAnchor: "middle",
+                        }}
+                        value="/s"
+                      />
+                    </YAxis>
+                  )}
+                  <Tooltip
+                    content={
+                      <ChartTooltip
+                        formatLabel={formatTooltipTime}
+                        units={units}
+                      />
+                    }
+                    cursor={{
+                      stroke: "var(--muted-foreground)",
+                      strokeDasharray: "4 4",
+                    }}
+                    filterNull={false}
+                    isAnimationActive={false}
+                    shared
+                    trigger={hover ? "hover" : "click"}
+                    wrapperStyle={{ outline: "none", zIndex: 20 }}
+                  />
+                  {chart.series.map((series, index) => {
+                    const color = colors[index % colors.length]
+                    const dash =
+                      dashes[Math.floor(index / colors.length) % dashes.length]
+                    return (
+                      <Line
+                        activeDot={{ r: 5, strokeWidth: 2, fill: color }}
+                        connectNulls={false}
+                        dataKey={series.key}
+                        dot={false}
+                        hide={hidden.has(series.key)}
+                        key={series.key}
+                        name={series.label}
+                        stroke={color}
+                        strokeDasharray={dash || undefined}
+                        strokeWidth={2}
+                        type="linear"
+                        yAxisId={series.axis}
+                      />
+                    )
+                  })}
+                  {peak && !hidden.has(peak.key) && (
+                    <ReferenceDot
+                      fill="var(--foreground)"
+                      ifOverflow="extendDomain"
+                      r={2.5}
+                      stroke="var(--background)"
+                      strokeWidth={1.5}
+                      x={peak.timestamp}
+                      y={peak.value}
+                      yAxisId={peak.axis}
+                    >
+                      <Label
+                        offset={10}
+                        position="top"
+                        style={{
+                          fill: "var(--muted-foreground)",
+                          fontSize: 10,
+                          fontWeight: 600,
+                        }}
+                        value={`Max ${
+                          peak.unit === "dBm"
+                            ? `${(-peak.value).toFixed(2)} dBm`
+                            : `${formatValue(peak.value, peak.unit)} ${
+                                peak.unit || peakLabel || ""
+                              }`
+                        }`}
+                      />
+                    </ReferenceDot>
+                  )}
+                </LineChart>
+              </ResponsiveContainer>
+            )}
           </div>
         </div>
         {chart.series.length > 1 && (
@@ -679,7 +715,13 @@ function ChartCard({
                     >
                       {!off && (
                         <svg className="size-3" viewBox="0 0 16 16" fill="none">
-                          <path d="M3.5 8.5l3 3 6-7" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} />
+                          <path
+                            d="M3.5 8.5l3 3 6-7"
+                            stroke="currentColor"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth={2.5}
+                          />
                         </svg>
                       )}
                     </span>
@@ -693,14 +735,14 @@ function ChartCard({
             </div>
             <div className="mt-2 flex justify-end gap-3 text-xs">
               <button
-                className="font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:underline"
+                className="font-medium text-primary underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
                 onClick={() => setHidden(new Set())}
                 type="button"
               >
                 Tampilkan semua
               </button>
               <button
-                className="font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:underline"
+                className="font-medium text-primary underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
                 onClick={() =>
                   setHidden(new Set(chart.series.map((series) => series.key)))
                 }
@@ -726,7 +768,7 @@ export function ChartGrid({ charts }: { charts: ChartSpec[] }) {
   )
   if (!charts.length) return null
   return (
-    <div className="grid gap-4 sm:gap-5 xl:grid-cols-2">
+    <div className="grid gap-6 xl:grid-cols-2">
       {charts.map(({ name, chart }) => (
         <ChartCard chart={chart} hover={hover} key={name} name={name} />
       ))}

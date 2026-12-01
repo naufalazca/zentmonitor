@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils"
 function Card({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
-      className={cn("rounded-xl border bg-card shadow-xs", className)}
+      className={cn("rounded-xl glass", className)}
       data-slot="card"
       {...props}
     />
@@ -18,7 +18,7 @@ function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       className={cn(
-        "flex items-baseline justify-between gap-3 rounded-t-xl border-b bg-muted/20 px-4 py-3 sm:px-5 sm:py-4",
+        "flex items-baseline justify-between gap-3 rounded-t-xl border-b border-border bg-muted/20 px-5 py-4",
         className
       )}
       data-slot="card-header"
@@ -49,7 +49,7 @@ function CardDescription({ className, ...props }: React.ComponentProps<"p">) {
 
 function CardContent({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    <div className={cn("p-4", className)} data-slot="card-content" {...props} />
+    <div className={cn("p-5", className)} data-slot="card-content" {...props} />
   )
 }
 
@@ -73,7 +73,7 @@ function StatCard({
 }: StatCardProps) {
   return (
     <Card
-      className={cn("p-4 transition-shadow hover:shadow-md", className)}
+      className={cn("p-5 transition-shadow hover:shadow-md", className)}
       data-slot="stat-card"
       {...props}
     >
@@ -82,7 +82,7 @@ function StatCard({
       </p>
       <p
         className={cn(
-          "mt-1 text-2xl font-semibold tracking-tight tabular-nums",
+          "mt-1 font-mono text-2xl font-semibold tracking-tight tabular-nums",
           valueClassName
         )}
       >

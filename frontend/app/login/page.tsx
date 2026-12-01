@@ -36,27 +36,31 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-svh items-center justify-center bg-muted/30 px-4">
-      <div className="w-full max-w-sm rounded-xl border bg-card p-8 shadow-xs">
-        <div className="mb-6 flex items-center gap-3">
-          <span className="flex size-9 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
+    <div className="flex min-h-svh items-center justify-center bg-background px-4">
+      <div className="w-full max-w-sm rounded-xl glass p-8 glow-primary">
+        <div className="mb-8 flex items-center gap-4">
+          <span className="flex size-9 items-center justify-center rounded-lg bg-primary font-mono text-sm font-bold text-primary-foreground glow-primary">
             Z
           </span>
           <div className="leading-none">
-            <p className="text-sm font-semibold tracking-tight">Zentmonitor</p>
+            <p className="font-mono text-sm font-semibold tracking-tight">
+              Zentmonitor
+            </p>
             <p className="mt-1 text-[11px] text-muted-foreground">
               Ketersediaan perangkat
             </p>
           </div>
         </div>
 
-        <h1 className="text-xl font-semibold tracking-tight">Masuk</h1>
+        <h1 className="font-mono text-xl font-semibold tracking-tight">
+          Masuk
+        </h1>
         <p className="mt-1 text-sm text-muted-foreground">
           Masukkan kredensial untuk melanjutkan.
         </p>
 
-        <form className="mt-6 space-y-4" onSubmit={submit}>
-          <div className="space-y-1.5">
+        <form className="mt-8 space-y-5" onSubmit={submit}>
+          <div className="space-y-2">
             <Label htmlFor="username">Nama pengguna</Label>
             <Input
               autoComplete="username"
@@ -67,7 +71,7 @@ export default function LoginPage() {
               value={username}
             />
           </div>
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <Label htmlFor="password">Kata sandi</Label>
             <Input
               autoComplete="current-password"

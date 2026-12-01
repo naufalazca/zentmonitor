@@ -1,13 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import {
-  Database,
-  HardDrive,
-  RefreshCw,
-  Server,
-  Timer,
-} from "lucide-react"
+import { Database, HardDrive, RefreshCw, Server, Timer } from "lucide-react"
 
 import { fetchMonitoring, type MonitoringResponse } from "@/lib/api"
 import { StatusBadge } from "@/components/status-badge"
@@ -94,7 +88,7 @@ function Card({
   children: React.ReactNode
 }) {
   return (
-    <div className="rounded-xl border bg-card p-5 shadow-xs">
+    <div className="rounded-xl glass p-6">
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">{title}</p>
         {icon}
@@ -128,7 +122,9 @@ function Stat({
   return (
     <div>
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="mt-1 text-2xl font-semibold tabular-nums">{value}</dd>
+      <dd className="mt-1 font-mono text-2xl font-semibold tabular-nums">
+        {value}
+      </dd>
       {hint ? (
         <p className="mt-0.5 text-xs text-muted-foreground">{hint}</p>
       ) : null}
@@ -182,14 +178,14 @@ export function Monitoring() {
 
   const dbOk = Boolean(
     database?.reachable &&
-      !database?.error &&
-      (!database?.timescaledb || database?.metrics_hypertable)
+    !database?.error &&
+    (!database?.timescaledb || database?.metrics_hypertable)
   )
   const overallOk = data?.status === "ok"
 
   return (
     <>
-      <header className="flex flex-wrap items-center justify-between gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           {data ? (
             <HealthBadge ok={overallOk} label={data.status} />
@@ -202,7 +198,11 @@ export function Monitoring() {
             </span>
           )}
         </div>
-        <Button onClick={() => void load()} disabled={loading} variant="outline">
+        <Button
+          onClick={() => void load()}
+          disabled={loading}
+          variant="outline"
+        >
           <RefreshCw className={loading ? "animate-spin" : ""} />
           Muat ulang
         </Button>
@@ -215,7 +215,7 @@ export function Monitoring() {
         </Alert>
       )}
 
-      <section className="rounded-xl border bg-card p-5 shadow-xs">
+      <section className="rounded-xl glass p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <HardDrive className="size-4 text-muted-foreground" />
@@ -228,7 +228,7 @@ export function Monitoring() {
               : ""}
           </span>
         </div>
-        <dl className="mt-4 grid gap-x-6 gap-y-5 sm:grid-cols-2 lg:grid-cols-4">
+        <dl className="mt-5 grid gap-x-6 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
           <Stat
             label="Jumlah baris"
             value={count(stats?.rows)}
@@ -261,7 +261,7 @@ export function Monitoring() {
         ) : null}
       </section>
 
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
         <Card
           title="Beban server"
           icon={<Server className="size-4 text-muted-foreground" />}
@@ -294,10 +294,7 @@ export function Monitoring() {
           icon={<Database className="size-4 text-muted-foreground" />}
           badge={<HealthBadge ok={dbOk} label={dbOk ? "ok" : "degraded"} />}
         >
-          <Row
-            label="Timescale"
-            value={database?.timescaledb ? "on" : "off"}
-          />
+          <Row label="Timescale" value={database?.timescaledb ? "on" : "off"} />
           <Row
             label="Hypertable"
             value={database?.metrics_hypertable ? "ya" : "tidak"}
