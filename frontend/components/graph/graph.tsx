@@ -22,7 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-import { Card, StatCard } from "./card"
+import { Card, Sparkline, StatCard } from "./card"
 import {
   ChartGrid,
   displayName,
@@ -32,7 +32,7 @@ import {
   opticalMetrics,
   type ChartSpec,
 } from "./chart"
-import { buildSystemCharts } from "./system_graph"
+import { buildSystemCards, buildSystemCharts } from "./system_graph"
 import { buildCpuCharts } from "./cpu_graph"
 import { buildMemoryCharts } from "./memory_graph"
 import { buildInterfaceCharts } from "./interface_graph"
@@ -356,6 +356,18 @@ export function Graph() {
     () => (selectedGroups.includes("olt") ? buildOltCards(points) : []),
     [points, selectedGroups]
   )
+  const systemCards = useMemo(
+    () =>
+      selectedGroups.includes("system")
+        ? buildSystemCards(
+            points.filter(
+              (point) =>
+                (metricGroups.get(point.metric) ?? "other") === "system"
+            )
+          )
+        : [],
+    [points, selectedGroups, metricGroups]
+  )
   const selectedDevice = devices.find((device) => device.id === targetId)
 
   const controls = (
@@ -568,7 +580,7 @@ export function Graph() {
   )
 
   const chartsWidget = !charts.length ? (
-    oltCards.length > 0 ? null : (
+    oltCards.length > 0 || systemCards.length > 0 ? null : (
       <div className="grid gap-6 xl:grid-cols-2">
         <Card className="flex min-h-[260px] items-center justify-center px-5 text-center text-sm text-muted-foreground sm:min-h-[392px]">
           {loading
@@ -580,6 +592,62 @@ export function Graph() {
   ) : (
     <ChartGrid charts={charts} />
   )
+
+  const systemWidget =
+    systemCards.length > 0 ? (
+      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        {systemCards.map((card) => {
+          const status =
+            card.status === "bad"
+              ? { text: "Buruk", className: "text-destructive" }
+              : card.status === "warn"
+                ? { text: "Waspada", className: "text-warning" }
+                : card.status === "good"
+                  ? { text: "Baik", className: "text-success" }
+                  : null
+          return (
+            <Card
+              className="flex flex-col gap-2 p-4 transition-shadow hover:shadow-md"
+              key={card.key}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <p className="truncate text-xs font-medium text-muted-foreground">
+                  {card.label}
+                </p>
+                {status && (
+                  <span
+                    className={`shrink-0 text-xs font-semibold ${status.className}`}
+                  >
+                    {status.text}
+                  </span>
+                )}
+              </div>
+              <p className="font-mono text-2xl font-semibold tracking-tight tabular-nums">
+                {card.text}
+              </p>
+              {card.spark.length > 1 && (
+                <Sparkline
+                  className="h-8 w-full"
+                  stroke={
+                    card.status === "bad"
+                      ? "var(--destructive)"
+                      : card.status === "warn"
+                        ? "var(--color-warning)"
+                        : "var(--chart-1)"
+                  }
+                  values={card.spark}
+                />
+              )}
+              {card.detail && (
+                <p className="text-xs text-muted-foreground tabular-nums">
+                  {card.detail}
+                </p>
+              )}
+            </Card>
+          )
+        })}
+      </div>
+    ) : null
 
   const oltWidget =
     oltCards.length > 0 ? (
@@ -652,6 +720,7 @@ export function Graph() {
         </Button>
       </div>
       {before}
+      {systemWidget}
       {oltWidget}
       {chartsWidget}
       {memoryWidget}

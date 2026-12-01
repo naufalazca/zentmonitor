@@ -96,4 +96,56 @@ function StatCard({
   )
 }
 
-export { Card, CardContent, CardDescription, CardHeader, CardTitle, StatCard }
+// Tiny trend line for stat cards. Non-interactive, no axes — just shape.
+function Sparkline({
+  values,
+  className,
+  stroke = "var(--chart-1)",
+}: {
+  values: number[]
+  className?: string
+  stroke?: string
+}) {
+  const clean = values.filter((value) => Number.isFinite(value))
+  if (clean.length < 2) return null
+  const min = Math.min(...clean)
+  const max = Math.max(...clean)
+  const span = max - min || 1
+  const width = 100
+  const height = 28
+  const points = clean
+    .map((value, index) => {
+      const x = (index / (clean.length - 1)) * width
+      const y = height - ((value - min) / span) * height
+      return `${x.toFixed(2)},${y.toFixed(2)}`
+    })
+    .join(" ")
+  return (
+    <svg
+      aria-hidden="true"
+      className={className}
+      preserveAspectRatio="none"
+      viewBox={`0 0 ${width} ${height}`}
+    >
+      <polyline
+        fill="none"
+        points={points}
+        stroke={stroke}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={1.5}
+        vectorEffect="non-scaling-stroke"
+      />
+    </svg>
+  )
+}
+
+export {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Sparkline,
+  StatCard,
+}
