@@ -15,8 +15,15 @@ import (
 // latestWindow bounds LatestMetrics to recent rows. The UI calls it every 10s
 // from three pages, so it must not grow with total history: a series silent
 // longer than this is reported absent (status "unknown") instead of forcing a
-// scan over every row ever written. Two hours is 120x the 60s default interval.
-const latestWindow = "2 hours"
+// scan over every row ever written.
+//
+// DISTINCT ON (target_id, metric, labels) cannot use an index for the dedupe
+// (jsonb has no cheap ordering), so cost is linear in rows-in-window, not in
+// series count. Measured on 9 targets at a 60s poll: 15m = 23ms, 30m = 50ms,
+// 2h = 242ms. Every target polls at 60s, so 15m still leaves a 15x margin
+// before a live series could look silent — and a target that died 20 minutes
+// ago now correctly reports "unknown" instead of echoing its last value.
+const latestWindow = "15 minutes"
 
 func (s *DB) InsertMetrics(ctx context.Context, metrics []Metric) error {
 	if len(metrics) == 0 {

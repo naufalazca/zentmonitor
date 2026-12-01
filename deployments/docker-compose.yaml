@@ -21,6 +21,24 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+    # Audit query lambat. Tanpa ini log_min_duration_statement=-1 (default
+    # image) sehingga tidak ada query lambat yang pernah tercatat.
+    # 500ms dipilih karena endpoint terberat (Latest) 242ms: hanya yang
+    # benar-benar lambat yang masuk log.
+    command:
+      - "-c"
+      - "log_min_duration_statement=500ms"
+      - "-c"
+      - "log_lock_waits=on"
+      - "-c"
+      - "log_temp_files=10240"
+    # stderr + json-file tanpa batas = json log tumbuh selamanya (sudah ada
+    # container lain di host ini dengan log 80 MB). Rotasi per container.
+    logging:
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "3"
     networks:
       - backend
     deploy:

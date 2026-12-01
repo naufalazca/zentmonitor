@@ -15,6 +15,15 @@ func (s *Server) queryMetrics(w http.ResponseWriter, r *http.Request) {
 		Metric:      q.Get("metric"),
 		CorporateID: corporateScope(r),
 	}
+	// A range query must name a target (or come scoped by corporate). Without
+	// either, buildMetricsQuery drops the target predicate and the plan scans
+	// every series in the window: measured 8.9s and 113 MB of JSON for a 24h
+	// request across 9 targets. No UI caller does this, so refuse it instead of
+	// leaving a loaded gun in the API.
+	if f.TargetID == "" && f.CorporateID == "" {
+		writeError(w, http.StatusBadRequest, "target_id is required")
+		return
+	}
 	var err error
 	if f.From, err = parseTime(q.Get("from")); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid from")
