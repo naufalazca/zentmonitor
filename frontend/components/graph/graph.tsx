@@ -22,7 +22,7 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-import { Card, Sparkline, StatCard } from "./card"
+import { Card, StatCard } from "./card"
 import {
   ChartGrid,
   displayName,
@@ -32,7 +32,7 @@ import {
   opticalMetrics,
   type ChartSpec,
 } from "./chart"
-import { buildSystemCards, buildSystemCharts } from "./system_graph"
+import { buildSystemCards, buildSystemCharts, SystemCardGrid } from "./system_graph"
 import { buildCpuCharts } from "./cpu_graph"
 import { buildMemoryCharts } from "./memory_graph"
 import { buildInterfaceCharts } from "./interface_graph"
@@ -594,60 +594,7 @@ export function Graph() {
   )
 
   const systemWidget =
-    systemCards.length > 0 ? (
-      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-        {systemCards.map((card) => {
-          const status =
-            card.status === "bad"
-              ? { text: "Buruk", className: "text-destructive" }
-              : card.status === "warn"
-                ? { text: "Waspada", className: "text-warning" }
-                : card.status === "good"
-                  ? { text: "Baik", className: "text-success" }
-                  : null
-          return (
-            <Card
-              className="flex flex-col gap-2 p-4 transition-shadow hover:shadow-md"
-              key={card.key}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <p className="truncate text-xs font-medium text-muted-foreground">
-                  {card.label}
-                </p>
-                {status && (
-                  <span
-                    className={`shrink-0 text-xs font-semibold ${status.className}`}
-                  >
-                    {status.text}
-                  </span>
-                )}
-              </div>
-              <p className="font-mono text-2xl font-semibold tracking-tight tabular-nums">
-                {card.text}
-              </p>
-              {card.spark.length > 1 && (
-                <Sparkline
-                  className="h-8 w-full"
-                  stroke={
-                    card.status === "bad"
-                      ? "var(--destructive)"
-                      : card.status === "warn"
-                        ? "var(--color-warning)"
-                        : "var(--chart-1)"
-                  }
-                  values={card.spark}
-                />
-              )}
-              {card.detail && (
-                <p className="text-xs text-muted-foreground tabular-nums">
-                  {card.detail}
-                </p>
-              )}
-            </Card>
-          )
-        })}
-      </div>
-    ) : null
+    systemCards.length > 0 ? <SystemCardGrid cards={systemCards} /> : null
 
   const oltWidget =
     oltCards.length > 0 ? (

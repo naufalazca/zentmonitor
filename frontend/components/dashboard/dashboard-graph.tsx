@@ -30,7 +30,7 @@ import {
   RANGE_OPTIONS,
   defaultBucketForRange,
 } from "../graph/metric-range-controls"
-import { buildSystemCharts } from "../graph/system_graph"
+import { buildSystemCharts, buildSystemCards, SystemCardGrid } from "../graph/system_graph"
 import { buildCpuCharts } from "../graph/cpu_graph"
 import { buildMemoryCharts } from "../graph/memory_graph"
 import { buildInterfaceCharts } from "../graph/interface_graph"
@@ -221,6 +221,18 @@ export function DashboardGraph({
     })
   }, [points, groupByMetric, selectedKey, config.interfaces])
 
+  // ICMP latency/jitter/loss are excluded from buildSystemCharts and surface as
+  // stat cards instead, so a System-only graph must render these or it looks empty.
+  const systemCards = useMemo(
+    () =>
+      new Set(config.groups).has("system")
+        ? buildSystemCards(
+            points.filter((point) => groupByMetric.get(point.metric) === "system")
+          )
+        : [],
+    [points, groupByMetric, selectedKey]
+  )
+
   const update = (patch: Partial<GraphWidgetConfig>) => {
     onConfigChange({ ...config, ...patch })
   }
@@ -330,12 +342,15 @@ export function DashboardGraph({
             </p>
           ) : loading && charts.length === 0 ? (
             <p className="text-sm text-muted-foreground">Memuat data metrik…</p>
-          ) : charts.length === 0 ? (
+          ) : charts.length === 0 && systemCards.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               Belum ada data grafik.
             </p>
           ) : (
-            <ChartGrid charts={charts} />
+            <div className="grid gap-6">
+              <SystemCardGrid cards={systemCards} />
+              <ChartGrid charts={charts} />
+            </div>
           )}
         </div>
       )}

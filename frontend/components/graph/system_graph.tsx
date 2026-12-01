@@ -1,5 +1,6 @@
 import { type Metric } from "@/lib/api"
 import { groupBy, toCharts, type ChartSpec } from "./chart"
+import { Card, Sparkline } from "./card"
 
 // ICMP latency / jitter / packet loss read faster as one number + trend than as
 // overlapping 4-line charts, so they render as stat cards (see buildSystemCards)
@@ -132,4 +133,58 @@ export function buildSystemCards(points: Metric[]): SystemCard[] {
     })
   }
   return cards
+}
+
+const statusLabels = {
+  bad: { text: "Buruk", className: "text-destructive" },
+  warn: { text: "Waspada", className: "text-warning" },
+  good: { text: "Baik", className: "text-success" },
+} as const
+
+export function SystemCardGrid({ cards }: { cards: SystemCard[] }) {
+  if (!cards.length) return null
+  return (
+    <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+      {cards.map((card) => {
+        const status = card.status ? statusLabels[card.status] : null
+        return (
+          <Card className="flex flex-col gap-2 p-4" key={card.key}>
+            <div className="flex items-center justify-between gap-2">
+              <p className="truncate text-xs font-medium text-muted-foreground">
+                {card.label}
+              </p>
+              {status && (
+                <span
+                  className={`shrink-0 text-xs font-semibold ${status.className}`}
+                >
+                  {status.text}
+                </span>
+              )}
+            </div>
+            <p className="font-mono text-2xl font-semibold tracking-tight tabular-nums">
+              {card.text}
+            </p>
+            {card.spark.length > 1 && (
+              <Sparkline
+                className="h-8 w-full"
+                stroke={
+                  card.status === "bad"
+                    ? "var(--destructive)"
+                    : card.status === "warn"
+                      ? "var(--color-warning)"
+                      : "var(--chart-1)"
+                }
+                values={card.spark}
+              />
+            )}
+            {card.detail && (
+              <p className="text-xs text-muted-foreground tabular-nums">
+                {card.detail}
+              </p>
+            )}
+          </Card>
+        )
+      })}
+    </div>
+  )
 }
