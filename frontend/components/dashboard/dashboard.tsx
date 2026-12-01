@@ -30,6 +30,7 @@ const labels = {
   devices: "Device dipantau",
   health: "Kesehatan sistem",
   graph: "Grafik metrik",
+  card: "Kartu metrik",
 } as const
 
 const widgetTypes: PageWidget[] = [
@@ -37,6 +38,7 @@ const widgetTypes: PageWidget[] = [
   { id: "devices", type: "devices" },
   { id: "health", type: "health" },
   { id: "graph", type: "graph" },
+  { id: "card", type: "card" },
 ]
 
 function labelFor(widget: PageWidget) {
@@ -45,25 +47,33 @@ function labelFor(widget: PageWidget) {
 
 // crypto.randomUUID only exists in secure contexts (HTTPS/localhost), so fall
 // back for plain-HTTP LAN deployments where the widget must still be addable.
-function newGraphId() {
+function newWidgetId(prefix: "graph" | "card") {
   const uuid =
     typeof crypto !== "undefined" && "randomUUID" in crypto
       ? crypto.randomUUID()
       : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`
-  return `graph:${uuid}`
+  return `${prefix}:${uuid}`
 }
 
-// normalize repairs legacy rows: the old bare "graph" entry gets a stable id
+const configurable = new Set(["graph", "card"])
+
+// normalize repairs saved rows: the old bare "graph" entry gets a stable id
 // derived from its position, so it is unique per widget and does not remount on
-// every load. A graph entry without config gets the empty default.
+// every load. Legacy configs may lack the newer fields (metrics), so merge the
+// defaults under whatever was stored instead of trusting it whole.
 function normalize(widgets: PageWidget[]): PageWidget[] {
   return widgets.map((widget, index) => {
-    if (widget.type !== "graph") return widget
+    if (!configurable.has(widget.type)) return widget
+    const prefix = widget.type
     const id =
-      widget.id.startsWith("graph:") && widget.id !== "graph:"
+      widget.id.startsWith(`${prefix}:`) && widget.id !== `${prefix}:`
         ? widget.id
-        : `graph:legacy-${index}`
-    return { ...widget, id, config: widget.config ?? defaultGraphConfig }
+        : `${prefix}:legacy-${index}`
+    return {
+      ...widget,
+      id,
+      config: { ...defaultGraphConfig, ...widget.config },
+    }
   })
 }
 
@@ -96,7 +106,9 @@ export function Dashboard() {
   // user cannot access.
   const visibleDevices = useMemo(() => {
     if (!targetUser) return devices
-    const corporateId = users.find((user) => user.id === targetUser)?.corporate_id
+    const corporateId = users.find(
+      (user) => user.id === targetUser
+    )?.corporate_id
     if (!corporateId) return devices
     return devices.filter((device) => device.corporate_id === corporateId)
   }, [devices, users, targetUser])
@@ -158,26 +170,31 @@ export function Dashboard() {
       userId={targetUser || undefined}
       key={targetUser || "self"}
       createWidget={(widget) =>
-        widget.type === "graph"
-          ? { id: newGraphId(), type: "graph", config: defaultGraphConfig }
+        configurable.has(widget.type)
+          ? {
+              id: newWidgetId(widget.type as "graph" | "card"),
+              type: widget.type,
+              config: defaultGraphConfig,
+            }
           : { id: widget.type, type: widget.type }
       }
       labelFor={labelFor}
       labels={labels}
       normalize={normalize}
       page="dashboard"
-      repeatableTypes={["graph"]}
+      repeatableTypes={["graph", "card"]}
       renderWidget={(widget, _index, editing, updateWidget) => {
-        if (widget.type === "graph") {
+        if (configurable.has(widget.type)) {
           return (
             <DashboardGraph
-              config={widget.config ?? defaultGraphConfig}
+              config={{ ...defaultGraphConfig, ...widget.config }}
               devices={visibleDevices}
               editing={editing}
               id={widget.id}
               onConfigChange={(config) => {
                 updateWidget(widget.id, { config })
               }}
+              template={widget.type as "graph" | "card"}
             />
           )
         }

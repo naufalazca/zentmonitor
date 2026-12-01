@@ -10,12 +10,15 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// GraphWidgetConfig is the per-widget state of a dashboard metric graph. Each
-// graph widget owns its device, metric groups, interfaces, range, and bucket so
-// editing one widget never touches another.
+// GraphWidgetConfig is the per-widget state of a dashboard metric widget. Each
+// graph/card widget owns its device, selected metric names, interfaces, range,
+// and bucket so editing one widget never touches another. Groups is the legacy
+// bundle selection kept only so old rows still decode; Metrics is the source of
+// truth for what is displayed.
 type GraphWidgetConfig struct {
 	DeviceID      string   `json:"deviceId"`
-	Groups        []string `json:"groups"`
+	Metrics       []string `json:"metrics"`
+	Groups        []string `json:"groups,omitempty"`
 	Interfaces    []string `json:"interfaces"`
 	RangeMs       int64    `json:"rangeMs"`
 	BucketSeconds int      `json:"bucketSeconds"`
@@ -36,23 +39,6 @@ type PageLayout struct {
 	UpdatedAt time.Time    `json:"updated_at"`
 }
 
-// defaultPageWidgets maps a page to the widget order used when the table has no
-// row for it, e.g. a database migrated from before the page existed. Only the
-// dashboard uses page layouts; the graph page renders a fixed order.
-var defaultPageWidgets = map[string][]PageWidget{
-	"dashboard": {
-		{ID: "stats", Type: "stats"},
-		{ID: "devices", Type: "devices"},
-		{ID: "health", Type: "health"},
-	},
-}
-
-// DefaultPageWidgets returns a copy of the default order for a page, or an
-// empty slice for an unknown page.
-func DefaultPageWidgets(page string) []PageWidget {
-	return append([]PageWidget(nil), defaultPageWidgets[page]...)
-}
-
 func (s *DB) GetPageLayout(ctx context.Context, page, userID string) (PageLayout, error) {
 	var raw []byte
 	var updatedAt time.Time
@@ -61,7 +47,9 @@ func (s *DB) GetPageLayout(ctx context.Context, page, userID string) (PageLayout
 		page, userID,
 	).Scan(&raw, &updatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return PageLayout{Widgets: DefaultPageWidgets(page)}, nil
+		// No saved row means an empty board, not a seeded default: the user
+		// asked for an empty config to stay empty.
+		return PageLayout{Widgets: []PageWidget{}}, nil
 	}
 	if err != nil {
 		return PageLayout{}, err
@@ -129,6 +117,9 @@ func decodePageWidgets(raw []byte) ([]PageWidget, error) {
 func pageWidgetFromLegacy(value string) PageWidget {
 	if strings.HasPrefix(value, "graph:") {
 		return PageWidget{ID: value, Type: "graph"}
+	}
+	if strings.HasPrefix(value, "card:") {
+		return PageWidget{ID: value, Type: "card"}
 	}
 	return PageWidget{ID: value, Type: value}
 }

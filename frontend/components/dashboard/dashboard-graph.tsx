@@ -31,7 +31,12 @@ import {
   RANGE_OPTIONS,
   defaultBucketForRange,
 } from "../graph/metric-range-controls"
-import { buildSystemCharts, buildSystemCards, SystemCardGrid } from "../graph/system_graph"
+import {
+  buildSystemCharts,
+  buildSystemCards,
+  SystemCardGrid,
+} from "../graph/system_graph"
+import { buildMetricCards, MetricCardGrid } from "../graph/metric_cards"
 import { buildCpuCharts } from "../graph/cpu_graph"
 import { buildMemoryCharts } from "../graph/memory_graph"
 import { buildInterfaceCharts } from "../graph/interface_graph"
@@ -41,7 +46,7 @@ import { buildOtherCharts } from "../graph/other_graph"
 
 export const defaultGraphConfig: GraphWidgetConfig = {
   deviceId: "",
-  groups: [],
+  metrics: [],
   interfaces: [],
   rangeMs: RANGE_OPTIONS[0].value,
   bucketSeconds: INTERVAL_OPTIONS[0].value,
@@ -56,28 +61,30 @@ const builders: Record<string, (points: Metric[]) => ChartSpec[]> = {
   other: buildOtherCharts,
 }
 
-function metricNames(groups: MetricGroup[]): string[] {
-  return groups
-    .flatMap((group) => group.metrics.map((metric) => metric.name))
-    .filter((name) => !hiddenMetrics.has(name))
-}
+// Stable empties so a legacy config missing these fields keeps a constant
+// reference instead of handing useMemo a fresh array each render.
+const noMetrics: string[] = []
+const noInterfaces: string[] = []
 
-// DashboardGraph is a self-contained widget: device, metric groups, interfaces,
-// range, and bucket all come from its own entry config, which WidgetBoard owns.
-// Nothing is read from or written to localStorage, so two graph widgets never
-// share state.
+// DashboardGraph is a self-contained widget: device, selected metric names,
+// interfaces, range, and bucket all come from its own entry config, which
+// WidgetBoard owns. Nothing is read from or written to localStorage, so two
+// widgets never share state. A metric's poll group is only used to pick the
+// right chart builder and to bucket points, never as the saved selection.
 export function DashboardGraph({
   devices,
   id,
   editing,
   config,
   onConfigChange,
+  template = "graph",
 }: {
   devices: Device[]
   id: string
   editing: boolean
   config: GraphWidgetConfig
   onConfigChange: (config: GraphWidgetConfig) => void
+  template?: "graph" | "card"
 }) {
   const [loaded, setLoaded] = useState<{
     deviceId: string
@@ -87,9 +94,11 @@ export function DashboardGraph({
   const [stats, setStats] = useState<SeriesStat[]>([])
   // Wizard selections live locally until the user commits them to config, so
   // the step panels do not vanish the moment a checkbox flips.
-  const [pendingGroups, setPendingGroups] = useState<string[]>(config.groups)
+  const [pendingMetrics, setPendingMetrics] = useState<string[]>(
+    config.metrics ?? noMetrics
+  )
   const [pendingInterfaces, setPendingInterfaces] = useState<string[]>(
-    config.interfaces
+    config.interfaces ?? noInterfaces
   )
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -98,10 +107,14 @@ export function DashboardGraph({
   >(undefined)
 
   const { deviceId, rangeMs, bucketSeconds } = config
+  // Saved JSON can predate newer fields (metrics), so never assume arrays exist.
+  const metrics = config.metrics ?? noMetrics
+  const interfaces = config.interfaces ?? noInterfaces
   // selectedKey is a stable primitive; depending on the config array itself
   // would re-run the fetch effect on every render.
-  const selectedKey = config.groups.join(",")
-  const interfacesKey = config.interfaces.join(",")
+  const selectedKey = metrics.join(",")
+  const selected = useMemo(() => new Set(metrics), [metrics])
+  const interfacesKey = interfaces.join(",")
   // Groups belong to the device they were fetched for; ignore a stale set the
   // instant the device changes instead of clearing it inside an effect.
   const groups = useMemo(
@@ -121,13 +134,29 @@ export function DashboardGraph({
         setError(null)
         // Only prune when the device actually reports metrics. An empty list
         // usually means the device has not been polled yet, and wiping the
-        // saved groups here would silently reset the widget to default.
+        // saved metrics here would silently reset the widget.
         if (!available.length) return
-        const kept = config.groups.filter((name) =>
-          available.some((group) => group.group === name)
+        const present = new Set(
+          available.flatMap((group) =>
+            group.metrics.map((metric) => metric.name)
+          )
         )
-        if (kept.length !== config.groups.length)
-          onConfigChange({ ...config, groups: kept, interfaces: [] })
+        // Legacy rows stored bundle names in groups. Expand them to concrete
+        // metric names once the device's metrics are known, then drop groups.
+        if (!metrics.length && config.groups?.length) {
+          const legacy = available
+            .filter((group) => config.groups!.includes(group.group))
+            .flatMap((group) =>
+              group.metrics
+                .map((metric) => metric.name)
+                .filter((name) => !hiddenMetrics.has(name))
+            )
+          onConfigChange({ ...config, metrics: legacy, groups: [] })
+          return
+        }
+        const kept = metrics.filter((name) => present.has(name))
+        if (kept.length !== metrics.length)
+          onConfigChange({ ...config, metrics: kept, interfaces: [] })
       } catch (reason) {
         if (cancelled) return
         setError(
@@ -141,20 +170,17 @@ export function DashboardGraph({
     return () => {
       cancelled = true
     }
-    // config.groups is pruned by this effect; depending on it would loop.
+    // config.metrics is pruned by this effect; depending on it would loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deviceId])
 
   useEffect(() => {
-    if (!deviceId || !selectedKey || !groups.length) return
+    if (!deviceId || !selectedKey) return
     let cancelled = false
     const load = async () => {
       setLoading(true)
       try {
-        const wanted = new Set(selectedKey.split(","))
-        const names = metricNames(
-          groups.filter((group) => wanted.has(group.group))
-        )
+        const names = metrics.filter((name) => !hiddenMetrics.has(name))
         if (!names.length) {
           setPoints([])
           setStats([])
@@ -188,6 +214,7 @@ export function DashboardGraph({
     return () => {
       cancelled = true
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [deviceId, selectedKey, interfacesKey, rangeMs, bucketSeconds, groups])
 
   const groupByMetric = useMemo(() => {
@@ -197,13 +224,16 @@ export function DashboardGraph({
     return map
   }, [groups])
 
+  // Charts still render per poll group: a graph widget may mix metrics from
+  // different groups, so bucket the selected points by group and let each
+  // builder shape their own cards.
   const charts = useMemo(() => {
-    if (!selectedKey) return []
-    const wanted = new Set(selectedKey.split(","))
+    if (!selected.size) return []
     const byGroup = new Map<string, Metric[]>()
     for (const point of points) {
+      if (!selected.has(point.metric)) continue
       const group = groupByMetric.get(point.metric)
-      if (!group || !wanted.has(group)) continue
+      if (!group) continue
       const bucket = byGroup.get(group)
       if (bucket) bucket.push(point)
       else byGroup.set(group, [point])
@@ -212,8 +242,8 @@ export function DashboardGraph({
       const build = builders[group]
       if (build) return build(values)
       if (group === "interfaces") {
-        const ids = config.interfaces.length
-          ? config.interfaces
+        const ids = interfaces.length
+          ? interfaces
           : [
               ...new Set(
                 values.map((point) => String(point.labels?.ifIndex ?? ""))
@@ -223,29 +253,41 @@ export function DashboardGraph({
       }
       return buildOtherCharts(values)
     })
-  }, [points, groupByMetric, selectedKey, config.interfaces])
+  }, [points, groupByMetric, selected, interfaces])
 
   // ICMP latency/jitter/loss are excluded from buildSystemCharts and surface as
   // stat cards instead, so a System-only graph must render these or it looks empty.
   const systemCards = useMemo(
     () =>
-      new Set(config.groups).has("system")
+      metrics.some((name) => groupByMetric.get(name) === "system")
         ? buildSystemCards(
-            points.filter((point) => groupByMetric.get(point.metric) === "system")
+            points.filter(
+              (point) =>
+                selected.has(point.metric) &&
+                groupByMetric.get(point.metric) === "system"
+            )
           )
         : [],
-    [points, groupByMetric, selectedKey]
+    [points, groupByMetric, metrics, selected]
   )
 
   const update = (patch: Partial<GraphWidgetConfig>) => {
     onConfigChange({ ...config, ...patch })
   }
 
-  const togglePendingGroup = (group: string) => {
-    setPendingGroups((current) =>
-      current.includes(group)
-        ? current.filter((item) => item !== group)
-        : [...current, group]
+  const cardMetrics = useMemo(() => {
+    if (template !== "card" || !selected.size) return []
+    return buildMetricCards(
+      points.filter((point) => selected.has(point.metric)),
+      interfaces
+    )
+  }, [template, points, selected, interfaces])
+
+  const togglePendingMetric = (name: string) => {
+    setPendingMetrics((current) =>
+      current.includes(name)
+        ? current.filter((item) => item !== name)
+        : [...current, name]
     )
   }
 
@@ -277,7 +319,7 @@ export function DashboardGraph({
     : [...new Set(points.map((point) => String(point.labels?.ifIndex ?? "")))]
         .filter(Boolean)
         .map((choice) => ({ id: choice, label: `Interface ${choice}` }))
-  const cachedInterfaces = config.interfaces.map((choice) => ({
+  const cachedInterfaces = interfaces.map((choice) => ({
     id: choice,
     label: labels[choice] || `Interface ${choice}`,
   }))
@@ -288,17 +330,35 @@ export function DashboardGraph({
     ),
   ]
 
-  const ready = Boolean(deviceId) && config.groups.length > 0
+  const ready = Boolean(deviceId) && metrics.length > 0
+  // Browsing is still grouped, but only metrics with data on this device show,
+  // and housekeeping metrics hidden from charts are not offered either.
+  const options = useMemo(
+    () =>
+      groups
+        .map((group) => ({
+          ...group,
+          metrics: group.metrics.filter(
+            (metric) => !hiddenMetrics.has(metric.name)
+          ),
+        }))
+        .filter((group) => group.metrics.length > 0),
+    [groups]
+  )
+  const needsInterfaces =
+    metrics.some((name) => groupByMetric.get(name) === "interfaces") &&
+    !interfaces.length &&
+    interfaceChoices.length > 0
 
   return (
-    <section className="rounded-xl bg-card border border-border p-6">
+    <section className="rounded-xl border border-border bg-card p-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="text-xs text-muted-foreground">
             {device
-              ? `${device.name} · ${config.groups.length} grafik`
+              ? `${device.name} · ${metrics.length} ${template === "card" ? "kartu" : "grafik"}`
               : editing
-                ? "Pilih device lalu grafik yang ingin dipantau"
+                ? "Pilih device lalu metrik yang ingin dipantau"
                 : "Belum dikonfigurasi"}
           </p>
         </div>
@@ -307,9 +367,9 @@ export function DashboardGraph({
             variant="outline"
             className="min-h-10"
             onClick={() => {
-              setPendingGroups([])
+              setPendingMetrics([])
               setPendingInterfaces([])
-              update({ deviceId: "", groups: [], interfaces: [] })
+              update({ deviceId: "", metrics: [], interfaces: [] })
             }}
           >
             <Settings2 aria-hidden="true" />
@@ -341,11 +401,22 @@ export function DashboardGraph({
         <div className="mt-4">
           {!ready ? (
             <p className="text-sm text-muted-foreground">
-              Belum ada grafik yang dipilih. Klik Edit tata letak untuk
+              Belum ada metrik yang dipilih. Klik Edit tata letak untuk
               mengatur.
             </p>
-          ) : loading && charts.length === 0 ? (
+          ) : loading &&
+            (template === "card"
+              ? cardMetrics.length === 0
+              : charts.length === 0) ? (
             <p className="text-sm text-muted-foreground">Memuat data metrik…</p>
+          ) : template === "card" ? (
+            cardMetrics.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Belum ada data untuk bundle ini.
+              </p>
+            ) : (
+              <MetricCardGrid cards={cardMetrics} />
+            )
           ) : charts.length === 0 && systemCards.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               Belum ada data grafik.
@@ -366,11 +437,11 @@ export function DashboardGraph({
             <Select
               value=""
               onValueChange={(value) => {
-                setPendingGroups([])
+                setPendingMetrics([])
                 setPendingInterfaces([])
                 update({
                   deviceId: value ?? "",
-                  groups: [],
+                  metrics: [],
                   interfaces: [],
                 })
               }}
@@ -394,46 +465,68 @@ export function DashboardGraph({
             <p className="text-sm text-muted-foreground">Belum ada device.</p>
           )}
         </div>
-      ) : !config.groups.length ? (
+      ) : options.length === 0 ? (
         <div className="mt-4">
           <p className="text-sm font-medium">
-            Pilih grafik yang ingin dipantau
+            Pilih metrik yang ingin dipantau
           </p>
           {loading && !groups.length ? (
             <p className="mt-3 text-sm text-muted-foreground">Memuat metrik…</p>
-          ) : groups.length === 0 ? (
+          ) : (
             <p className="mt-3 text-sm text-muted-foreground">
               Tidak ada metrik untuk device ini.
             </p>
-          ) : (
-            <div className="mt-3 flex flex-wrap gap-2">
-              {groups.map((group) => {
-                const active = pendingGroups.includes(group.group)
-                return (
-                  <label
-                    className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm transition-colors focus-within:ring-2 focus-within:ring-ring focus-within:outline-none ${active ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted"}`}
-                    key={group.group}
-                  >
-                    <Checkbox
-                      checked={active}
-                      onCheckedChange={() => togglePendingGroup(group.group)}
-                    />
-                    {group.label}
-                  </label>
-                )
-              })}
-            </div>
           )}
+        </div>
+      ) : !metrics.length ? (
+        <div className="mt-4">
+          <p className="text-sm font-medium">
+            Pilih metrik yang ingin dipantau
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            Digroup per bundle untuk memudahkan pencarian. Centang metrik yang
+            ingin ditampilkan.
+          </p>
+          <div className="mt-3 space-y-4">
+            {options.map((group) => (
+              <div key={group.group}>
+                <p className="text-xs font-semibold text-muted-foreground">
+                  {group.label}
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {group.metrics.map((metric) => {
+                    const active = pendingMetrics.includes(metric.name)
+                    return (
+                      <label
+                        className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm transition-colors focus-within:ring-2 focus-within:ring-ring focus-within:outline-none ${active ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted"}`}
+                        key={metric.name}
+                      >
+                        <Checkbox
+                          checked={active}
+                          onCheckedChange={() =>
+                            togglePendingMetric(metric.name)
+                          }
+                        />
+                        {metric.display}
+                      </label>
+                    )
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
           <div className="mt-4 flex items-center gap-2">
             <Button
               className="min-h-11"
-              disabled={!pendingGroups.length}
+              disabled={!pendingMetrics.length}
               onClick={() => {
                 setPendingInterfaces([])
-                update({ groups: pendingGroups, interfaces: [] })
+                update({ metrics: pendingMetrics, interfaces: [] })
               }}
             >
-              {pendingGroups.includes("interfaces")
+              {pendingMetrics.some(
+                (name) => groupByMetric.get(name) === "interfaces"
+              )
                 ? "Pilih Interface"
                 : "Tampilkan"}
               <ChevronRight aria-hidden="true" />
@@ -442,18 +535,16 @@ export function DashboardGraph({
               variant="outline"
               className="min-h-11"
               onClick={() => {
-                setPendingGroups([])
+                setPendingMetrics([])
                 setPendingInterfaces([])
-                update({ deviceId: "", groups: [], interfaces: [] })
+                update({ deviceId: "", metrics: [], interfaces: [] })
               }}
             >
               Batal
             </Button>
           </div>
         </div>
-      ) : config.groups.includes("interfaces") &&
-        !config.interfaces.length &&
-        interfaceChoices.length > 0 ? (
+      ) : needsInterfaces ? (
         <div className="mt-4">
           <p className="text-sm font-medium">
             Pilih interface yang ingin dipantau
@@ -488,9 +579,9 @@ export function DashboardGraph({
               variant="outline"
               className="min-h-11"
               onClick={() => {
-                setPendingGroups(config.groups)
+                setPendingMetrics(metrics)
                 setPendingInterfaces([])
-                update({ groups: [], interfaces: [] })
+                update({ metrics: [], interfaces: [] })
               }}
             >
               Kembali

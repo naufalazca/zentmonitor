@@ -11,6 +11,7 @@ import (
 const (
 	maxPageWidgets = 20
 	graphPrefix    = "graph:"
+	cardPrefix     = "card:"
 )
 
 // pageWidgets is the fixed widget registry per page. Adding a widget means
@@ -21,6 +22,7 @@ var pageWidgets = map[string]map[string]bool{
 		"devices": true,
 		"health":  true,
 		"graph":   true,
+		"card":    true,
 	},
 	// The graph page renders a fixed order and does not save layouts, but keep
 	// its types registered so an old stored row still validates.
@@ -62,9 +64,6 @@ func (s *PageLayoutService) Get(ctx context.Context, page, userID string) (model
 	if err != nil {
 		return models.PageLayout{}, err
 	}
-	if len(layout.Widgets) == 0 {
-		layout.Widgets = models.DefaultPageWidgets(page)
-	}
 	return layout, nil
 }
 
@@ -105,6 +104,13 @@ func validatePageWidgets(page string, widgets []models.PageWidget) error {
 			if err := validateGraphConfig(widget.Config); err != nil {
 				return err
 			}
+		} else if widget.Type == "card" {
+			if !strings.HasPrefix(widget.ID, cardPrefix) || len(widget.ID) == len(cardPrefix) {
+				return &ValidationError{fmt.Sprintf("widget %q tidak valid", widget.ID)}
+			}
+			if err := validateCardConfig(widget.Config); err != nil {
+				return err
+			}
 		} else if widget.Config != nil {
 			return &ValidationError{fmt.Sprintf("widget %q tidak menerima config", widget.ID)}
 		}
@@ -112,25 +118,37 @@ func validatePageWidgets(page string, widgets []models.PageWidget) error {
 	return nil
 }
 
+func validateCardConfig(config *models.GraphWidgetConfig) error {
+	if config == nil {
+		return &ValidationError{"config card: wajib ada"}
+	}
+	return validateGraphConfig(config)
+}
+
 func validateGraphConfig(config *models.GraphWidgetConfig) error {
 	if config == nil {
 		return nil
 	}
+	for _, name := range config.Metrics {
+		if name == "" {
+			return &ValidationError{"config: metrics tidak valid"}
+		}
+	}
 	for _, group := range config.Groups {
 		if group == "" {
-			return &ValidationError{"config graph: groups tidak valid"}
+			return &ValidationError{"config: groups tidak valid"}
 		}
 	}
 	for _, id := range config.Interfaces {
 		if id == "" {
-			return &ValidationError{"config graph: interfaces tidak valid"}
+			return &ValidationError{"config: interfaces tidak valid"}
 		}
 	}
 	if config.RangeMs != 0 && !allowedGraphRanges[config.RangeMs] {
-		return &ValidationError{"config graph: range tidak valid"}
+		return &ValidationError{"config: range tidak valid"}
 	}
 	if config.BucketSeconds != 0 && !allowedGraphBuckets[config.BucketSeconds] {
-		return &ValidationError{"config graph: interval tidak valid"}
+		return &ValidationError{"config: interval tidak valid"}
 	}
 	return nil
 }

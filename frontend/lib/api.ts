@@ -522,7 +522,10 @@ export async function deleteCredential(id: string): Promise<void> {
 
 export type GraphWidgetConfig = {
   deviceId: string
-  groups: string[]
+  metrics: string[]
+  // groups is the legacy bundle selection; kept optional so old rows still
+  // typecheck and are migrated to metrics once the device's metrics load.
+  groups?: string[]
   interfaces: string[]
   rangeMs: number
   bucketSeconds: number

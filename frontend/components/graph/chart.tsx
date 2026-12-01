@@ -310,7 +310,7 @@ function subscribePointerChange(onChange: () => void) {
 
 // Format a value for the unit on its own series, so a traffic+error chart shows
 // bps and /s per row instead of forcing one group-wide format.
-function formatWithUnit(value: number, unit: string) {
+export function formatWithUnit(value: number, unit: string) {
   // dBm series are plotted inverted (see makeChart) so they rise from a 0
   // baseline; flip back to the real negative dBm for the tooltip.
   if (unit === "dBm") return `${(-value).toFixed(2)} dBm`
@@ -393,15 +393,7 @@ function ChartTooltip({
 function SeriesSwatch({ color, muted }: { color: string; muted: boolean }) {
   return (
     <svg aria-hidden="true" className="h-2 w-5 shrink-0" viewBox="0 0 20 8">
-      <line
-        stroke={muted ? "var(--muted-foreground)" : color}
-        strokeLinecap="round"
-        strokeWidth={2.5}
-        x1="1"
-        x2="19"
-        y1="4"
-        y2="4"
-      />
+      <circle cx="10" cy="4" r="3.5" fill={muted ? "var(--muted-foreground)" : color} />
     </svg>
   )
 }
@@ -488,8 +480,7 @@ function ChartCard({
   const visibleStats = useMemo(() => {
     if (!stats?.length) return []
     const byId = new Map<string, SeriesStat>()
-    for (const stat of stats)
-      byId.set(`${stat.metric}|${stat.series_id}`, stat)
+    for (const stat of stats) byId.set(`${stat.metric}|${stat.series_id}`, stat)
     const flip = (value: number, unit: string) =>
       unit === "dBm" ? -value : value
     return chart.series

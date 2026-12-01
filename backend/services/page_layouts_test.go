@@ -18,8 +18,14 @@ func TestValidatePageWidgets(t *testing.T) {
 				{ID: "graph:abc", Type: "graph"},
 				{ID: "graph:def", Type: "graph", Config: &models.GraphWidgetConfig{
 					DeviceID:      "dev-1",
-					Groups:        []string{"cpu", "memory"},
+					Metrics:       []string{"hrProcessorLoad", "hrStorageUsed"},
 					Interfaces:    []string{"1"},
+					RangeMs:       60 * 60 * 1000,
+					BucketSeconds: 60,
+				}},
+				{ID: "card:abc", Type: "card", Config: &models.GraphWidgetConfig{
+					DeviceID:      "dev-1",
+					Metrics:       []string{"icmp.rtt_avg_ms", "icmp.loss_pct"},
 					RangeMs:       60 * 60 * 1000,
 					BucketSeconds: 60,
 				}},
@@ -75,9 +81,34 @@ func TestValidatePageWidgets(t *testing.T) {
 				{ID: "graph:abc", Type: "graph", Config: &models.GraphWidgetConfig{Groups: []string{""}}},
 			},
 		},
+		"graph empty metric": {
+			"dashboard", []models.PageWidget{
+				{ID: "graph:abc", Type: "graph", Config: &models.GraphWidgetConfig{Metrics: []string{""}}},
+			},
+		},
 		"config on non graph": {
 			"dashboard", []models.PageWidget{
 				{ID: "stats", Type: "stats", Config: &models.GraphWidgetConfig{}},
+			},
+		},
+		"card id without prefix": {
+			"dashboard", []models.PageWidget{
+				{ID: "abc", Type: "card", Config: &models.GraphWidgetConfig{}},
+			},
+		},
+		"card without config": {
+			"dashboard", []models.PageWidget{{ID: "card:abc", Type: "card"}},
+		},
+		"card empty metric": {
+			"dashboard", []models.PageWidget{
+				{ID: "card:abc", Type: "card", Config: &models.GraphWidgetConfig{
+					Metrics: []string{""},
+				}},
+			},
+		},
+		"card bad range": {
+			"dashboard", []models.PageWidget{
+				{ID: "card:abc", Type: "card", Config: &models.GraphWidgetConfig{RangeMs: 12345}},
 			},
 		},
 		"unknown page": {"nope", []models.PageWidget{{ID: "stats", Type: "stats"}}},
@@ -98,13 +129,12 @@ func TestValidatePageWidgets(t *testing.T) {
 	}
 }
 
-func TestDefaultPageWidgetsAreValid(t *testing.T) {
+func TestEmptyLayoutIsValid(t *testing.T) {
+	// No saved row is an empty board, not a seeded default. An empty list must
+	// still validate as a saved layout.
 	for page := range pageWidgets {
-		if err := validatePageWidgets(page, models.DefaultPageWidgets(page)); err != nil {
-			t.Fatalf("%s default widgets invalid: %v", page, err)
+		if err := validatePageWidgets(page, []models.PageWidget{}); err != nil {
+			t.Fatalf("%s empty layout invalid: %v", page, err)
 		}
-	}
-	if got := models.DefaultPageWidgets("nope"); len(got) != 0 {
-		t.Fatalf("unknown page should default empty, got %v", got)
 	}
 }
