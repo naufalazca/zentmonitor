@@ -364,6 +364,52 @@ export async function fetchAvailability(
   return body as AvailabilityReport
 }
 
+// Incident is an operator-recorded outage (RFO) for one target. Independent of
+// the polling-derived availability segments; ended_at is null while ongoing.
+export type Incident = {
+  id: string
+  target_id: string
+  started_at: string
+  ended_at: string | null
+  rfo: string
+  created_by: string | null
+  updated_by: string | null
+  created_at: string
+  updated_at: string
+}
+
+export type IncidentInput = {
+  target_id: string
+  started_at: string
+  ended_at: string | null
+  rfo: string
+}
+
+// fetchIncidents returns incidents overlapping the same range as availability.
+export async function fetchIncidents(
+  params: AvailabilityParams
+): Promise<Incident[]> {
+  const query = new URLSearchParams({ from: params.from, to: params.to })
+  const body = await get<unknown>(`/api/incidents?${query.toString()}`)
+  if (!Array.isArray(body)) throw new Error("Invalid API response")
+  return body as Incident[]
+}
+
+export async function createIncident(input: IncidentInput): Promise<Incident> {
+  return send<Incident>("POST", "/api/incidents", input)
+}
+
+export async function updateIncident(
+  id: string,
+  input: IncidentInput
+): Promise<Incident> {
+  return send<Incident>(
+    "PUT",
+    `/api/incidents/${encodeURIComponent(id)}`,
+    input
+  )
+}
+
 export type MetricsResponse = {
   points: Metric[]
   bucketSeconds: number

@@ -88,6 +88,7 @@ func run() error {
 		Handler: controllers.NewRouter(&controllers.Server{
 			Targets:      services.NewTargetService(st, p.Reload, geo),
 			Metrics:      services.NewMetricService(st),
+			Incidents:    services.NewIncidentService(st),
 			Discovery:    services.NewDiscoveryService(),
 			Credentials:  services.NewOLTCredentialService(st),
 			PageLayout:   services.NewPageLayoutService(st),

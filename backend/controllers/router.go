@@ -20,6 +20,7 @@ import (
 type Server struct {
 	Targets     *services.TargetService
 	Metrics     *services.MetricService
+	Incidents   *services.IncidentService
 	Discovery   *services.DiscoveryService
 	Credentials *services.OLTCredentialService
 	PageLayout  *services.PageLayoutService
@@ -82,6 +83,12 @@ func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 					r.Get("/latest", s.latestMetrics)
 					r.Get("/available", s.availableMetrics)
 					r.Get("/availability", s.availabilityMetrics)
+				})
+
+				r.Route("/incidents", func(r chi.Router) {
+					r.Get("/", s.listIncidents)
+					r.With(RequireRole(models.RoleSuperadmin, models.RoleManager)).Post("/", s.createIncident)
+					r.With(RequireRole(models.RoleSuperadmin, models.RoleManager)).Put("/{id}", s.updateIncident)
 				})
 
 				r.Route("/page-layouts/{page}", func(r chi.Router) {
