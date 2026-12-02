@@ -22,7 +22,33 @@ func TestDecodePageWidgets(t *testing.T) {
 	if widgets[4].ID != "health" || widgets[4].Type != "health" {
 		t.Fatalf("entry mismatch: %+v", widgets[4])
 	}
-	if widgets[5].Config == nil || widgets[5].Config.DeviceID != "d1" {
+	if widgets[5].Config == nil {
 		t.Fatalf("config lost: %+v", widgets[5])
+	}
+	// Legacy flat single-device config folds into the Devices list on decode.
+	if len(widgets[5].Config.Devices) != 1 ||
+		widgets[5].Config.Devices[0].DeviceID != "d1" {
+		t.Fatalf("legacy config not normalized: %+v", widgets[5].Config)
+	}
+	if widgets[5].Config.DeviceID != "" {
+		t.Fatalf("legacy deviceId not cleared: %+v", widgets[5].Config)
+	}
+}
+
+func TestDecodeMultiDeviceConfig(t *testing.T) {
+	raw := []byte(`[{"id":"graph:abc","type":"graph","config":{"devices":[{"deviceId":"d1","metrics":["icmp.rtt_avg_ms"],"interfaces":[]},{"deviceId":"d2","metrics":["icmp.jitter_ms"],"interfaces":[]}],"rangeMs":3600000,"bucketSeconds":60}}]`)
+	widgets, err := decodePageWidgets(raw)
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	config := widgets[0].Config
+	if config == nil || len(config.Devices) != 2 {
+		t.Fatalf("expected 2 devices, got %+v", config)
+	}
+	if config.Devices[0].DeviceID != "d1" || config.Devices[1].DeviceID != "d2" {
+		t.Fatalf("device order lost: %+v", config.Devices)
+	}
+	if config.RangeMs != 3600000 || config.BucketSeconds != 60 {
+		t.Fatalf("range/bucket lost: %+v", config)
 	}
 }

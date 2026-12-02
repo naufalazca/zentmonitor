@@ -30,6 +30,9 @@ type WidgetBoardProps = {
   createWidget?: (widget: PageWidget) => PageWidget
   repeatableTypes?: readonly string[]
   normalize?: (widgets: PageWidget[]) => PageWidget[]
+  // summary derives a short page-level line (e.g. device/metric totals) from the
+  // shown widgets; rendered under the header instead of inside each widget.
+  summary?: (widgets: PageWidget[]) => string | null
   editable?: boolean
   // userId selects whose layout this board reads/writes. Omit for the caller's
   // own; a superadmin passes another user's id to arrange theirs.
@@ -53,6 +56,7 @@ export function WidgetBoard({
   createWidget,
   repeatableTypes,
   normalize,
+  summary,
   editable = true,
   userId,
 }: WidgetBoardProps) {
@@ -167,6 +171,7 @@ export function WidgetBoard({
       repeatableTypes?.includes(widget.type) ||
       !shown.some((entry) => entry.type === widget.type)
   )
+  const summaryText = summary ? summary(shown) : null
 
   return (
     <section className="space-y-6">
@@ -174,6 +179,9 @@ export function WidgetBoard({
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
           <p className="mt-2 text-sm text-muted-foreground">{description}</p>
+          {summaryText && (
+            <p className="mt-1 text-xs text-muted-foreground">{summaryText}</p>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {toolbar}

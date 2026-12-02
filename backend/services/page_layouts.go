@@ -129,19 +129,27 @@ func validateGraphConfig(config *models.GraphWidgetConfig) error {
 	if config == nil {
 		return nil
 	}
-	for _, name := range config.Metrics {
-		if name == "" {
-			return &ValidationError{"config: metrics tidak valid"}
+	// Legacy flat fields still validate so an old row can be re-saved as-is. A
+	// flat selection without a device id is invalid rather than silently empty.
+	if config.DeviceID != "" || len(config.Metrics) > 0 ||
+		len(config.Groups) > 0 || len(config.Interfaces) > 0 {
+		if err := validateDeviceSelection(models.GraphWidgetDevice{
+			DeviceID:   config.DeviceID,
+			Metrics:    config.Metrics,
+			Groups:     config.Groups,
+			Interfaces: config.Interfaces,
+		}); err != nil {
+			return err
 		}
 	}
-	for _, group := range config.Groups {
-		if group == "" {
-			return &ValidationError{"config: groups tidak valid"}
+	seen := make(map[string]bool, len(config.Devices))
+	for _, device := range config.Devices {
+		if seen[device.DeviceID] {
+			return &ValidationError{"config: device duplikat"}
 		}
-	}
-	for _, id := range config.Interfaces {
-		if id == "" {
-			return &ValidationError{"config: interfaces tidak valid"}
+		seen[device.DeviceID] = true
+		if err := validateDeviceSelection(device); err != nil {
+			return err
 		}
 	}
 	if config.RangeMs != 0 && !allowedGraphRanges[config.RangeMs] {
@@ -149,6 +157,38 @@ func validateGraphConfig(config *models.GraphWidgetConfig) error {
 	}
 	if config.BucketSeconds != 0 && !allowedGraphBuckets[config.BucketSeconds] {
 		return &ValidationError{"config: interval tidak valid"}
+	}
+	return nil
+}
+
+func validateDeviceSelection(device models.GraphWidgetDevice) error {
+	if device.DeviceID == "" {
+		return &ValidationError{"config: device tidak valid"}
+	}
+	metrics := make(map[string]bool, len(device.Metrics))
+	for _, name := range device.Metrics {
+		if name == "" {
+			return &ValidationError{"config: metrics tidak valid"}
+		}
+		if metrics[name] {
+			return &ValidationError{"config: metrics duplikat"}
+		}
+		metrics[name] = true
+	}
+	for _, group := range device.Groups {
+		if group == "" {
+			return &ValidationError{"config: groups tidak valid"}
+		}
+	}
+	interfaces := make(map[string]bool, len(device.Interfaces))
+	for _, id := range device.Interfaces {
+		if id == "" {
+			return &ValidationError{"config: interfaces tidak valid"}
+		}
+		if interfaces[id] {
+			return &ValidationError{"config: interfaces duplikat"}
+		}
+		interfaces[id] = true
 	}
 	return nil
 }

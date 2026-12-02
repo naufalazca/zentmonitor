@@ -59,8 +59,9 @@ const configurable = new Set(["graph", "card"])
 
 // normalize repairs saved rows: the old bare "graph" entry gets a stable id
 // derived from its position, so it is unique per widget and does not remount on
-// every load. Legacy configs may lack the newer fields (metrics), so merge the
-// defaults under whatever was stored instead of trusting it whole.
+// every load. Legacy configs may lack the newer fields (metrics, devices), so
+// merge the defaults under whatever was stored and fold a flat single-device
+// config into the devices list instead of trusting it whole.
 function normalize(widgets: PageWidget[]): PageWidget[] {
   return widgets.map((widget, index) => {
     if (!configurable.has(widget.type)) return widget
@@ -69,11 +70,25 @@ function normalize(widgets: PageWidget[]): PageWidget[] {
       widget.id.startsWith(`${prefix}:`) && widget.id !== `${prefix}:`
         ? widget.id
         : `${prefix}:legacy-${index}`
-    return {
-      ...widget,
-      id,
-      config: { ...defaultGraphConfig, ...widget.config },
+    const merged = { ...defaultGraphConfig, ...widget.config }
+    if (!merged.devices?.length) {
+      merged.devices = merged.deviceId
+        ? [
+            {
+              deviceId: merged.deviceId,
+              metrics: merged.metrics ?? [],
+              groups: merged.groups ?? [],
+              interfaces: merged.interfaces ?? [],
+            },
+          ]
+        : []
     }
+    // Drop the legacy flat fields so the next Save writes only the new shape.
+    delete merged.deviceId
+    delete merged.metrics
+    delete merged.groups
+    delete merged.interfaces
+    return { ...widget, id, config: merged }
   })
 }
 
@@ -181,6 +196,20 @@ export function Dashboard() {
       labelFor={labelFor}
       labels={labels}
       normalize={normalize}
+      summary={(shown) => {
+        let devices = 0
+        let metrics = 0
+        for (const widget of shown) {
+          if (!configurable.has(widget.type)) continue
+          for (const entry of widget.config?.devices ?? []) {
+            if (!entry.deviceId) continue
+            devices += 1
+            metrics += entry.metrics?.length ?? 0
+          }
+        }
+        if (!devices) return null
+        return `${devices} device · ${metrics} metrik`
+      }}
       page="dashboard"
       repeatableTypes={["graph", "card"]}
       renderWidget={(widget, _index, editing, updateWidget) => {

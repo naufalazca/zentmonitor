@@ -53,7 +53,16 @@ type Series = {
   axis: Axis
   unit: string
 }
-export type ChartSpec = { name: string; chart: Chart }
+// stats is optional per chart so a single grid can mix devices whose series ids
+// would otherwise collide when matched against one shared stats array.
+// subtitle names the owning device so a merged multi-device grid still says
+// which device a chart belongs to.
+export type ChartSpec = {
+  name: string
+  chart: Chart
+  stats?: SeriesStat[]
+  subtitle?: string
+}
 
 // ifIn* is traffic received by the device (download); ifOut* is sent (upload).
 // Mirrors backend metric_display so labels stay right even without `display`.
@@ -235,8 +244,7 @@ function formatTooltipTime(value: number) {
   return `${tooltipDate.format(value)} (GMT+7)`
 }
 
-function formatValue(value: number, unit = "") {
-  // rpm is a plain count — "5 k rpm" reads wrong, so keep the integer whole.
+function formatValue(value: number, unit = "") {  // rpm is a plain count — "5 k rpm" reads wrong, so keep the integer whole.
   if (unit === "rpm") return `${Math.round(value).toLocaleString("en-US")}`
   const units = ["", "k", "M", "G", "T"]
   let scaled = Math.abs(value)
@@ -398,13 +406,30 @@ function SeriesSwatch({ color, muted }: { color: string; muted: boolean }) {
   )
 }
 
+// peakAnchor keeps the "Max" callout inside the plot: text near the right edge
+// anchors end, near the left edge anchors start, otherwise centered. Combined
+// with the taller top margin, the label no longer overflows the chart frame.
+function peakAnchor(
+  first: number | undefined,
+  last: number | undefined,
+  timestamp: number
+): "start" | "end" | "middle" {
+  if (first === undefined || last === undefined || last === first) return "middle"
+  const pos = (timestamp - first) / (last - first)
+  if (pos > 0.85) return "end"
+  if (pos < 0.15) return "start"
+  return "middle"
+}
+
 function ChartCard({
   name,
+  subtitle,
   chart,
   stats,
   hover,
 }: {
   name: string
+  subtitle?: string
   chart: Chart
   stats?: SeriesStat[]
   hover: boolean
@@ -541,7 +566,8 @@ function ChartCard({
       <CardHeader>
         <CardTitle>{name}</CardTitle>
         <CardDescription>
-          {chart.series.length - hidden.size}/{chart.series.length} tampil
+          {subtitle ? `${subtitle} · ` : ""}
+          {chart.series.length - hidden.size} Data Ditampilkan
         </CardDescription>
       </CardHeader>
       <CardContent className="p-0">
@@ -577,7 +603,7 @@ function ChartCard({
               <ResponsiveContainer height="100%" width="100%">
                 <LineChart
                   data={data}
-                  margin={{ top: 16, right: 16, left: 0, bottom: 4 }}
+                  margin={{ top: 34, right: 16, left: 0, bottom: 4 }}
                 >
                   <CartesianGrid stroke="var(--border)" vertical />
                   <XAxis
@@ -687,12 +713,13 @@ function ChartCard({
                       yAxisId={peak.axis}
                     >
                       <Label
-                        offset={10}
+                        offset={16}
                         position="top"
                         style={{
                           fill: "var(--muted-foreground)",
                           fontSize: 10,
                           fontWeight: 600,
+                          textAnchor: peakAnchor(first, last, peak.timestamp),
                         }}
                         value={`Max ${
                           peak.unit === "dBm"
@@ -829,13 +856,14 @@ export function ChartGrid({
   if (!charts.length) return null
   return (
     <div className="grid gap-6 xl:grid-cols-2">
-      {charts.map(({ name, chart }) => (
+      {charts.map(({ name, chart, stats: chartStats, subtitle }) => (
         <ChartCard
           chart={chart}
           hover={hover}
           key={name}
           name={name}
-          stats={stats}
+          subtitle={subtitle}
+          stats={chartStats ?? stats}
         />
       ))}
     </div>

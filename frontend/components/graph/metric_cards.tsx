@@ -18,9 +18,12 @@ const skip = new Set(["ifSpeed", "ifHighSpeed", "ifOperStatus"])
 // bundle with many cores/interfaces keeps every series instead of collapsing
 // them into a single average. Latest sample is the big number; history is the
 // sparkline. Hidden housekeeping metrics (icmp.up, sysUpTime…) are skipped.
+// deviceName, when set, prefixes each label and key so cards from different
+// devices in one widget never collide or read ambiguously.
 export function buildMetricCards(
   points: Metric[],
-  interfaces: string[] = []
+  interfaces: string[] = [],
+  deviceName?: string
 ): MetricCard[] {
   const selected = new Set(interfaces)
   const visible = points.filter((point) => {
@@ -38,9 +41,10 @@ export function buildMetricCards(
       .map((row) => row[series.key])
       .filter((value) => Number.isFinite(value))
     const last = values.length ? values[values.length - 1] : null
+    const base = `${series.metric}|${series.seriesId}|${series.label}`
     return {
-      key: `${series.metric}|${series.seriesId}|${series.label}`,
-      label: series.label,
+      key: deviceName ? `${deviceName}|${base}` : base,
+      label: deviceName ? `${deviceName} · ${series.label}` : series.label,
       text: last === null ? "—" : formatWithUnit(last, series.unit),
       spark: values,
     }

@@ -10,18 +10,29 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// GraphWidgetConfig is the per-widget state of a dashboard metric widget. Each
-// graph/card widget owns its device, selected metric names, interfaces, range,
-// and bucket so editing one widget never touches another. Groups is the legacy
-// bundle selection kept only so old rows still decode; Metrics is the source of
-// truth for what is displayed.
+// GraphWidgetDevice is one device's selection inside a multi-device widget.
+// Each entry owns its own metrics and interfaces so two devices never share a
+// series; range and bucket stay widget-wide in GraphWidgetConfig. Groups is the
+// legacy bundle selection, kept so old rows still decode.
+type GraphWidgetDevice struct {
+	DeviceID   string   `json:"deviceId"`
+	Metrics    []string `json:"metrics"`
+	Groups     []string `json:"groups,omitempty"`
+	Interfaces []string `json:"interfaces"`
+}
+
+// GraphWidgetConfig is the per-widget state of a dashboard metric widget.
+// Devices holds the current multi-device selections; the flat DeviceID/Metrics/
+// Groups/Interfaces fields are the legacy single-device shape. They are kept
+// only so old rows still decode and are dropped on the next save.
 type GraphWidgetConfig struct {
-	DeviceID      string   `json:"deviceId"`
-	Metrics       []string `json:"metrics"`
-	Groups        []string `json:"groups,omitempty"`
-	Interfaces    []string `json:"interfaces"`
-	RangeMs       int64    `json:"rangeMs"`
-	BucketSeconds int      `json:"bucketSeconds"`
+	Devices       []GraphWidgetDevice `json:"devices,omitempty"`
+	DeviceID      string              `json:"deviceId,omitempty"`
+	Metrics       []string            `json:"metrics,omitempty"`
+	Groups        []string            `json:"groups,omitempty"`
+	Interfaces    []string            `json:"interfaces,omitempty"`
+	RangeMs       int64               `json:"rangeMs"`
+	BucketSeconds int                 `json:"bucketSeconds"`
 }
 
 // PageWidget is one entry in a page layout. ID is the stable identity the
@@ -109,9 +120,28 @@ func decodePageWidgets(raw []byte) ([]PageWidget, error) {
 		if widget.ID == "" {
 			widget.ID = widget.Type
 		}
+		normalizeWidgetConfig(widget.Config)
 		widgets = append(widgets, widget)
 	}
 	return widgets, nil
+}
+
+// normalizeWidgetConfig folds the legacy single-device fields into the Devices
+// list so every decoded row uses one shape. Range and bucket are untouched.
+func normalizeWidgetConfig(config *GraphWidgetConfig) {
+	if config == nil || len(config.Devices) > 0 || config.DeviceID == "" {
+		return
+	}
+	config.Devices = []GraphWidgetDevice{{
+		DeviceID:   config.DeviceID,
+		Metrics:    config.Metrics,
+		Groups:     config.Groups,
+		Interfaces: config.Interfaces,
+	}}
+	config.DeviceID = ""
+	config.Metrics = nil
+	config.Groups = nil
+	config.Interfaces = nil
 }
 
 func pageWidgetFromLegacy(value string) PageWidget {

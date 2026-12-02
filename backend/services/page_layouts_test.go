@@ -29,6 +29,14 @@ func TestValidatePageWidgets(t *testing.T) {
 					RangeMs:       60 * 60 * 1000,
 					BucketSeconds: 60,
 				}},
+				{ID: "graph:multi", Type: "graph", Config: &models.GraphWidgetConfig{
+					Devices: []models.GraphWidgetDevice{
+						{DeviceID: "dev-1", Metrics: []string{"hrProcessorLoad"}},
+						{DeviceID: "dev-2", Metrics: []string{"icmp.rtt_avg_ms"}, Interfaces: []string{"1"}},
+					},
+					RangeMs:       60 * 60 * 1000,
+					BucketSeconds: 60,
+				}},
 				{ID: "stats", Type: "stats"},
 			},
 		},
@@ -109,6 +117,63 @@ func TestValidatePageWidgets(t *testing.T) {
 		"card bad range": {
 			"dashboard", []models.PageWidget{
 				{ID: "card:abc", Type: "card", Config: &models.GraphWidgetConfig{RangeMs: 12345}},
+			},
+		},
+		"graph empty device": {
+			"dashboard", []models.PageWidget{
+				{ID: "graph:abc", Type: "graph", Config: &models.GraphWidgetConfig{
+					Devices: []models.GraphWidgetDevice{{Metrics: []string{"icmp.rtt_avg_ms"}}},
+				}},
+			},
+		},
+		"graph duplicate device": {
+			"dashboard", []models.PageWidget{
+				{ID: "graph:abc", Type: "graph", Config: &models.GraphWidgetConfig{
+					Devices: []models.GraphWidgetDevice{
+						{DeviceID: "dev-1"},
+						{DeviceID: "dev-1"},
+					},
+				}},
+			},
+		},
+		"graph duplicate metric": {
+			"dashboard", []models.PageWidget{
+				{ID: "graph:abc", Type: "graph", Config: &models.GraphWidgetConfig{
+					Devices: []models.GraphWidgetDevice{{
+						DeviceID: "dev-1",
+						Metrics:  []string{"icmp.rtt_avg_ms", "icmp.rtt_avg_ms"},
+					}},
+				}},
+			},
+		},
+		"graph empty device metric": {
+			"dashboard", []models.PageWidget{
+				{ID: "graph:abc", Type: "graph", Config: &models.GraphWidgetConfig{
+					Devices: []models.GraphWidgetDevice{{
+						DeviceID: "dev-1",
+						Metrics:  []string{""},
+					}},
+				}},
+			},
+		},
+		"graph duplicate interface": {
+			"dashboard", []models.PageWidget{
+				{ID: "graph:abc", Type: "graph", Config: &models.GraphWidgetConfig{
+					Devices: []models.GraphWidgetDevice{{
+						DeviceID:   "dev-1",
+						Interfaces: []string{"1", "1"},
+					}},
+				}},
+			},
+		},
+		"graph empty device interface": {
+			"dashboard", []models.PageWidget{
+				{ID: "graph:abc", Type: "graph", Config: &models.GraphWidgetConfig{
+					Devices: []models.GraphWidgetDevice{{
+						DeviceID:   "dev-1",
+						Interfaces: []string{""},
+					}},
+				}},
 			},
 		},
 		"unknown page": {"nope", []models.PageWidget{{ID: "stats", Type: "stats"}}},

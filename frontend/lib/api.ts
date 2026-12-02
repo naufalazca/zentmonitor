@@ -563,13 +563,26 @@ export async function deleteCredential(id: string): Promise<void> {
   )
 }
 
-export type GraphWidgetConfig = {
+// GraphWidgetDevice is one device's selection inside a multi-device widget.
+// Each entry owns its own metrics and interfaces; range and bucket stay
+// widget-wide on GraphWidgetConfig.
+export type GraphWidgetDevice = {
   deviceId: string
   metrics: string[]
   // groups is the legacy bundle selection; kept optional so old rows still
   // typecheck and are migrated to metrics once the device's metrics load.
   groups?: string[]
   interfaces: string[]
+}
+
+export type GraphWidgetConfig = {
+  devices: GraphWidgetDevice[]
+  // Legacy single-device fields. Kept optional only so an old row types before
+  // it is normalized; saves write the Devices list and drop these.
+  deviceId?: string
+  metrics?: string[]
+  groups?: string[]
+  interfaces?: string[]
   rangeMs: number
   bucketSeconds: number
 }
