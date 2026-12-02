@@ -197,10 +197,17 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
       </div>
 
       <div className="mt-auto border-t border-border pt-4">
-        <SoonItem
-          icon={<SlidersHorizontal aria-hidden="true" className="size-4" />}
-          label="Pengaturan"
-        />
+        {canManageUsers ? (
+          <Link
+            aria-current={pathname === "/settings" ? "page" : undefined}
+            className={itemBase}
+            href="/settings"
+            onClick={onNavigate}
+          >
+            <SlidersHorizontal aria-hidden="true" className="size-4" />
+            Pengaturan
+          </Link>
+        ) : null}
       </div>
     </nav>
   )

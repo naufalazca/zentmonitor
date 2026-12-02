@@ -76,6 +76,16 @@ func incidentsOverlapQuery(corporateID string, from, to time.Time) (string, []an
 	return query, args
 }
 
+// GetIncident loads one incident by id for read-only reporting. Scope is
+// enforced by the caller through the target's corporate_id.
+func (s *DB) GetIncident(ctx context.Context, id string) (Incident, error) {
+	inc, err := scanIncident(s.pool.QueryRow(ctx, `SELECT `+incidentCols+` FROM incidents WHERE id = $1`, id))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Incident{}, ErrNotFound
+	}
+	return inc, err
+}
+
 func (s *DB) CreateIncident(ctx context.Context, in IncidentInput) (Incident, error) {
 	row := s.pool.QueryRow(ctx, `
 		INSERT INTO incidents (target_id, started_at, ended_at, rfo, created_by, updated_by)

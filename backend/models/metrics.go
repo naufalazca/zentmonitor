@@ -179,8 +179,7 @@ type AvailabilitySegment struct {
 	End    time.Time `json:"end"`
 }
 
-// TargetAvailability is one device's status breakdown over the range plus the
-// metadata the UI needs to render it without a second target fetch.
+// TargetAvailability is one device's status breakdown over the range plus the// metadata the UI needs to render it without a second target fetch.
 type TargetAvailability struct {
 	TargetID string                `json:"target_id"`
 	Name     string                `json:"name"`
@@ -252,49 +251,96 @@ func (s *DB) Availability(ctx context.Context, corporateID string, from, to time
 	}
 
 	for _, t := range targets {
-		samples := normalizeSamples(byTarget[t.ID])
-		spans := walkStatus(samples, from, to, availabilityInterval(t))
-		var up, down time.Duration
-		for _, span := range spans {
-			switch span.status {
-			case "up":
-				up += span.end.Sub(span.start)
-			case "down":
-				down += span.end.Sub(span.start)
-			}
-		}
-		upSec := int64(up / time.Second)
-		downSec := int64(down / time.Second)
-		observed := upSec + downSec
-		unknown := report.RangeSeconds - observed
-		if unknown < 0 {
-			unknown = 0
-		}
-		a := TargetAvailability{
-			TargetID: t.ID,
-			Name:     t.Name,
-			Host:     targetHost(t),
-			Kind:     string(t.Kind),
-			Segments: availabilitySegments(spans),
-			AvailabilitySummary: AvailabilitySummary{
-				UpSeconds:       upSec,
-				DownSeconds:     downSec,
-				UnknownSeconds:  unknown,
-				ObservedSeconds: observed,
-				CoveragePct:     percent(observed, report.RangeSeconds),
-				DowntimePct:     downtimePercent(upSec, downSec),
-			},
-		}
-		report.Devices = append(report.Devices, a)
-		report.Total.UpSeconds += a.UpSeconds
-		report.Total.DownSeconds += a.DownSeconds
-		report.Total.UnknownSeconds += a.UnknownSeconds
-		report.Total.ObservedSeconds += a.ObservedSeconds
+		report.Devices = append(report.Devices, targetAvailability(t, byTarget[t.ID], from, to, report.RangeSeconds))
 	}
 	devTotal := report.RangeSeconds * int64(len(report.Devices))
 	report.Total.CoveragePct = percent(report.Total.ObservedSeconds, devTotal)
 	report.Total.DowntimePct = downtimePercent(report.Total.UpSeconds, report.Total.DownSeconds)
 	return report, nil
+}
+
+// TargetAvailability measures a single target over [from,to) for RFO reports,
+// so one incident's downtime does not include other devices. corporateID scopes
+// the sample query and returns ErrNotFound when the target is another
+// corporate's. An out-of-range/invalid window returns a zero summary.
+func (s *DB) TargetAvailability(ctx context.Context, corporateID, targetID string, from, to time.Time) (TargetAvailability, error) {
+	t, err := s.GetTarget(ctx, targetID)
+	if err != nil {
+		return TargetAvailability{}, err
+	}
+	if corporateID != "" && (t.CorporateID == nil || *t.CorporateID != corporateID) {
+		return TargetAvailability{}, ErrNotFound
+	}
+	if !to.After(from) {
+		return TargetAvailability{TargetID: t.ID, Name: t.Name, Host: targetHost(t), Kind: string(t.Kind)}, nil
+	}
+
+	query, scoped := availabilitySamplesQueryForTarget(targetID, corporateID)
+	args := []any{from, to, targetID}
+	if scoped {
+		args = append(args, corporateID)
+	}
+	rows, err := s.pool.Query(ctx, query, args...)
+	if err != nil {
+		return TargetAvailability{}, err
+	}
+	defer rows.Close()
+
+	var samples []upSample
+	for rows.Next() {
+		var id string
+		var ts time.Time
+		var value float64
+		if err := rows.Scan(&id, &ts, &value); err != nil {
+			return TargetAvailability{}, err
+		}
+		samples = append(samples, upSample{ts: ts, up: value >= 0.5})
+	}
+	if err := rows.Err(); err != nil {
+		return TargetAvailability{}, err
+	}
+
+	rangeSeconds := int64(to.Sub(from) / time.Second)
+	return targetAvailability(t, samples, from, to, rangeSeconds), nil
+}
+
+// targetAvailability builds one device's breakdown from its (normalized)
+// samples. Shared by the report loop and the single-target RFO path so both
+// apply the same unknown/down rules.
+func targetAvailability(t Target, raw []upSample, from, to time.Time, rangeSeconds int64) TargetAvailability {
+	samples := normalizeSamples(raw)
+	spans := walkStatus(samples, from, to, availabilityInterval(t))
+	var up, down time.Duration
+	for _, span := range spans {
+		switch span.status {
+		case "up":
+			up += span.end.Sub(span.start)
+		case "down":
+			down += span.end.Sub(span.start)
+		}
+	}
+	upSec := int64(up / time.Second)
+	downSec := int64(down / time.Second)
+	observed := upSec + downSec
+	unknown := rangeSeconds - observed
+	if unknown < 0 {
+		unknown = 0
+	}
+	return TargetAvailability{
+		TargetID: t.ID,
+		Name:     t.Name,
+		Host:     targetHost(t),
+		Kind:     string(t.Kind),
+		Segments: availabilitySegments(spans),
+		AvailabilitySummary: AvailabilitySummary{
+			UpSeconds:       upSec,
+			DownSeconds:     downSec,
+			UnknownSeconds:  unknown,
+			ObservedSeconds: observed,
+			CoveragePct:     percent(observed, rangeSeconds),
+			DowntimePct:     downtimePercent(upSec, downSec),
+		},
+	}
 }
 
 // availabilitySamplesQuery fetches one sample before `from` per target (to
@@ -319,6 +365,33 @@ func availabilitySamplesQuery(corporateID string) (string, bool) {
 		SELECT target_id, ts, value
 		FROM metrics
 		WHERE metric = 'icmp.up'
+		  AND ts >= $1::timestamptz AND ts < $2::timestamptz%s
+		ORDER BY target_id, ts`, scope, scope), scoped
+}
+
+// availabilitySamplesQueryForTarget is the single-target variant used by RFO
+// reports. $1/$2 are from/to, $3 is the target id, and the corporate scope is
+// $4 when set. It avoids scanning every corporate's samples for one device.
+func availabilitySamplesQueryForTarget(targetID, corporateID string) (string, bool) {
+	scope := ""
+	scoped := corporateID != ""
+	if scoped {
+		scope = "\n\t\t\t  AND target_id IN (SELECT id FROM targets WHERE corporate_id = $4::uuid)"
+	}
+	return fmt.Sprintf(`
+		SELECT target_id, ts, value FROM (
+			SELECT DISTINCT ON (target_id) target_id, ts, value
+			FROM metrics
+			WHERE metric = 'icmp.up'
+			  AND target_id = $3::uuid
+			  AND ts < $1::timestamptz%s
+			ORDER BY target_id, ts DESC
+		) prior
+		UNION ALL
+		SELECT target_id, ts, value
+		FROM metrics
+		WHERE metric = 'icmp.up'
+		  AND target_id = $3::uuid
 		  AND ts >= $1::timestamptz AND ts < $2::timestamptz%s
 		ORDER BY target_id, ts`, scope, scope), scoped
 }

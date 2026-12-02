@@ -30,6 +30,12 @@ type Server struct {
 	DBHealth     func(context.Context) models.DBHealth
 	PollerHealth func(time.Time) poller.PollerHealth
 	HTTP         *httpMetrics
+
+	// CompanyName and CompanyLogoPath are the report publisher identity. The
+	// logo path is where a superadmin upload writes; the file is served only
+	// through the authenticated /api/settings/logo route.
+	CompanyName     string
+	CompanyLogoPath string
 }
 
 func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
@@ -87,8 +93,15 @@ func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 
 				r.Route("/incidents", func(r chi.Router) {
 					r.Get("/", s.listIncidents)
+					r.Get("/{id}/pdf", s.incidentPDF)
 					r.With(RequireRole(models.RoleSuperadmin, models.RoleManager)).Post("/", s.createIncident)
 					r.With(RequireRole(models.RoleSuperadmin, models.RoleManager)).Put("/{id}", s.updateIncident)
+				})
+
+				r.Route("/settings", func(r chi.Router) {
+					r.Get("/company", s.getCompanySettings)
+					r.Get("/logo", s.getCompanyLogo)
+					r.With(RequireRole(models.RoleSuperadmin)).Post("/logo", s.uploadCompanyLogo)
 				})
 
 				r.Route("/page-layouts/{page}", func(r chi.Router) {

@@ -33,6 +33,10 @@ type Config struct {
 	GeoIPAutoUpdate     bool
 	GeoIPUpdateInterval int
 	IPInfoToken         string
+	// CompanyName / CompanyLogoPath are the reporting publisher identity shown
+	// on RFO PDFs. They are deployment config, not per-customer records.
+	CompanyName     string
+	CompanyLogoPath string
 }
 
 func Load() (Config, error) {
@@ -51,6 +55,8 @@ func Load() (Config, error) {
 		GeoIPAutoUpdate:        envBool("GEOIP_AUTO_UPDATE", true),
 		GeoIPUpdateInterval:    envInt("GEOIP_UPDATE_INTERVAL", 24),
 		IPInfoToken:            env("IPINFO_TOKEN", ""),
+		CompanyName:            env("COMPANY_NAME", "PT. Mampang Daya Saba"),
+		CompanyLogoPath:        env("COMPANY_LOGO", "/data/logo/company.png"),
 	}
 	if c.PollerWorkers < 1 {
 		return c, fmt.Errorf("POLLER_WORKERS must be >= 1")

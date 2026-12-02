@@ -1,12 +1,13 @@
 "use client"
 
-import { Pencil, Plus } from "lucide-react"
+import { Download, Pencil, Plus } from "lucide-react"
 import { useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
   createIncident,
+  downloadIncidentPdf,
   updateIncident,
   type Incident,
 } from "@/lib/api"
@@ -76,6 +77,7 @@ export function IncidentPanel({
   const [draft, setDraft] = useState<Draft | null>(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
+  const [downloadingId, setDownloadingId] = useState<string | null>(null)
 
   const startCreate = () => {
     setError("")
@@ -141,6 +143,18 @@ export function IncidentPanel({
     }
   }
 
+  const download = async (incident: Incident) => {
+    setDownloadingId(incident.id)
+    setError("")
+    try {
+      await downloadIncidentPdf(incident.id)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unduh gagal")
+    } finally {
+      setDownloadingId(null)
+    }
+  }
+
   // Nothing to show a read-only viewer: no recorded RFO. Writers still get the
   // "Catat RFO" affordance.
   if (incidents.length === 0 && !editable && !draft) {
@@ -194,8 +208,28 @@ export function IncidentPanel({
                     >
                       <Pencil className="size-3" />
                     </Button>
+                    <Button
+                      aria-label="Unduh laporan PDF"
+                      disabled={downloadingId === incident.id}
+                      size="icon-xs"
+                      variant="ghost"
+                      onClick={() => void download(incident)}
+                    >
+                      <Download className="size-3" />
+                    </Button>
                   </div>
-                ) : null}
+                ) : (
+                  <Button
+                    aria-label="Unduh laporan PDF"
+                    className="shrink-0"
+                    disabled={downloadingId === incident.id}
+                    size="icon-xs"
+                    variant="ghost"
+                    onClick={() => void download(incident)}
+                  >
+                    <Download className="size-3" />
+                  </Button>
+                )}
               </div>
               {editable && !incident.ended_at ? (
                 <Button

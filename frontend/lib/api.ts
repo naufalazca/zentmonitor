@@ -410,6 +410,81 @@ export async function updateIncident(
   )
 }
 
+// downloadIncidentPdf fetches the RFO report as an authenticated blob and
+// triggers a browser download. A plain <a href> cannot carry the bearer token,
+// so the file is fetched here and saved from an object URL.
+export async function downloadIncidentPdf(id: string): Promise<void> {
+  const response = await sendRaw(
+    "GET",
+    `/api/incidents/${encodeURIComponent(id)}/pdf`
+  )
+  const blob = await response.blob()
+  const disposition = response.headers.get("Content-Disposition") ?? ""
+  const match = /filename="?([^"]+)"?/.exec(disposition)
+  const filename = match?.[1] ?? `rfo-${id}.pdf`
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement("a")
+  anchor.href = url
+  anchor.download = filename
+  document.body.appendChild(anchor)
+  anchor.click()
+  anchor.remove()
+  URL.revokeObjectURL(url)
+}
+
+// CompanySettings is the publisher identity printed on RFO reports. It is
+// deployment config, not a per-customer record.
+export type CompanySettings = {
+  name: string
+  logo_url: string
+  has_logo: boolean
+}
+
+export async function fetchCompanySettings(): Promise<CompanySettings> {
+  return get<CompanySettings>("/api/settings/company")
+}
+
+export async function uploadCompanyLogo(file: File): Promise<CompanySettings> {
+  const form = new FormData()
+  form.append("logo", file)
+  const headers: Record<string, string> = {}
+  const authorization = authHeader()
+  if (authorization) headers["Authorization"] = authorization
+  const response = await fetch(`${baseUrl}/api/settings/logo`, {
+    method: "POST",
+    headers,
+    body: form,
+    cache: "no-store",
+  })
+  if (!response.ok) {
+    const parsed: unknown = await response.json().catch(() => null)
+    if (response.status === 401) clearAuth()
+    const object =
+      parsed && typeof parsed === "object"
+        ? (parsed as Record<string, unknown>)
+        : null
+    const message =
+      object && typeof object.error === "string"
+        ? object.error
+        : `Upload gagal (${response.status})`
+    throw new ApiError(message, response.status, object)
+  }
+  return (await response.json()) as CompanySettings
+}
+
+// companyLogoUrl resolves the authenticated logo endpoint for use in <img src>.
+// A raw <img> cannot send the bearer header, so the logo is fetched as a blob
+// and exposed as an object URL. Callers must revoke it when done.
+export async function fetchCompanyLogoObjectUrl(): Promise<string | null> {
+  try {
+    const response = await sendRaw("GET", "/api/settings/logo")
+    const blob = await response.blob()
+    return URL.createObjectURL(blob)
+  } catch {
+    return null
+  }
+}
+
 export type MetricsResponse = {
   points: Metric[]
   bucketSeconds: number

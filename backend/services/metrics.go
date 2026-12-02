@@ -45,6 +45,12 @@ func (s *MetricService) Availability(ctx context.Context, corporateID string, fr
 	return s.db.Availability(ctx, corporateID, from, to)
 }
 
+// AvailabilityAt returns the availability breakdown for a single target only,
+// so an RFO report measures just the device the incident belongs to.
+func (s *MetricService) AvailabilityAt(ctx context.Context, corporateID, targetID string, from, to time.Time) (models.TargetAvailability, error) {
+	return s.db.TargetAvailability(ctx, corporateID, targetID, from, to)
+}
+
 // Stats returns per-series min/avg/max over the same filter as Query. It is a
 // separate call so the point query stays as cheap as before and stats failures
 // don't blank the chart.

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -66,6 +67,15 @@ func run() error {
 		return err
 	}
 
+	// The logo directory must exist for the upload handler to write into. A
+	// path that cannot be prepared is fatal only when it is used, but creating
+	// it eagerly surfaces a bad mount at boot instead of on first upload.
+	if dir := filepath.Dir(cfg.CompanyLogoPath); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return fmt.Errorf("prepare logo dir %s: %w", dir, err)
+		}
+	}
+
 	p := poller.New(st, cfg.PollerWorkers)
 	pollerDone := make(chan struct{})
 	go func() {
@@ -97,6 +107,8 @@ func run() error {
 			DBHealth:     st.Health,
 			PollerHealth: p.Health,
 			HTTP:         hm,
+			CompanyName:     cfg.CompanyName,
+			CompanyLogoPath: cfg.CompanyLogoPath,
 		}, cfg.WebDir, hm),
 		ReadHeaderTimeout: 5 * time.Second,
 	}

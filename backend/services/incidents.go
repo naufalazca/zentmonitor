@@ -23,6 +23,13 @@ func (s *IncidentService) List(ctx context.Context, corporateID string, from, to
 	return s.db.ListIncidents(ctx, corporateID, from, to)
 }
 
+// Get returns one incident by id. Corporate scope is enforced by the caller
+// through the target's corporate_id, since the incident itself only carries a
+// target_id.
+func (s *IncidentService) Get(ctx context.Context, id string) (models.Incident, error) {
+	return s.db.GetIncident(ctx, id)
+}
+
 // Create validates the window, authorizes the target, then stores the incident.
 func (s *IncidentService) Create(ctx context.Context, in models.IncidentInput, corporateID string) (models.Incident, error) {
 	in, err := normalizeIncident(in, true)

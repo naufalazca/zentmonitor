@@ -101,12 +101,20 @@ services:
       GEOIP_AUTO_UPDATE: ${GEOIP_AUTO_UPDATE:-true}
       GEOIP_UPDATE_INTERVAL: ${GEOIP_UPDATE_INTERVAL:-24}
       IPINFO_TOKEN: ${IPINFO_TOKEN:-}
+      # Identitas penerbit laporan RFO. COMPANY_LOGO menunjuk file di volume
+      # `logo` (lihat mounts di bawah); superadmin mengunggahnya lewat /settings.
+      COMPANY_NAME: ${COMPANY_NAME:-PT. Mampang Daya Saba}
+      COMPANY_LOGO: ${COMPANY_LOGO:-/data/logo/company.png}
     ports:
       - "${HTTP_PORT:-8080}:8080"
     volumes:
       # Named volume untuk MMDB. Persist lintas restart/deploy; updater mengisi
       # sendiri. Backup cukup `docker run --rm -v zentmonitor_geodb:/d ...`.
       - ${GEOIP_PATH:-geodb}:/data/geoip
+      # Logo perusahaan diunggah lewat UI; disimpan di volume agar bertahan
+      # setelah rebuild. LOGO_PATH = path host untuk bind mount (mis.
+      # /www/server/zentmonitor/logo) atau kosong untuk named volume `logo`.
+      - ${LOGO_PATH:-logo}:/data/logo
     depends_on:
       timescaledb:
         condition: service_healthy
@@ -121,6 +129,7 @@ services:
 volumes:
   pgdata:
   geodb:
+  logo:
 
 networks:
   backend:
