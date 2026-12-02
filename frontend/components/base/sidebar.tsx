@@ -29,7 +29,7 @@ const submenus = [
   { label: "Daftar device", href: "/devices" },
   { label: "Grafik", href: "/graph" },
   { label: "Ketersediaan", href: "/availability" },
-  { label: "Insiden", href: "#incidents" },
+  { label: "Insiden", href: "/incidents" },
 ]
 
 const itemBase =

@@ -18,10 +18,8 @@ import { IncidentPanel } from "@/components/availability/incident-panel"
 import { useSession } from "@/hooks/use-session"
 import {
   fetchAvailability,
-  fetchIncidents,
   type AvailabilityReport,
   type AvailabilitySegment,
-  type Incident,
   type TargetAvailability,
 } from "@/lib/api"
 
@@ -252,7 +250,6 @@ function AvailabilityContent() {
   const [startDate, setStartDate] = useState(todayLocalInput)
   const [endDate, setEndDate] = useState(todayLocalInput)
   const [report, setReport] = useState<AvailabilityReport | null>(null)
-  const [incidents, setIncidents] = useState<Incident[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const fetching = useRef(false)
@@ -273,20 +270,7 @@ function AvailabilityContent() {
       to: localDayBoundary(endDate, 1),
     }
     try {
-      // Incidents are supplementary: a failure there must not blank the
-      // availability view, so settle them independently.
-      const [avail, inc] = await Promise.allSettled([
-        fetchAvailability(range),
-        fetchIncidents(range),
-      ])
-      if (avail.status === "fulfilled") {
-        setReport(avail.value)
-      } else {
-        setError(
-          avail.reason instanceof Error ? avail.reason.message : "Request failed"
-        )
-      }
-      if (inc.status === "fulfilled") setIncidents(inc.value)
+      setReport(await fetchAvailability(range))
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Request failed")
     } finally {
@@ -300,25 +284,9 @@ function AvailabilityContent() {
     return () => window.clearTimeout(timer)
   }, [load])
 
-  // Merge a saved incident into local state so a note for a past outage outside
-  // the selected range still appears instead of silently vanishing on reload.
-  const mergeIncident = useCallback((saved: Incident) => {
-    setIncidents((current) => {
-      const next = current.filter((item) => item.id !== saved.id)
-      next.push(saved)
-      return next
-    })
-  }, [])
-
   const devices = report?.devices ?? []
   const total = report?.total
   const overallTone = toneOf(total?.downtime_pct ?? null)
-  const incidentsByTarget = new Map<string, Incident[]>()
-  for (const incident of incidents) {
-    const list = incidentsByTarget.get(incident.target_id) ?? []
-    list.push(incident)
-    incidentsByTarget.set(incident.target_id, list)
-  }
 
   return (
     <PageLayout>
@@ -509,24 +477,15 @@ function AvailabilityContent() {
                     segments={row.segments ?? []}
                   />
 
-                  {(() => {
-                    const targetIncidents =
-                      incidentsByTarget.get(row.target_id) ?? []
-                    const hasDown = (row.segments ?? []).some(
-                      (segment) => segment.status === "down"
-                    )
-                    // Hide the RFO panel entirely when the device had no down
-                    // period and no recorded RFO: there is nothing to annotate.
-                    if (targetIncidents.length === 0 && !hasDown) return null
-                    return (
-                      <IncidentPanel
-                        targetId={row.target_id}
-                        incidents={targetIncidents}
-                        editable={editable}
-                        onChanged={mergeIncident}
-                      />
-                    )
-                  })()}
+                  {(row.segments ?? []).some(
+                    (segment) => segment.status === "down"
+                  ) ? (
+                    <IncidentPanel
+                      targetId={row.target_id}
+                      segments={row.segments ?? []}
+                      editable={editable}
+                    />
+                  ) : null}
                 </li>
               )
             })}
