@@ -7,18 +7,27 @@ import { Alert } from "@/components/ui/alert"
 import { AuthGuard } from "@/components/base/auth-guard"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { PageHeader, PageLayout } from "@/components/base/page-layout"
-import { IncidentForm } from "@/components/incidents/incident-form"
+import { IncidentForm, toLocalInput } from "@/components/incidents/incident-form"
 import { Input } from "@/components/ui/input"
 import { useSession } from "@/hooks/use-session"
 import {
   downloadIncidentPdf,
+  fetchAvailability,
   fetchDevices,
   fetchIncidents,
   updateIncident,
   type Device,
   type Incident,
 } from "@/lib/api"
+import { detectIncidents, type DetectedIncident } from "@/lib/incidents"
 
 function todayLocalInput() {
   const now = new Date()
@@ -42,21 +51,25 @@ function formatWindow(value: string): string {
   })
 }
 
+type PreFillState = { targetId: string; startedAt: string; endedAt: string }
+
 function IncidentsContent() {
   const [startDate, setStartDate] = useState(todayLocalInput)
   const [endDate, setEndDate] = useState(todayLocalInput)
-  const [incidents, setIncidents] = useState<Incident[]>([])
+  const [rows, setRows] = useState<DetectedIncident[]>([])
+  const [incidentById, setIncidentById] = useState<Map<string, Incident>>(
+    () => new Map()
+  )
   const [devices, setDevices] = useState<Device[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [creating, setCreating] = useState(false)
+  const [recordPreFill, setRecordPreFill] = useState<PreFillState | null>(null)
   const [editing, setEditing] = useState<Incident | null>(null)
   const [downloadingId, setDownloadingId] = useState<string | null>(null)
   const fetching = useRef(false)
   const session = useSession()
   const editable = session?.role === "superadmin" || session?.role === "manager"
-
-  const deviceName = new Map(devices.map((device) => [device.id, device.name]))
 
   const load = useCallback(async () => {
     if (startDate > endDate) {
@@ -72,24 +85,23 @@ function IncidentsContent() {
       to: localDayBoundary(endDate, 1),
     }
     try {
-      const [inc, dev] = await Promise.allSettled([
+      const [avail, inc, dev] = await Promise.allSettled([
+        fetchAvailability(range),
         fetchIncidents(range),
         fetchDevices(),
       ])
-      if (inc.status === "fulfilled") {
-        setIncidents(inc.value)
+      if (dev.status === "fulfilled") setDevices(dev.value)
+      if (avail.status === "fulfilled" && inc.status === "fulfilled") {
+        setRows(detectIncidents(avail.value, inc.value))
+        setIncidentById(new Map(inc.value.map((item) => [item.id, item])))
       } else {
-        setError(
-          inc.reason instanceof Error ? inc.reason.message : "Request failed"
-        )
+        const failed = [avail, inc].find((r) => r.status === "rejected")
+        const reason = failed && failed.status === "rejected" ? failed.reason : null
+        setError(reason instanceof Error ? reason.message : "Request failed")
       }
-      if (dev.status === "fulfilled") {
-        setDevices(dev.value)
-      } else if (inc.status === "fulfilled") {
+      if (dev.status === "rejected") {
         setError(
-          dev.reason instanceof Error
-            ? dev.reason.message
-            : "Gagal memuat device"
+          dev.reason instanceof Error ? dev.reason.message : "Gagal memuat device"
         )
       }
     } finally {
@@ -106,30 +118,43 @@ function IncidentsContent() {
   const closeNow = async (incident: Incident) => {
     setError("")
     try {
-      const saved = await updateIncident(incident.id, {
+      await updateIncident(incident.id, {
         target_id: incident.target_id,
         started_at: incident.started_at,
         ended_at: new Date().toISOString(),
         rfo: incident.rfo,
       })
-      setIncidents((current) =>
-        current.map((item) => (item.id === saved.id ? saved : item))
-      )
+      await load()
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Request failed")
     }
   }
 
-  const download = async (incident: Incident) => {
-    setDownloadingId(incident.id)
+  const download = async (incidentId: string) => {
+    setDownloadingId(incidentId)
     setError("")
     try {
-      await downloadIncidentPdf(incident.id)
+      await downloadIncidentPdf(incidentId)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unduh gagal")
     } finally {
       setDownloadingId(null)
     }
+  }
+
+  const startRecord = (row: DetectedIncident) => {
+    setRecordPreFill({
+      targetId: row.targetId,
+      startedAt: toLocalInput(row.startedAt),
+      endedAt: row.endedAt ? toLocalInput(row.endedAt) : "",
+    })
+    setCreating(true)
+  }
+
+  const closeForm = () => {
+    setCreating(false)
+    setRecordPreFill(null)
+    setEditing(null)
   }
 
   const formOpen = creating || editing !== null
@@ -170,113 +195,142 @@ function IncidentsContent() {
               <RefreshCw className="size-4" />
               Muat ulang
             </Button>
-            {editable && !formOpen ? (
-              <Button onClick={() => setCreating(true)}>
-                <Plus className="size-4" />
-                Tambah insiden
-              </Button>
-            ) : null}
           </>
         }
-        description="Catatan penyebab gangguan (RFO) per device pada rentang terpilih."
+        description="Gangguan terdeteksi otomatis dari polling; catat RFO untuk menambahkan penyebab."
         title="Insiden"
       />
       {error ? <Alert variant="destructive">{error}</Alert> : null}
 
       {formOpen ? (
-        <div className="mx-auto w-full max-w-2xl">
-          <IncidentForm
-            devices={devices}
-            incident={editing ?? undefined}
-            onCancel={() => {
-              setCreating(false)
-              setEditing(null)
-            }}
-            onSaved={(saved) => {
-              setCreating(false)
-              setEditing(null)
-              setIncidents((current) => {
-                const next = current.filter((item) => item.id !== saved.id)
-                next.push(saved)
-                return next
-              })
-            }}
-          />
-        </div>
+        <Dialog open onOpenChange={(next) => !next && closeForm()}>
+          <DialogContent className="max-h-[90vh] sm:max-w-lg">
+            <DialogHeader>
+              <DialogTitle className="text-lg tracking-tight">
+                {editing ? "Ubah RFO" : "Catat RFO"}
+              </DialogTitle>
+              <DialogDescription>
+                Lengkapi penyebab gangguan untuk rentang terdeteksi.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="-mx-1 max-h-[64vh] overflow-y-auto px-1">
+              <IncidentForm
+                devices={devices}
+                incident={editing ?? undefined}
+                targetId={editing ? undefined : recordPreFill?.targetId}
+                preFill={
+                  editing || !recordPreFill
+                    ? undefined
+                    : {
+                        startedAt: recordPreFill.startedAt,
+                        endedAt: recordPreFill.endedAt,
+                      }
+                }
+                onCancel={closeForm}
+                onSaved={() => {
+                  closeForm()
+                  void load()
+                }}
+              />
+            </div>
+          </DialogContent>
+        </Dialog>
       ) : null}
 
       {loading ? (
         <div className="rounded-xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">
           Memuat insiden…
         </div>
-      ) : incidents.length === 0 ? (
+      ) : rows.length === 0 ? (
         <div className="rounded-xl border border-border bg-card p-8 text-center">
-          <p className="font-medium">Belum ada insiden</p>
+          <p className="font-medium">Tidak ada gangguan terdeteksi</p>
           <p className="mt-2 text-sm text-muted-foreground">
-            Tidak ada RFO pada rentang ini.
+            Tidak ada gangguan terdeteksi pada rentang ini.
           </p>
         </div>
       ) : (
         <div className="mx-auto w-full max-w-6xl">
           <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {incidents.map((incident) => (
-              <li
-                className="flex flex-col rounded-xl border border-border bg-card p-5"
-                key={incident.id}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="truncate font-medium">
-                      {deviceName.get(incident.target_id) ?? incident.target_id}
-                    </p>
-                    <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                      {formatWindow(incident.started_at)} –{" "}
-                      {incident.ended_at
-                        ? formatWindow(incident.ended_at)
-                        : "berlangsung"}
-                    </p>
+            {rows.map((row) => {
+              const stored = row.incidentId
+                ? incidentById.get(row.incidentId)
+                : undefined
+              return (
+                <li
+                  className="flex flex-col rounded-xl border border-border bg-card p-5"
+                  key={row.key}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">{row.name}</p>
+                      <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                        {formatWindow(row.startedAt)} –{" "}
+                        {row.endedAt ? formatWindow(row.endedAt) : "berlangsung"}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <Badge variant={row.ongoing ? "warning" : "success"}>
+                        {row.ongoing ? "Berlangsung" : "Pulih"}
+                      </Badge>
+                    </div>
                   </div>
-                  <Badge variant={incident.ended_at ? "success" : "warning"}>
-                    {incident.ended_at ? "Pulih" : "Berlangsung"}
-                  </Badge>
-                </div>
 
-                <p className="mt-3 flex-1 text-sm break-words">{incident.rfo}</p>
+                  <p className="mt-3 flex-1 text-sm break-words text-muted-foreground">
+                    {row.rfo || "Belum ada RFO."}
+                  </p>
 
-                <div className="mt-4 flex flex-wrap gap-2">
-                  {editable && !incident.ended_at ? (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void closeNow(incident)}
-                    >
-                      Tandai pulih
-                    </Button>
-                  ) : null}
-                  {editable ? (
-                    <Button
-                      aria-label="Ubah RFO"
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setEditing(incident)}
-                    >
-                      <Pencil className="size-4" />
-                      Ubah
-                    </Button>
-                  ) : null}
-                  <Button
-                    aria-label="Unduh laporan PDF"
-                    disabled={downloadingId === incident.id}
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => void download(incident)}
-                  >
-                    <Download className="size-4" />
-                    PDF
-                  </Button>
-                </div>
-              </li>
-            ))}
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {row.incidentId == null ? (
+                      editable ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => startRecord(row)}
+                        >
+                          <Plus className="size-4" />
+                          Catat RFO
+                        </Button>
+                      ) : null
+                    ) : (
+                      <>
+                        {editable && stored && !stored.ended_at ? (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void closeNow(stored)}
+                          >
+                            Tandai pulih
+                          </Button>
+                        ) : null}
+                        {editable && stored ? (
+                          <Button
+                            aria-label="Ubah RFO"
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => setEditing(stored)}
+                          >
+                            <Pencil className="size-4" />
+                            Ubah
+                          </Button>
+                        ) : null}
+                        <Button
+                          aria-label="Unduh laporan PDF"
+                          disabled={downloadingId === row.incidentId}
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            if (row.incidentId) void download(row.incidentId)
+                          }}
+                        >
+                          <Download className="size-4" />
+                          PDF
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </li>
+              )
+            })}
           </ul>
         </div>
       )}
