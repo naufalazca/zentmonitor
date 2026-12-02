@@ -315,11 +315,20 @@ export type AvailabilitySummary = {
   downtime_pct: number | null
 }
 
+export type AvailabilitySegment = {
+  status: "down" | "unknown"
+  // UTC ISO-8601 bounds. Format in the browser's local zone for display.
+  start: string
+  end: string
+}
+
 export type TargetAvailability = AvailabilitySummary & {
   target_id: string
   name: string
   host: string
   kind: TargetKind
+  // Down/unknown spans only; up time stays in the summary. Empty when none.
+  segments: AvailabilitySegment[]
 }
 
 export type AvailabilityReport = {

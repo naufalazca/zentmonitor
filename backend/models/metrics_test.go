@@ -129,6 +129,152 @@ func TestSegmentStatus(t *testing.T) {
 	}
 }
 
+func TestAvailabilitySegments(t *testing.T) {
+	from := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	to := from.Add(time.Hour)
+	min := time.Minute
+	interval := 10 * time.Minute
+	sample := func(offset time.Duration, up bool) upSample {
+		return upSample{ts: from.Add(offset), up: up}
+	}
+
+	tests := []struct {
+		name     string
+		samples  []upSample
+		wantUp   time.Duration
+		wantDown time.Duration
+		want     []AvailabilitySegment
+	}{
+		{
+			name:     "down then up transition",
+			samples:  []upSample{sample(20*min, false), sample(30*min, true)},
+			wantUp:   30 * min,
+			wantDown: 10 * min,
+			want: []AvailabilitySegment{
+				{Status: "unknown", Start: from, End: from.Add(20 * min)},
+				{Status: "down", Start: from.Add(20 * min), End: from.Add(30 * min)},
+			},
+		},
+		{
+			name:    "first up sample backfills leading gap",
+			samples: []upSample{sample(10*min, true)},
+			wantUp:  60 * min,
+			want:    nil,
+		},
+		{
+			name:     "first down sample does not backfill",
+			samples:  []upSample{sample(40*min, false)},
+			wantDown: 20 * min,
+			want: []AvailabilitySegment{
+				{Status: "unknown", Start: from, End: from.Add(40 * min)},
+				{Status: "down", Start: from.Add(40 * min), End: to},
+			},
+		},
+		{
+			name:     "sample before range sets initial state, clipped at from",
+			samples:  []upSample{sample(-5*min, true), sample(15*min, false)},
+			wantUp:   15 * min,
+			wantDown: 20 * min,
+			want: []AvailabilitySegment{
+				{Status: "down", Start: from.Add(15 * min), End: from.Add(35 * min)},
+				{Status: "unknown", Start: from.Add(35 * min), End: to},
+			},
+		},
+		{
+			name:    "gap within 2x interval stays classified",
+			samples: []upSample{sample(0, true), sample(20*min, true)},
+			wantUp:  60 * min,
+			want:    nil,
+		},
+		{
+			name:    "gap over 2x interval goes unknown",
+			samples: []upSample{sample(0, true), sample(40*min, true)},
+			wantUp:  40 * min,
+			want: []AvailabilitySegment{
+				{Status: "unknown", Start: from.Add(20 * min), End: from.Add(40 * min)},
+			},
+		},
+		{
+			name:    "last up sample extends to range end",
+			samples: []upSample{sample(0, true)},
+			wantUp:  60 * min,
+			want:    nil,
+		},
+		{
+			name:     "last down sample capped at 2x interval",
+			samples:  []upSample{sample(0, false)},
+			wantDown: 20 * min,
+			want: []AvailabilitySegment{
+				{Status: "down", Start: from, End: from.Add(20 * min)},
+				{Status: "unknown", Start: from.Add(20 * min), End: to},
+			},
+		},
+		{
+			name:     "up then down clipped at to",
+			samples:  []upSample{sample(45*min, true), sample(50*min, false)},
+			wantUp:   50 * min,
+			wantDown: 10 * min,
+			want: []AvailabilitySegment{
+				{Status: "down", Start: from.Add(50 * min), End: to},
+			},
+		},
+		{
+			name:    "no samples is fully unknown",
+			samples: nil,
+			want: []AvailabilitySegment{
+				{Status: "unknown", Start: from, End: to},
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			samples := normalizeSamples(tc.samples)
+			up, down := segmentStatus(samples, from, to, interval)
+			if up != tc.wantUp || down != tc.wantDown {
+				t.Fatalf("got up=%v down=%v; want up=%v down=%v", up, down, tc.wantUp, tc.wantDown)
+			}
+			got := availabilitySegments(walkStatus(samples, from, to, interval))
+			if len(got) != len(tc.want) {
+				t.Fatalf("got %d segments %+v; want %d", len(got), got, len(tc.want))
+			}
+			for i := range got {
+				if got[i] != tc.want[i] {
+					t.Fatalf("segment %d = %+v; want %+v", i, got[i], tc.want[i])
+				}
+			}
+		})
+	}
+}
+
+// Segments must add up to the summary durations so the list and bar agree.
+func TestAvailabilitySegmentsMatchSummary(t *testing.T) {
+	from := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	to := from.Add(2 * time.Hour)
+	interval := 10 * time.Minute
+	samples := normalizeSamples([]upSample{
+		{ts: from.Add(5 * time.Minute), up: true},
+		{ts: from.Add(25 * time.Minute), up: false},
+		{ts: from.Add(30 * time.Minute), up: true},
+		{ts: from.Add(90 * time.Minute), up: false},
+	})
+	up, down := segmentStatus(samples, from, to, interval)
+	var segDown, segUnknown time.Duration
+	for _, seg := range availabilitySegments(walkStatus(samples, from, to, interval)) {
+		d := seg.End.Sub(seg.Start)
+		if seg.Status == "down" {
+			segDown += d
+		} else {
+			segUnknown += d
+		}
+	}
+	if segDown != down {
+		t.Fatalf("segment down=%v, summary down=%v", segDown, down)
+	}
+	if segUnknown != to.Sub(from)-up-down {
+		t.Fatalf("segment unknown=%v, expected %v", segUnknown, to.Sub(from)-up-down)
+	}
+}
+
 func TestDowntimePercent(t *testing.T) {
 	if p := downtimePercent(0, 0); p != nil {
 		t.Fatalf("observed=0 must be null, got %v", *p)

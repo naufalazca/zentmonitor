@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input"
 import {
   fetchAvailability,
   type AvailabilityReport,
+  type AvailabilitySegment,
   type TargetAvailability,
 } from "@/lib/api"
 
@@ -88,6 +89,119 @@ function formatDuration(seconds: number) {
 
 function formatPct(value: number | null) {
   return value === null ? "—" : `${value.toFixed(2)}%`
+}
+
+// Segment timestamps are UTC; render them in the browser's zone, matching the
+// local date range used to request them.
+function formatSegmentTime(value: string) {
+  return new Date(value).toLocaleTimeString("id-ID", {
+    hour: "2-digit",
+    minute: "2-digit",
+  })
+}
+
+function formatSegmentDate(value: string) {
+  return new Date(value).toLocaleDateString("id-ID", {
+    day: "numeric",
+    month: "short",
+  })
+}
+
+function localDayKey(value: string) {
+  const d = new Date(value)
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+}
+
+function sameLocalDay(a: string, b: string) {
+  return localDayKey(a) === localDayKey(b)
+}
+
+// groupSegments buckets periods by the local date they start, preserving the
+// backend's chronological order. A span crossing midnight stays one entry.
+function groupSegments(segments: AvailabilitySegment[]) {
+  const groups: { key: string; date: string; items: AvailabilitySegment[] }[] =
+    []
+  for (const segment of segments) {
+    const key = localDayKey(segment.start)
+    const current = groups[groups.length - 1]
+    if (current && current.key === key) {
+      current.items.push(segment)
+    } else {
+      groups.push({ key, date: segment.start, items: [segment] })
+    }
+  }
+  return groups
+}
+
+// PeriodList lists the down/unknown spans; up time stays in the summary. An end
+// at the report's `to` is labelled as the range edge so it does not claim a
+// recovery that was never observed.
+function PeriodList({
+  segments,
+  rangeEnd,
+}: {
+  segments: AvailabilitySegment[]
+  rangeEnd: string
+}) {
+  if (segments.length === 0) {
+    return (
+      <p className="mt-4 border-t border-border/60 pt-3 text-xs text-muted-foreground">
+        Tidak ada periode gangguan/data tidak tersedia.
+      </p>
+    )
+  }
+  const rangeEndMs = new Date(rangeEnd).getTime()
+  return (
+    <div className="mt-4 border-t border-border/60 pt-3">
+      <p className="text-xs font-medium text-muted-foreground">
+        Periode down / unknown
+      </p>
+      <div className="mt-2 space-y-2">
+        {groupSegments(segments).map((group) => (
+          <div key={group.key}>
+            <p className="text-[11px] text-muted-foreground">
+              {formatSegmentDate(group.date)}
+            </p>
+            <ul className="mt-1 space-y-1">
+              {group.items.map((segment) => {
+                const openEnded =
+                  new Date(segment.end).getTime() === rangeEndMs
+                const endLabel = openEnded
+                  ? "akhir rentang"
+                  : sameLocalDay(segment.start, segment.end)
+                    ? formatSegmentTime(segment.end)
+                    : `${formatSegmentDate(segment.end)} ${formatSegmentTime(segment.end)}`
+                return (
+                  <li
+                    className="flex items-center justify-between gap-2 text-xs"
+                    key={`${segment.start}-${segment.end}`}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        className={`size-1.5 shrink-0 rounded-full ${
+                          segment.status === "down"
+                            ? "bg-destructive"
+                            : "bg-muted-foreground"
+                        }`}
+                      />
+                      {segment.status === "down" ? "Down" : "Unknown"}
+                    </span>
+                    <time
+                      className="font-mono tabular-nums text-muted-foreground"
+                      dateTime={segment.start}
+                    >
+                      {formatSegmentTime(segment.start)} – {endLabel}
+                    </time>
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
 }
 
 // uptimePct is the headline metric: up / (up + down). Null when nothing was
@@ -357,6 +471,11 @@ function AvailabilityContent() {
                       </dd>
                     </div>
                   </dl>
+
+                  <PeriodList
+                    rangeEnd={report?.to ?? ""}
+                    segments={row.segments ?? []}
+                  />
                 </li>
               )
             })}

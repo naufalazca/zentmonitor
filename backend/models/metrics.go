@@ -170,13 +170,23 @@ type AvailabilitySummary struct {
 	DowntimePct     *float64 `json:"downtime_pct"`
 }
 
+// AvailabilitySegment is one down/unknown span inside [from,to). Up spans are
+// only summed into the summary so the list grows with status transitions, not
+// with the number of samples.
+type AvailabilitySegment struct {
+	Status string    `json:"status"`
+	Start  time.Time `json:"start"`
+	End    time.Time `json:"end"`
+}
+
 // TargetAvailability is one device's status breakdown over the range plus the
 // metadata the UI needs to render it without a second target fetch.
 type TargetAvailability struct {
-	TargetID string `json:"target_id"`
-	Name     string `json:"name"`
-	Host     string `json:"host"`
-	Kind     string `json:"kind"`
+	TargetID string                `json:"target_id"`
+	Name     string                `json:"name"`
+	Host     string                `json:"host"`
+	Kind     string                `json:"kind"`
+	Segments []AvailabilitySegment `json:"segments"`
 	AvailabilitySummary
 }
 
@@ -243,7 +253,16 @@ func (s *DB) Availability(ctx context.Context, corporateID string, from, to time
 
 	for _, t := range targets {
 		samples := normalizeSamples(byTarget[t.ID])
-		up, down := segmentStatus(samples, from, to, availabilityInterval(t))
+		spans := walkStatus(samples, from, to, availabilityInterval(t))
+		var up, down time.Duration
+		for _, span := range spans {
+			switch span.status {
+			case "up":
+				up += span.end.Sub(span.start)
+			case "down":
+				down += span.end.Sub(span.start)
+			}
+		}
 		upSec := int64(up / time.Second)
 		downSec := int64(down / time.Second)
 		observed := upSec + downSec
@@ -256,6 +275,7 @@ func (s *DB) Availability(ctx context.Context, corporateID string, from, to time
 			Name:     t.Name,
 			Host:     targetHost(t),
 			Kind:     string(t.Kind),
+			Segments: availabilitySegments(spans),
 			AvailabilitySummary: AvailabilitySummary{
 				UpSeconds:       upSec,
 				DownSeconds:     downSec,
@@ -321,17 +341,26 @@ func normalizeSamples(samples []upSample) []upSample {
 	return out
 }
 
-// segmentStatus walks the sample timeline and returns how long the device was
-// up and down inside [from,to). Every part not covered by a sample within
-// 2x interval is left out; the caller derives unknown as range - up - down.
-func segmentStatus(samples []upSample, from, to time.Time, interval time.Duration) (up, down time.Duration) {
+// statusSpan is one contiguous up/down/unknown span produced by walking the
+// sample timeline. The walker is the single source of both the summary
+// durations and the exposed down/unknown segments, so they cannot disagree.
+type statusSpan struct {
+	status string
+	start  time.Time
+	end    time.Time
+}
+
+// walkStatus walks the sample timeline and returns spans that exactly tile
+// [from,to). Every part not covered by a sample within 2x interval is unknown.
+func walkStatus(samples []upSample, from, to time.Time, interval time.Duration) []statusSpan {
 	if !to.After(from) {
-		return 0, 0
+		return nil
 	}
 	if interval <= 0 {
 		interval = defaultAvailabilityInterval
 	}
 	maxGap := time.Duration(availabilityGapFactor) * interval
+	var spans []statusSpan
 	cursor := from
 	for i, s := range samples {
 		start := s.ts
@@ -367,15 +396,58 @@ func segmentStatus(samples []upSample, from, to time.Time, interval time.Duratio
 		if start.Before(cursor) {
 			start = cursor
 		}
+		// Anything between the previous span and this sample's start is a gap
+		// longer than 2x interval: unobserved, so unknown.
+		if start.After(cursor) {
+			spans = append(spans, statusSpan{status: "unknown", start: cursor, end: start})
+		}
 		if !end.After(start) {
 			continue
 		}
+		status := "down"
 		if s.up {
-			up += end.Sub(start)
-		} else {
-			down += end.Sub(start)
+			status = "up"
 		}
+		spans = append(spans, statusSpan{status: status, start: start, end: end})
 		cursor = end
+	}
+	if cursor.Before(to) {
+		spans = append(spans, statusSpan{status: "unknown", start: cursor, end: to})
+	}
+	return spans
+}
+
+// availabilitySegments exposes only the down/unknown spans the UI lists,
+// merging adjacent same-status spans. Up spans stay in the summary only.
+func availabilitySegments(spans []statusSpan) []AvailabilitySegment {
+	out := make([]AvailabilitySegment, 0)
+	for _, span := range spans {
+		if span.status == "up" {
+			continue
+		}
+		if n := len(out); n > 0 && out[n-1].Status == span.status && out[n-1].End.Equal(span.start) {
+			out[n-1].End = span.end
+			continue
+		}
+		out = append(out, AvailabilitySegment{
+			Status: span.status,
+			Start:  span.start.UTC(),
+			End:    span.end.UTC(),
+		})
+	}
+	return out
+}
+
+// segmentStatus walks the sample timeline and returns how long the device was
+// up and down inside [from,to). Unknown is the leftover range time.
+func segmentStatus(samples []upSample, from, to time.Time, interval time.Duration) (up, down time.Duration) {
+	for _, span := range walkStatus(samples, from, to, interval) {
+		switch span.status {
+		case "up":
+			up += span.end.Sub(span.start)
+		case "down":
+			down += span.end.Sub(span.start)
+		}
 	}
 	return up, down
 }
