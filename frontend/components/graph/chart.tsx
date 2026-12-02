@@ -216,7 +216,7 @@ function formatTime(value: number) {
   }).format(value)
 }
 
-function formatDateTime(value: number) {
+export function formatDateTime(value: number) {
   return new Intl.DateTimeFormat(undefined, {
     month: "short",
     day: "numeric",
@@ -225,6 +225,16 @@ function formatDateTime(value: number) {
     hour12: false,
     timeZone: "Asia/Jakarta",
   }).format(value)
+}
+
+// A sample older than the freshness window is reported as stale instead of
+// being passed off as the device's current state.
+export function freshnessLabel(ts: string | undefined, staleAfterMs: number) {
+  if (!ts) return null
+  const time = Date.parse(ts)
+  if (!Number.isFinite(time)) return null
+  const stale = Date.now() - time > staleAfterMs
+  return `${stale ? "Stale · " : "Diperbarui "}${formatDateTime(time)}`
 }
 
 // Tooltip wants a fully unambiguous label: date, 24-hour clock, and the zone.

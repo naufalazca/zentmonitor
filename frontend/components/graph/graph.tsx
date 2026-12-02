@@ -28,6 +28,7 @@ import {
   ChartGrid,
   displayName,
   formatBytes,
+  freshnessLabel,
   hiddenMetrics,
   isTotalBytes,
   opticalMetrics,
@@ -73,7 +74,6 @@ export function Graph() {
   const [devices, setDevices] = useState<Device[]>([])
   const [targetId, setTargetId] = useState("")
   const [available, setAvailable] = useState<MetricGroup[]>([])
-  const [selectedGroups, setSelectedGroups] = useState<string[]>([])
   const [selectedInterfaces, setSelectedInterfaces] = useState<string[]>([])
   const [onuSearch, setOnuSearch] = useState("")
   const [points, setPoints] = useState<Metric[]>([])
@@ -87,6 +87,10 @@ export function Graph() {
   const [error, setError] = useState<string | null>(null)
   const [stale, setStale] = useState(false)
   const requestId = useRef(0)
+  // Tracks whether the user has overridden the automatic interface selection.
+  // Until then every interface is selected so charts show without filter clicks;
+  // a refresh must not reset a choice.
+  const interfacesTouched = useRef(false)
   const pointsRef = useRef<Metric[]>([])
   useEffect(() => {
     pointsRef.current = points
@@ -133,13 +137,6 @@ export function Graph() {
         if (id !== requestId.current) return
         availableRef.current = groups
         setAvailable(groups)
-        setSelectedGroups((current) =>
-          current.length
-            ? current.filter((name) =>
-                groups.some((group) => group.group === name)
-              )
-            : []
-        )
       }
       const selected = targetIdRef.current
       if (!selected) {
@@ -222,6 +219,10 @@ export function Graph() {
     }
     return [...seen.entries()].sort(([a], [b]) => Number(a) - Number(b))
   }, [points, metricGroups, devices, targetId])
+  useEffect(() => {
+    if (interfacesTouched.current) return
+    setSelectedInterfaces(interfaces.map(([id]) => id))
+  }, [interfaces])
   const statuses = useMemo(() => {
     const latest = new Map<string, Metric>()
     for (const point of points) {
@@ -240,6 +241,7 @@ export function Graph() {
           interfaces.find(([interfaceId]) => interfaceId === id)?.[1] ??
           `Interface ${id}`,
         up: point.value === 1,
+        ts: point.ts,
       }))
   }, [points, selectedInterfaces, interfaces])
   const speeds = useMemo(() => {
@@ -270,13 +272,14 @@ export function Graph() {
         speed: point.value,
       }))
   }, [points, selectedInterfaces, interfaces])
-  const reachable = useMemo(() => {
+  const reachablePoint = useMemo(() => {
     const latest = points
       .filter((point) => point.metric === "icmp.up")
       .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts))[0]
-    return latest?.value === 1
+    return latest ?? null
   }, [points])
-  const hasReachable = points.some((point) => point.metric === "icmp.up")
+  const reachable = reachablePoint?.value === 1
+  const hasReachable = reachablePoint !== null
   const healthStates = useMemo(() => {
     // Any on/off state metric (PSU, fan, power supply…) becomes a status card
     // rather than a flat graph line.
@@ -294,6 +297,7 @@ export function Graph() {
       label: point.display || displayName(point),
       value: point.value,
       text: point.display_value,
+      ts: point.ts,
     }))
   }, [points, metricGroups])
   const capacities = useMemo(() => {
@@ -330,7 +334,6 @@ export function Graph() {
       const group = opticalMetrics.has(point.metric)
         ? "interfaces"
         : (metricGroups.get(point.metric) ?? "other")
-      if (!selectedGroups.includes(group)) continue
       const bucket = byGroup.get(group)
       if (bucket) bucket.push(point)
       else byGroup.set(group, [point])
@@ -355,25 +358,22 @@ export function Graph() {
       }
     }
     return out
-  }, [points, selectedGroups, selectedInterfaces, metricGroups, onuSearch])
+  }, [points, selectedInterfaces, metricGroups, onuSearch])
 
-  const oltCards = useMemo(
-    () => (selectedGroups.includes("olt") ? buildOltCards(points) : []),
-    [points, selectedGroups]
-  )
+  const oltCards = useMemo(() => buildOltCards(points), [points])
   const systemCards = useMemo(
     () =>
-      selectedGroups.includes("system")
-        ? buildSystemCards(
-            points.filter(
-              (point) =>
-                (metricGroups.get(point.metric) ?? "other") === "system"
-            )
-          )
-        : [],
-    [points, selectedGroups, metricGroups]
+      buildSystemCards(
+        points.filter(
+          (point) => (metricGroups.get(point.metric) ?? "other") === "system"
+        )
+      ),
+    [points, metricGroups]
   )
   const selectedDevice = devices.find((device) => device.id === targetId)
+  // A status computed from a sample older than the chosen range (floor 10 min)
+  // is shown as stale, not as live state.
+  const staleAfterMs = Math.max(range, 10 * 60 * 1000)
 
   const controls = (
     <Card className="p-6 transition-shadow hover:shadow-sm">
@@ -386,6 +386,7 @@ export function Graph() {
               const next = value ?? ""
               targetIdRef.current = next
               setTargetId(next)
+              interfacesTouched.current = false
               setSelectedInterfaces([])
               void load("device")
             }}
@@ -427,32 +428,8 @@ export function Graph() {
           rangeMs={range}
         />
       </div>
-      <fieldset className="mt-5 border-t pt-4">
-        <legend className="text-sm font-medium">Metrik ditampilkan</legend>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {availableGroups.map(({ group, label }) => {
-            const active = selectedGroups.includes(group)
-            return (
-              <label
-                className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm transition-colors select-none focus-within:ring-2 focus-within:ring-ring focus-within:outline-none ${active ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted"}`}
-                key={group}
-              >
-                <Checkbox
-                  checked={active}
-                  onCheckedChange={() =>
-                    setSelectedGroups((current) =>
-                      current.includes(group)
-                        ? current.filter((item) => item !== group)
-                        : [...current, group]
-                    )
-                  }
-                />
-                {label}
-              </label>
-            )
-          })}
-        </div>
-        {selectedGroups.includes("olt") && (
+      <fieldset className="mt-5">
+        {availableGroups.some(({ group }) => group === "olt") && (
           <div className="mt-4 border-t pt-4">
             <label
               className="grid gap-2 text-sm font-medium"
@@ -470,9 +447,8 @@ export function Graph() {
             </label>
           </div>
         )}
-        {availableGroups.some(({ group }) => group === "interfaces") &&
-          selectedGroups.includes("interfaces") && (
-            <div className="mt-4 border-t pt-4">
+        {availableGroups.some(({ group }) => group === "interfaces") && (
+          <div className="mt-4 border-t pt-4">
               <p className="text-sm font-medium">Interface ditampilkan</p>
               <div className="mt-3 flex flex-wrap gap-2">
                 {interfaces.map(([id, label]) => {
@@ -484,13 +460,14 @@ export function Graph() {
                     >
                       <Checkbox
                         checked={active}
-                        onCheckedChange={() =>
+                        onCheckedChange={() => {
+                          interfacesTouched.current = true
                           setSelectedInterfaces((current) =>
                             current.includes(id)
                               ? current.filter((item) => item !== id)
                               : [...current, id]
                           )
-                        }
+                        }}
                       />
                       {label}
                     </label>
@@ -512,14 +489,19 @@ export function Graph() {
                         <StatCard
                           className="border border-border bg-card/50 p-3 hover:bg-muted/60"
                           hint={
-                            <span
-                              className={
-                                status?.up
-                                  ? "font-semibold text-success"
-                                  : "font-semibold text-destructive"
-                              }
-                            >
-                              Status: {status?.up ? "UP" : "DOWN"}
+                            <span className="flex flex-col gap-0.5">
+                              <span
+                                className={
+                                  status?.up
+                                    ? "font-semibold text-success"
+                                    : "font-semibold text-destructive"
+                                }
+                              >
+                                Status: {status?.up ? "UP" : "DOWN"}
+                              </span>
+                              {status ? (
+                                <span>{freshnessLabel(status.ts, staleAfterMs)}</span>
+                              ) : null}
                             </span>
                           }
                           key={id}
@@ -533,36 +515,37 @@ export function Graph() {
               )}
             </div>
           )}
-        {selectedGroups.includes("health") &&
-          (hasReachable || healthStates.length > 0) && (
-            <div className="mt-4 grid gap-3 border-t pt-4 sm:grid-cols-2 lg:grid-cols-3">
-              {healthStates.map(({ label, value, text }) => (
-                <StatCard
-                  className="border border-border bg-card/50 p-3 hover:bg-muted/60"
-                  key={label}
-                  label={label}
-                  value={text || (value === 1 ? "ON" : "OFF")}
-                  valueClassName="text-sm font-semibold"
-                />
-              ))}
-              {hasReachable && (
-                <StatCard
-                  className="border border-border bg-card/50 p-3 hover:bg-muted/60"
-                  label="Terjangkau"
-                  value={
-                    <span
-                      className={
-                        reachable ? "text-success" : "text-destructive"
-                      }
-                    >
-                      {reachable ? "UP" : "DOWN"}
-                    </span>
-                  }
-                  valueClassName="text-sm font-semibold"
-                />
-              )}
-            </div>
-          )}
+        {(hasReachable || healthStates.length > 0) && (
+          <div className="mt-4 grid gap-3 border-t pt-4 sm:grid-cols-2 lg:grid-cols-3">
+            {healthStates.map(({ label, value, text, ts }) => (
+              <StatCard
+                className="border border-border bg-card/50 p-3 hover:bg-muted/60"
+                hint={freshnessLabel(ts, staleAfterMs)}
+                key={label}
+                label={label}
+                value={text || (value === 1 ? "ON" : "OFF")}
+                valueClassName="text-sm font-semibold"
+              />
+            ))}
+            {hasReachable && (
+              <StatCard
+                className="border border-border bg-card/50 p-3 hover:bg-muted/60"
+                hint={freshnessLabel(reachablePoint?.ts, staleAfterMs)}
+                label="Terjangkau"
+                value={
+                  <span
+                    className={
+                      reachable ? "text-success" : "text-destructive"
+                    }
+                  >
+                    {reachable ? "UP" : "DOWN"}
+                  </span>
+                }
+                valueClassName="text-sm font-semibold"
+              />
+            )}
+          </div>
+        )}
         {!availableGroups.length && (
           <p className="mt-3 text-sm text-muted-foreground">
             Tidak ada metrik untuk device ini.
@@ -611,7 +594,7 @@ export function Graph() {
     ) : null
 
   const memoryWidget =
-    selectedGroups.includes("memory") && capacities.length > 0 ? (
+    capacities.length > 0 ? (
       <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
         {capacities.map((volume) => {
           const total = volume.total ?? 0
