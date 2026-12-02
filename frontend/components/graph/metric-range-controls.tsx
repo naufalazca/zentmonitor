@@ -1,5 +1,6 @@
 "use client"
 
+import { AlertTriangleIcon, ClockIcon } from "lucide-react"
 import {
   Select,
   SelectContent,
@@ -72,56 +73,76 @@ export function MetricRangeControls({
   const intervalLabelId = `${idPrefix}-interval-label`
 
   return (
-    <div className="grid gap-3">
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="grid gap-2 text-sm font-medium">
-          <span id={rangeLabelId}>Rentang</span>
-          <Select
-            value={String(rangeMs)}
-            onValueChange={(value) => {
-              if (value) onRangeChange(Number(value))
-            }}
-            disabled={disabled}
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-muted/40 p-1 shadow-sm backdrop-blur">
+        <ClockIcon
+          className="ml-1.5 size-3.5 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <span
+          id={rangeLabelId}
+          className="pl-1 text-xs font-medium text-muted-foreground"
+        >
+          Rentang
+        </span>
+        <Select
+          value={String(rangeMs)}
+          onValueChange={(value) => {
+            if (value) onRangeChange(Number(value))
+          }}
+          disabled={disabled}
+        >
+          <SelectTrigger
+            size="sm"
+            aria-labelledby={rangeLabelId}
+            className="h-7 rounded-full border-0 bg-transparent px-2.5 text-sm font-semibold shadow-none transition-colors hover:bg-background focus-visible:ring-2 data-[size=sm]:h-7"
           >
-            <SelectTrigger aria-labelledby={rangeLabelId}>
-              <SelectValue>{rangeLabel}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {RANGE_OPTIONS.map((option) => (
-                <SelectItem key={option.value} value={String(option.value)}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <div className="grid gap-2 text-sm font-medium">
-          <span id={intervalLabelId}>Interval</span>
-          <Select
-            value={String(bucketSeconds)}
-            onValueChange={(value) => {
-              if (value) onBucketChange(Number(value))
-            }}
-            disabled={disabled}
+            <SelectValue>{rangeLabel}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {RANGE_OPTIONS.map((option) => (
+              <SelectItem key={option.value} value={String(option.value)}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <span className="h-4 w-px bg-border" aria-hidden="true" />
+        <span
+          id={intervalLabelId}
+          className="pl-1 text-xs font-medium text-muted-foreground"
+        >
+          Interval
+        </span>
+        <Select
+          value={String(bucketSeconds)}
+          onValueChange={(value) => {
+            if (value) onBucketChange(Number(value))
+          }}
+          disabled={disabled}
+        >
+          <SelectTrigger
+            size="sm"
+            aria-labelledby={intervalLabelId}
+            className="h-7 rounded-full border-0 bg-transparent px-2.5 text-sm font-semibold shadow-none transition-colors hover:bg-background focus-visible:ring-2 data-[size=sm]:h-7"
           >
-            <SelectTrigger aria-labelledby={intervalLabelId}>
-              <SelectValue>{intervalLabel}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {INTERVAL_OPTIONS.map((option) => (
-                <SelectItem key={option.value} value={String(option.value)}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+            <SelectValue>{intervalLabel}</SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            {INTERVAL_OPTIONS.map((option) => (
+              <SelectItem key={option.value} value={String(option.value)}>
+                {option.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
       {clamped && (
-        <p className="text-xs text-muted-foreground">
-          Efektif: {formatInterval(effectiveBucketSeconds)} — disesuaikan agar
-          ±2000 point/series.
-        </p>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-600 dark:text-amber-400">
+          <AlertTriangleIcon className="size-3.5 shrink-0" aria-hidden="true" />
+          Efektif {formatInterval(effectiveBucketSeconds)} · maks ±2000
+          point/series
+        </span>
       )}
     </div>
   )
