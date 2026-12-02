@@ -1,6 +1,6 @@
 "use client"
 
-import { AlertTriangleIcon, ClockIcon } from "lucide-react"
+import { ClockIcon } from "lucide-react"
 import {
   Select,
   SelectContent,
@@ -19,18 +19,8 @@ export const RANGE_OPTIONS = [
   { label: "30 hari", value: 30 * 24 * 60 * 60 * 1000 },
 ] as const
 
-export const INTERVAL_OPTIONS = [
-  { label: "1 menit", value: 60 },
-  { label: "5 menit", value: 300 },
-  { label: "10 menit", value: 600 },
-] as const
-
 const HOUR = 60 * 60 * 1000
 const DAY = 24 * HOUR
-
-export function defaultBucketForRange(rangeMs: number): number {
-  return rangeMs <= 6 * HOUR ? 60 : 300
-}
 
 export function formatInterval(seconds: number): string {
   if (seconds >= DAY / 1000) {
@@ -44,31 +34,25 @@ export function formatInterval(seconds: number): string {
   return `${Math.max(1, Math.round(seconds / 60))} menit`
 }
 
+// The interval is not a client choice: the backend derives it from the range so
+// a query never returns more than ~2000 points per series, and answers with the
+// bucket it actually used in X-Effective-Bucket-Seconds. The control is a
+// read-only readout of that header.
 export function MetricRangeControls({
   rangeMs,
-  bucketSeconds,
-  effectiveBucketSeconds,
+  intervalSeconds,
   onRangeChange,
-  onBucketChange,
   disabled = false,
   idPrefix = "graph",
 }: {
   rangeMs: number
-  bucketSeconds: number
-  effectiveBucketSeconds?: number
+  intervalSeconds?: number
   onRangeChange: (ms: number) => void
-  onBucketChange: (seconds: number) => void
   disabled?: boolean
   idPrefix?: string
 }) {
-  const clamped =
-    effectiveBucketSeconds !== undefined &&
-    effectiveBucketSeconds !== bucketSeconds
   const rangeLabel =
     RANGE_OPTIONS.find((option) => option.value === rangeMs)?.label ?? "1 jam"
-  const intervalLabel =
-    INTERVAL_OPTIONS.find((option) => option.value === bucketSeconds)?.label ??
-    "1 menit"
   const rangeLabelId = `${idPrefix}-range-label`
   const intervalLabelId = `${idPrefix}-interval-label`
 
@@ -114,36 +98,13 @@ export function MetricRangeControls({
         >
           Interval
         </span>
-        <Select
-          value={String(bucketSeconds)}
-          onValueChange={(value) => {
-            if (value) onBucketChange(Number(value))
-          }}
-          disabled={disabled}
+        <span
+          aria-labelledby={intervalLabelId}
+          className="px-2.5 text-sm font-semibold tabular-nums"
         >
-          <SelectTrigger
-            size="sm"
-            aria-labelledby={intervalLabelId}
-            className="h-7 rounded-full border-0 bg-transparent px-2.5 text-sm font-semibold shadow-none transition-colors hover:bg-background focus-visible:ring-2 data-[size=sm]:h-7"
-          >
-            <SelectValue>{intervalLabel}</SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {INTERVAL_OPTIONS.map((option) => (
-              <SelectItem key={option.value} value={String(option.value)}>
-                {option.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-      {clamped && (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 px-2.5 py-1 text-xs font-medium text-amber-600 dark:text-amber-400">
-          <AlertTriangleIcon className="size-3.5 shrink-0" aria-hidden="true" />
-          Efektif {formatInterval(effectiveBucketSeconds)} · maks ±2000
-          point/series
+          {intervalSeconds ? formatInterval(intervalSeconds) : "otomatis"}
         </span>
-      )}
+      </div>
     </div>
   )
 }

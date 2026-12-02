@@ -487,7 +487,9 @@ export async function fetchCompanyLogoObjectUrl(): Promise<string | null> {
 
 export type MetricsResponse = {
   points: Metric[]
-  bucketSeconds: number
+  // Interval the backend actually used, from X-Effective-Bucket-Seconds.
+  // Undefined when the header is missing.
+  bucketSeconds?: number
   stats: SeriesStat[]
 }
 
@@ -507,7 +509,6 @@ export async function fetchMetrics(params: {
   from: string
   to: string
   limit?: number
-  bucketSeconds?: number
 }): Promise<MetricsResponse> {
   const query = new URLSearchParams({
     target_id: params.targetId,
@@ -518,9 +519,6 @@ export async function fetchMetrics(params: {
     to: params.to,
     limit: String(params.limit ?? 5000),
   })
-  if (params.bucketSeconds) {
-    query.set("bucket_seconds", String(params.bucketSeconds))
-  }
   const response = await sendRaw("GET", `/api/metrics?${query.toString()}`)
   const body: unknown = await response.json().catch(() => null)
   if (
@@ -535,10 +533,7 @@ export async function fetchMetrics(params: {
   return {
     points: payload.points,
     stats: Array.isArray(payload.stats) ? payload.stats : [],
-    bucketSeconds:
-      Number.isFinite(header) && header > 0
-        ? header
-        : (params.bucketSeconds ?? 60),
+    bucketSeconds: Number.isFinite(header) && header > 0 ? header : undefined,
   }
 }
 
@@ -714,7 +709,9 @@ export type GraphWidgetConfig = {
   groups?: string[]
   interfaces?: string[]
   rangeMs: number
-  bucketSeconds: number
+  // Legacy: the bucket used to be a per-widget choice. It is now derived
+  // server-side from rangeMs, so new saves omit it and old rows are ignored.
+  bucketSeconds?: number
 }
 
 export type PageWidget = {

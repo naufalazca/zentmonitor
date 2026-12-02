@@ -143,13 +143,18 @@ func TestEffectiveBucket(t *testing.T) {
 		want      int64
 	}{
 		{"1h/1m", time.Hour, 60, 60},
+		{"1h/auto", time.Hour, 0, 60},
 		{"6h/1m", 6 * time.Hour, 60, 60},
+		{"12h/1m", 12 * time.Hour, 60, 300},
 		{"12h/5m", 12 * time.Hour, 300, 300},
+		{"24h/1m", 24 * time.Hour, 60, 300},
+		{"24h/auto", 24 * time.Hour, 0, 300},
 		{"24h/5m", 24 * time.Hour, 300, 300},
 		{"3d/5m", 3 * 24 * time.Hour, 300, 300},
 		{"7d/1m", 7 * 24 * time.Hour, 60, 360},
 		{"30d/5m", 30 * 24 * time.Hour, 300, 1296},
 		{"30d/600", 30 * 24 * time.Hour, 600, 1296},
+		{"30d/auto", 30 * 24 * time.Hour, 0, 1296},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

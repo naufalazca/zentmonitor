@@ -41,10 +41,7 @@ import { buildInterfaceCharts } from "./interface_graph"
 import { buildHealthCharts } from "./health_graph"
 import { buildOltCards, buildOltCharts } from "./olt_graph"
 import { buildOtherCharts } from "./other_graph"
-import {
-  MetricRangeControls,
-  defaultBucketForRange,
-} from "./metric-range-controls"
+import { MetricRangeControls } from "./metric-range-controls"
 
 // formatSpeed turns a bit/s value into a human Gbps/Mbps label.
 function formatSpeed(bps: number): string {
@@ -79,7 +76,6 @@ export function Graph() {
   const [points, setPoints] = useState<Metric[]>([])
   const [stats, setStats] = useState<SeriesStat[]>([])
   const [range, setRange] = useState(60 * 60 * 1000)
-  const [bucketSeconds, setBucketSeconds] = useState(60)
   const [effectiveBucketSeconds, setEffectiveBucketSeconds] = useState<
     number | undefined
   >(undefined)
@@ -103,7 +99,6 @@ export function Graph() {
   const targetIdRef = useRef("")
   const availableRef = useRef<MetricGroup[]>([])
   const rangeRef = useRef(range)
-  const bucketRef = useRef(bucketSeconds)
 
   const load = useCallback(async (mode: "all" | "device" | "points") => {
     // A range click can land before the first metadata fetch has stored names;
@@ -150,7 +145,6 @@ export function Graph() {
         metric: names,
         from: new Date(to.getTime() - rangeRef.current).toISOString(),
         to: to.toISOString(),
-        bucketSeconds: bucketRef.current,
         limit: Math.min(20000, Math.max(1000, names.length * 2000)),
       })
       if (id !== requestId.current) return
@@ -410,19 +404,10 @@ export function Graph() {
           </Select>
         </div>
         <MetricRangeControls
-          bucketSeconds={bucketSeconds}
-          effectiveBucketSeconds={effectiveBucketSeconds}
-          onBucketChange={(seconds) => {
-            bucketRef.current = seconds
-            setBucketSeconds(seconds)
-            void load("points")
-          }}
+          intervalSeconds={effectiveBucketSeconds}
           onRangeChange={(ms) => {
-            const nextBucket = defaultBucketForRange(ms)
             rangeRef.current = ms
-            bucketRef.current = nextBucket
             setRange(ms)
-            setBucketSeconds(nextBucket)
             void load("points")
           }}
           rangeMs={range}

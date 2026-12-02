@@ -124,26 +124,42 @@ func (f MetricFilter) EffectiveBucketSeconds() int64 {
 }
 
 // effectiveBucket never returns more than maxPointsPerSeries points/range.
-// Requested 0 means the historic 60s default. Buckets under 10 minutes snap up
-// to whole minutes so labels read as 1m/5m instead of 2s/11s.
+// A request without bucket_seconds gets the automatic bucket (see
+// autoBucketFor); an explicit one is honoured but never allowed below the
+// auto value, because a finer bucket than the range can carry only inflates the
+// response. Buckets under 10 minutes snap up to whole minutes so labels read as
+// 1m/5m instead of 2s/11s.
 func effectiveBucket(from, to time.Time, requested int) int64 {
+	auto := autoBucketFor(to.Sub(from))
 	if requested <= 0 {
-		requested = 60
+		return auto
 	}
-	minBucket := int64(1)
-	if span := to.Sub(from); span > 0 {
-		minBucket = int64(math.Ceil(span.Seconds() / maxPointsPerSeries))
-		if minBucket < 1 {
-			minBucket = 1
-		}
-	}
-	if minBucket < 600 {
-		minBucket = ((minBucket + 59) / 60) * 60
-	}
-	if int64(requested) > minBucket {
+	if int64(requested) > auto {
 		return int64(requested)
 	}
-	return minBucket
+	return auto
+}
+
+// autoBucketFor is the bucket the API uses when the client asks for none, and
+// the floor for every explicit request. The frontend used to pick 60s up to 6h
+// and 300s beyond; that choice was dropped so the server owns it, but the
+// 300s step is kept because a 24h window at 60s returns ~28 MB for a 23-metric
+// target while 300s returns the same curve in 4 MB.
+func autoBucketFor(span time.Duration) int64 {
+	bucket := int64(1)
+	if span > 0 {
+		bucket = int64(math.Ceil(span.Seconds() / maxPointsPerSeries))
+		if bucket < 1 {
+			bucket = 1
+		}
+	}
+	if bucket < 600 {
+		bucket = ((bucket + 59) / 60) * 60
+	}
+	if span > 6*time.Hour && bucket < 300 {
+		bucket = 300
+	}
+	return bucket
 }
 
 // Availability interval: a sample's 0/1 state holds until the next sample but

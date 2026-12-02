@@ -26,12 +26,7 @@ import {
 } from "@/components/ui/select"
 
 import { ChartGrid, hiddenMetrics, type ChartSpec } from "../graph/chart"
-import {
-  INTERVAL_OPTIONS,
-  MetricRangeControls,
-  RANGE_OPTIONS,
-  defaultBucketForRange,
-} from "../graph/metric-range-controls"
+import { MetricRangeControls, RANGE_OPTIONS } from "../graph/metric-range-controls"
 import {
   buildSystemCharts,
   buildSystemCards,
@@ -48,7 +43,6 @@ import { buildOtherCharts } from "../graph/other_graph"
 export const defaultGraphConfig: GraphWidgetConfig = {
   devices: [],
   rangeMs: RANGE_OPTIONS[0].value,
-  bucketSeconds: INTERVAL_OPTIONS[0].value,
 }
 
 const builders: Record<string, (points: Metric[]) => ChartSpec[]> = {
@@ -194,7 +188,7 @@ export function DashboardGraph({
   // fall back to the committed selection on the entry.
   const [pending, setPending] = useState<Record<string, Pending>>({})
 
-  const { devices: entries, rangeMs, bucketSeconds } = config
+  const { devices: entries, rangeMs } = config
   // Saved JSON may omit an entry's arrays; default them once so every consumer
   // below and the fetch effect can call .length/.join safely.
   const configured = (entries ?? [])
@@ -294,7 +288,6 @@ export function DashboardGraph({
         onConfigChange({
           devices: migrated,
           rangeMs: config.rangeMs,
-          bucketSeconds: config.bucketSeconds,
         })
         return
       }
@@ -336,7 +329,6 @@ export function DashboardGraph({
               metric: names,
               from: new Date(to.getTime() - rangeMs).toISOString(),
               to: to.toISOString(),
-              bucketSeconds,
               limit: Math.min(20000, Math.max(1000, names.length * 2000)),
             })
             updates[entry.deviceId] = {
@@ -373,7 +365,7 @@ export function DashboardGraph({
     }
     // config.devices is summarized by devicesKey; depending on it would loop.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [devicesKey, rangeMs, bucketSeconds])
+  }, [devicesKey, rangeMs])
 
   const views = useMemo(() => {
     return configured.map((entry) => {
@@ -426,7 +418,6 @@ export function DashboardGraph({
     const next: GraphWidgetConfig = {
       devices: patch.devices ?? config.devices ?? [],
       rangeMs: patch.rangeMs ?? config.rangeMs,
-      bucketSeconds: patch.bucketSeconds ?? config.bucketSeconds,
     }
     onConfigChange(next)
   }
@@ -501,7 +492,7 @@ export function DashboardGraph({
   }
 
   const changeRange = (ms: number) => {
-    update({ rangeMs: ms, bucketSeconds: defaultBucketForRange(ms) })
+    update({ rangeMs: ms })
   }
 
   const addableDevices = devices.filter(
@@ -564,10 +555,8 @@ export function DashboardGraph({
       {!editing && configured.length > 0 && (
         <div className="mb-3">
           <MetricRangeControls
-            bucketSeconds={bucketSeconds}
-            effectiveBucketSeconds={effectiveBucketSeconds}
+            intervalSeconds={effectiveBucketSeconds}
             idPrefix={id}
-            onBucketChange={(seconds) => update({ bucketSeconds: seconds })}
             onRangeChange={changeRange}
             rangeMs={rangeMs}
           />
