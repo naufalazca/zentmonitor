@@ -8,6 +8,13 @@ services:
       # Wajib di-set lewat deployments/.env; gagal cepat bila kosong.
       POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD belum diset (lihat deployments/.env.example)}
       POSTGRES_DB: ${DB_NAME:-zentmonitor}
+      # timescaledb-tune dijalankan sekali saat initdb dan membaca
+      # /sys/fs/cgroup/memory.max; bila kosong/"max" ia jatuh ke /proc/meminfo,
+      # yang di dalam container Docker TIDAK di-mask lxcfs sehingga terbaca RAM
+      # PVE host (31 GB) bukan limit container (2 GB). Akibatnya volume baru
+      # ter-tune untuk mesin 32 GB (shared_buffers 8 GB). Kunci eksplisit.
+      TS_TUNE_MEMORY: 2048MB
+      TS_TUNE_NUM_CPUS: "2"
     # Hanya di jaringan internal compose; DB TIDAK di-expose ke publik.
     # Untuk admin/psql, mapping ke 127.0.0.1 saja (akses via SSH tunnel / host lokal):
     ports:
@@ -32,6 +39,17 @@ services:
       - "log_lock_waits=on"
       - "-c"
       - "log_temp_files=10240"
+      # Override hasil tune di atas. Nilai di postgresql.conf (volume pgdata)
+      # ditulis untuk 32 GB, jadi tidak cukup memperbaiki compose saja: `-c`
+      # menang atas file. shared_buffers wajib restart, sisanya tidak.
+      - "-c"
+      - "shared_buffers=512MB"
+      - "-c"
+      - "effective_cache_size=1536MB"
+      - "-c"
+      - "maintenance_work_mem=256MB"
+      - "-c"
+      - "work_mem=16MB"
     # stderr + json-file tanpa batas = json log tumbuh selamanya (sudah ada
     # container lain di host ini dengan log 80 MB). Rotasi per container.
     logging:
