@@ -137,10 +137,11 @@ export function WidgetBoard({
 
   // updateWidget patches one entry. While editing the change is a draft and only
   // lands on Save; outside editing it writes that single entry back immediately
-  // so a range/interval change survives a refresh. A superadmin arranging
-  // another user's layout (userId set) only ever writes on Save: the graph
-  // widget prunes stale groups on view, and auto-persisting that would mutate a
-  // layout the caller is not editing.
+  // so a range/interval change survives a refresh. A read-only board (a role
+  // that cannot save) and a superadmin arranging another user's layout (userId
+  // set) only ever write on Save: the graph widget prunes stale groups on view,
+  // and auto-persisting that would 403 or mutate a layout the caller is not
+  // editing.
   const updateWidget = (id: string, patch: Partial<PageWidget>) => {
     const apply = (current: PageWidget[]) =>
       current.map((widget) =>
@@ -152,7 +153,7 @@ export function WidgetBoard({
     }
     const next = apply(saved)
     setSaved(next)
-    if (!userId) void persist(next)
+    if (!userId && editable) void persist(next)
   }
 
   const save = async () => {

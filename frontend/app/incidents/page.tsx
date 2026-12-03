@@ -159,6 +159,16 @@ function IncidentsContent() {
 
   const formOpen = creating || editing !== null
 
+  if (session && !editable) {
+    return (
+      <PageLayout>
+        <div className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
+          Hanya manager dan superadmin yang dapat mengakses insiden.
+        </div>
+      </PageLayout>
+    )
+  }
+
   return (
     <PageLayout>
       <PageHeader
