@@ -16,6 +16,6 @@ func collectors(store Store) map[models.Kind]Collector {
 	return map[models.Kind]Collector{
 		models.KindICMP:   deviceCollector{},
 		models.KindSNMP:   deviceCollector{},
-		models.KindScript: scriptCollector{store: store},
+		models.KindScript: deviceCollector{store: store},
 	}
 }

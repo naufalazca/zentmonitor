@@ -484,31 +484,6 @@ function DeviceCard({
   index: number
 }) {
   const tone = toneOf(row.current_status)
-  if (row.kind === "script") {
-    return (
-      <li
-        className={`flex flex-col rounded-xl border border-dashed border-border bg-card/50 p-5 ${cardEntrance}`}
-        style={{ animationDelay: `${Math.min(index * 70, 420)}ms` }}
-      >
-        <div className="flex items-start gap-3">
-          <CircleAlert
-            aria-hidden="true"
-            className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-          />
-          <div className="min-w-0 flex-1">
-            <p className="truncate font-medium">{row.name}</p>
-            <p className="truncate font-mono text-xs text-muted-foreground">
-              script
-            </p>
-          </div>
-        </div>
-        <p className="mt-4 text-sm text-muted-foreground">
-          Device bersistem script saat ini belum dapat termonitor
-          ketersediaannya.
-        </p>
-      </li>
-    )
-  }
   return (
     <li
       className={`group relative flex flex-col rounded-xl border bg-card p-5 transition-[border-color,box-shadow] duration-300 ${EASE_OUT} hover:shadow-lg ${

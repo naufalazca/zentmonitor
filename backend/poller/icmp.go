@@ -33,6 +33,11 @@ func (icmpCollector) Collect(ctx context.Context, t models.Target) ([]models.Met
 		return nil, fmt.Errorf("icmp config: %w", err)
 	}
 	if cfg.Host == "" {
+		// Script targets carry no host in config; their polled host is the
+		// credential's, joined at read time.
+		cfg.Host = t.CredentialHost
+	}
+	if cfg.Host == "" {
 		return nil, fmt.Errorf("icmp config: host required")
 	}
 	if cfg.Count <= 0 {
