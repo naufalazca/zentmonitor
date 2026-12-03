@@ -26,7 +26,7 @@ type SidebarProps = {
 
 const submenus = [
   { label: "Daftar device", href: "/devices" },
-  { label: "Grafik", href: "/graph" },
+  { label: "Metrik", href: "/metrics" },
   { label: "Ketersediaan", href: "/availability" },
   { label: "Insiden", href: "/incidents", managerOnly: true },
 ]

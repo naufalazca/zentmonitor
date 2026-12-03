@@ -4,7 +4,7 @@ import { AuthGuard } from "@/components/base/auth-guard"
 import { PageLayout } from "@/components/base/page-layout"
 import { Graph } from "@/components/graph/graph"
 
-export const metadata: Metadata = { title: "Graph | Zentmonitor" }
+export const metadata: Metadata = { title: "Metrik | Zentmonitor" }
 
 export default function Page() {
   return (
