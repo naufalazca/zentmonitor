@@ -157,7 +157,32 @@
   h3 {
     @apply font-sans;
   }
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
 }
+
+/* Availability day bars: grow from the baseline on entrance. Kept in CSS so
+   31 cells per card stay cheap; the page references it as
+   animate-[bar-grow_0.6s_cubic-bezier(0.16,1,0.3,1)_both]. */
+@keyframes bar-grow {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+/* Reserved: hover effects on cards are border/shadow only (see page.tsx);
+   tilt/spotlight were removed because transform-on-hover made the grid
+   feel unstable. Reintroduce only with user request. */
 
 @utility glass {
   background-color: color-mix(in oklch, var(--card) 82%, transparent);
