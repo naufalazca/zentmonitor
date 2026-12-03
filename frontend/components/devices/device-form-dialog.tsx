@@ -376,10 +376,17 @@ export function DeviceFormDialog({
                 <Input
                   id="device-host"
                   placeholder={
-                    form.kind === "script" ? "tidak dipakai" : "mis. 10.0.0.1"
+                    form.kind === "script"
+                      ? "dari kredensial OLT"
+                      : "mis. 10.0.0.1"
                   }
                   disabled={form.kind === "script"}
-                  value={String(config.host ?? "")}
+                  value={String(
+                    form.kind === "script"
+                      ? (device?.credential_host ?? "")
+                      : (config.host ?? "")
+                  )}
+                  readOnly={form.kind === "script"}
                   onChange={(event) => setConfig({ host: event.target.value })}
                 />
               </div>

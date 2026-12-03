@@ -184,7 +184,7 @@ export function DeviceTable({
                     </div>
                   </td>
                   <td className="px-6 py-4 font-mono text-xs text-muted-foreground">
-                    {device.config?.host || "—"}
+                    {device.config?.host || device.credential_host || "—"}
                   </td>
                   <td className="px-6 py-4">
                     <span className="rounded-md border border-border px-2 py-1 font-mono text-xs font-medium uppercase">

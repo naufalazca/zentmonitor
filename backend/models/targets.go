@@ -3,6 +3,7 @@ package models
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -14,6 +15,15 @@ var ErrNotFound = errors.New("not found")
 var ErrInvalidTargetID = errors.New("invalid target_id")
 
 const targetCols = `id, name, kind, config, interval_seconds, timeout_seconds, enabled, corporate_id, created_at, ip_asn, as_name, as_domain, country_code, country`
+
+// targetColsWithCredential joins the credential host so script targets can show
+// which OLT they poll. Every column is qualified with t. — both tables share
+// id/name/created_at, so unqualified references are ambiguous. RETURNING on
+// INSERT/UPDATE still uses the unqualified targetCols (no join there).
+var targetColsWithCredential = `t.` + strings.ReplaceAll(targetCols, ", ", ", t.") + `, c.host`
+
+const targetFrom = ` FROM targets t LEFT JOIN olt_credentials c
+	ON c.id::text = t.config->>'credential_id'`
 
 func (s *DB) ListTargets(ctx context.Context) ([]Target, error) {
 	return s.listTargets(ctx, "")
@@ -29,9 +39,9 @@ func (s *DB) listTargets(ctx context.Context, corporateID string) ([]Target, err
 	var rows pgx.Rows
 	var err error
 	if corporateID == "" {
-		rows, err = s.pool.Query(ctx, `SELECT `+targetCols+` FROM targets ORDER BY created_at`)
+		rows, err = s.pool.Query(ctx, `SELECT `+targetColsWithCredential+targetFrom+` ORDER BY t.created_at`)
 	} else {
-		rows, err = s.pool.Query(ctx, `SELECT `+targetCols+` FROM targets WHERE corporate_id = $1 ORDER BY created_at`, corporateID)
+		rows, err = s.pool.Query(ctx, `SELECT `+targetColsWithCredential+targetFrom+` WHERE t.corporate_id = $1 ORDER BY t.created_at`, corporateID)
 	}
 	if err != nil {
 		return nil, err
@@ -41,7 +51,7 @@ func (s *DB) listTargets(ctx context.Context, corporateID string) ([]Target, err
 }
 
 func (s *DB) GetTarget(ctx context.Context, id string) (Target, error) {
-	row := s.pool.QueryRow(ctx, `SELECT `+targetCols+` FROM targets WHERE id = $1`, id)
+	row := s.pool.QueryRow(ctx, `SELECT `+targetColsWithCredential+targetFrom+` WHERE t.id = $1`, id)
 	t, err := scanTarget(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, ErrNotFound
@@ -89,8 +99,12 @@ func (s *DB) DeleteTarget(ctx context.Context, id string) error {
 func scanTarget(row pgx.Row) (Target, error) {
 	var t Target
 	var cfg []byte
+	var credHost *string
 	err := row.Scan(&t.ID, &t.Name, &t.Kind, &cfg, &t.IntervalSeconds, &t.TimeoutSeconds, &t.Enabled, &t.CorporateID, &t.CreatedAt,
-		&t.IPASN, &t.ASName, &t.ASDomain, &t.CountryCode, &t.Country)
+		&t.IPASN, &t.ASName, &t.ASDomain, &t.CountryCode, &t.Country, &credHost)
+	if credHost != nil {
+		t.CredentialHost = *credHost
+	}
 	t.Config = cfg
 	return t, err
 }
@@ -100,9 +114,13 @@ func scanTargets(rows pgx.Rows) ([]Target, error) {
 	for rows.Next() {
 		var t Target
 		var cfg []byte
+		var credHost *string
 		if err := rows.Scan(&t.ID, &t.Name, &t.Kind, &cfg, &t.IntervalSeconds, &t.TimeoutSeconds, &t.Enabled, &t.CorporateID, &t.CreatedAt,
-			&t.IPASN, &t.ASName, &t.ASDomain, &t.CountryCode, &t.Country); err != nil {
+			&t.IPASN, &t.ASName, &t.ASDomain, &t.CountryCode, &t.Country, &credHost); err != nil {
 			return nil, err
+		}
+		if credHost != nil {
+			t.CredentialHost = *credHost
 		}
 		t.Config = cfg
 		out = append(out, t)

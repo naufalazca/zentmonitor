@@ -28,6 +28,8 @@ export type Target = {
   enabled: boolean
   corporate_id?: string | null
   created_at: string
+  // Script targets: host of the referenced OLT credential (polled via env).
+  credential_host?: string
   // IP ownership + country resolved from the local IPinfo Lite database. Null
   // when the host is a hostname or the database was unavailable.
   ip_asn?: string | null

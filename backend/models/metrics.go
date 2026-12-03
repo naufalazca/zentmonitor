@@ -821,7 +821,8 @@ func availabilityInterval(t Target) time.Duration {
 	return time.Duration(t.IntervalSeconds) * time.Second
 }
 
-// targetHost extracts the configured host (icmp/snmp). Script targets have none.
+// targetHost extracts the configured host (icmp/snmp). Script targets have none
+// in config; their polled host is the credential's, joined at read time.
 func targetHost(t Target) string {
 	var cfg struct {
 		Host string `json:"host"`
@@ -829,7 +830,10 @@ func targetHost(t Target) string {
 	if len(t.Config) > 0 {
 		_ = json.Unmarshal(t.Config, &cfg)
 	}
-	return cfg.Host
+	if cfg.Host != "" {
+		return cfg.Host
+	}
+	return t.CredentialHost
 }
 
 // percent rounds to two decimals; only percentages are rounded, durations stay

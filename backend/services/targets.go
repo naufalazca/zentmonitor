@@ -237,7 +237,8 @@ func (s *TargetService) enrichGeo(t *models.Target) {
 }
 
 // configHost pulls the polled host out of a target config. icmp and snmp both
-// use "host"; script targets have none and yield "".
+// use "host"; script targets resolve theirs from the credential host joined at
+// read time, carried in CredentialHost.
 func configHost(raw json.RawMessage) string {
 	var cfg struct {
 		Host string `json:"host"`

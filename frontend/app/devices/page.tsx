@@ -162,7 +162,12 @@ function DevicesContent() {
                         </div>
                       </td>
                       <td className="px-6 py-4 font-mono text-xs text-muted-foreground">
-                        {String(device.config?.host ?? device.config?.path ?? "")}
+                        {String(
+                          device.config?.host ??
+                            device.credential_host ??
+                            device.config?.path ??
+                            ""
+                        )}
                       </td>
                       <td className="px-6 py-4 text-muted-foreground">
                         {device.ip_asn || device.as_name ? (

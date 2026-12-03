@@ -32,6 +32,10 @@ type Target struct {
 	CorporateID     *string         `json:"corporate_id"`
 	CreatedAt       time.Time       `json:"created_at"`
 	GeoFields
+	// CredentialHost is the olt_credentials.host of the credential a script
+	// target references. Resolved by the read-time join, never stored; empty
+	// for icmp/snmp and for script targets without a credential.
+	CredentialHost string `json:"credential_host,omitempty"`
 }
 
 // GeoFields is the IP ownership + country resolved from the local IPinfo Lite
