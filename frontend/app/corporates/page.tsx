@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { AuthGuard } from "@/components/base/auth-guard"
 import { PageHeader, PageLayout } from "@/components/base/page-layout"
 import { Alert } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useSession } from "@/hooks/use-session"
@@ -149,95 +150,109 @@ function CorporatesContent() {
       </div>
 
       {loading ? (
-        <div className="rounded-xl bg-card border border-border p-6 text-center text-sm text-muted-foreground">
+        <div className="animate-pulse rounded-xl bg-card border border-border p-6 text-center text-sm text-muted-foreground shadow-sm">
           Memuat korporat…
         </div>
       ) : corporates.length === 0 ? (
-        <div className="rounded-xl bg-card border border-border p-8 text-center">
+        <div className="rounded-xl bg-card border border-dashed p-12 text-center shadow-sm">
           <p className="font-medium">Belum ada korporat</p>
           <p className="mt-2 text-sm text-muted-foreground">
             Tambahkan korporat sebelum membuat pengguna client.
           </p>
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-xl bg-card border border-border">
-          <table className="w-full min-w-[480px] text-left text-sm">
-            <thead className="border-b border-border bg-muted/20 font-mono text-xs text-muted-foreground">
-              <tr>
-                <th className="px-5 py-4 font-medium">Nama</th>
-                <th className="px-5 py-4 font-medium">Dibuat</th>
-                <th className="px-5 py-4 font-medium">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border/60">
-              {corporates.map((corp) => (
-                <tr key={corp.id}>
-                  <td className="px-5 py-4 font-medium">
-                    {editingId === corp.id ? (
-                      <Input
-                        autoFocus
-                        className="h-8 max-w-xs"
-                        value={editingName}
-                        onChange={(event) => setEditingName(event.target.value)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" && !saving)
-                            void saveEdit(corp)
-                          if (event.key === "Escape") cancelEdit()
-                        }}
-                      />
-                    ) : (
-                      corp.name
-                    )}
-                  </td>
-                  <td className="px-5 py-4 text-muted-foreground">
-                    {new Date(corp.created_at).toLocaleDateString()}
-                  </td>
-                  <td className="px-5 py-4">
-                    {editingId === corp.id ? (
-                      <div className="flex gap-1">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          aria-label="Simpan"
-                          disabled={saving || !editingName.trim()}
-                          onClick={() => void saveEdit(corp)}
-                        >
-                          <Check className="size-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          aria-label="Batal"
-                          onClick={cancelEdit}
-                        >
-                          <X className="size-4" />
-                        </Button>
-                      </div>
-                    ) : (
-                      <div className="flex gap-1">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          aria-label={`Ubah ${corp.name}`}
-                          onClick={() => startEdit(corp)}
-                        >
-                          <Pencil className="size-4" />
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          aria-label={`Hapus ${corp.name}`}
-                          onClick={() => void remove(corp)}
-                        >
-                          <Trash2 className="size-4" />
-                        </Button>
-                      </div>
-                    )}
-                  </td>
+        <div className="overflow-hidden rounded-xl bg-card border border-border shadow-sm">
+          <div className="flex items-center justify-between border-b border-border px-6 py-4">
+            <h2 className="font-mono text-sm font-semibold">
+              Daftar korporat
+            </h2>
+            <Badge variant="outline" className="font-mono">
+              {corporates.length} korporat
+            </Badge>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[480px] text-left text-sm">
+              <thead className="border-b border-border bg-muted/30 font-mono text-xs uppercase tracking-wider text-muted-foreground">
+                <tr>
+                  <th className="px-6 py-3.5 font-medium">Nama</th>
+                  <th className="px-6 py-3.5 font-medium">Dibuat</th>
+                  <th className="px-6 py-3.5 text-right font-medium">Aksi</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-border/60">
+                {corporates.map((corp) => (
+                  <tr
+                    key={corp.id}
+                    className="transition-colors hover:bg-muted/30"
+                  >
+                    <td className="px-6 py-4 font-medium">
+                      {editingId === corp.id ? (
+                        <Input
+                          autoFocus
+                          className="h-8 max-w-xs"
+                          value={editingName}
+                          onChange={(event) => setEditingName(event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" && !saving)
+                              void saveEdit(corp)
+                            if (event.key === "Escape") cancelEdit()
+                          }}
+                        />
+                      ) : (
+                        corp.name
+                      )}
+                    </td>
+                    <td className="px-6 py-4 font-mono text-xs tabular-nums text-muted-foreground">
+                      {new Date(corp.created_at).toLocaleDateString()}
+                    </td>
+                    <td className="px-6 py-4">
+                      {editingId === corp.id ? (
+                        <div className="flex justify-end gap-1">
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label="Simpan"
+                            disabled={saving || !editingName.trim()}
+                            onClick={() => void saveEdit(corp)}
+                          >
+                            <Check className="size-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label="Batal"
+                            onClick={cancelEdit}
+                          >
+                            <X className="size-4" />
+                          </Button>
+                        </div>
+                      ) : (
+                        <div className="flex justify-end gap-1">
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            aria-label={`Ubah ${corp.name}`}
+                            onClick={() => startEdit(corp)}
+                          >
+                            <Pencil className="size-4" />
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            className="text-destructive hover:text-destructive"
+                            aria-label={`Hapus ${corp.name}`}
+                            onClick={() => void remove(corp)}
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </PageLayout>

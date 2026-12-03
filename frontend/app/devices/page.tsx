@@ -2,6 +2,7 @@
 
 import { Pencil, Plus, RefreshCw, Trash2 } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { AuthGuard } from "@/components/base/auth-guard"
 import { DeviceDeleteDialog } from "@/components/devices/device-delete-dialog"
@@ -93,104 +94,162 @@ function DevicesContent() {
         />
         {error ? <Alert variant="destructive">{error}</Alert> : null}
         {loading ? (
-          <div className="rounded-xl bg-card border border-border p-6 text-center text-sm text-muted-foreground">
+          <div className="animate-pulse rounded-xl bg-card border border-border p-6 text-center text-sm text-muted-foreground shadow-sm">
             Memuat device…
           </div>
         ) : devices.length === 0 ? (
-          <div className="rounded-xl bg-card border border-border p-8 text-center">
+          <div className="rounded-xl bg-card border border-dashed p-12 text-center shadow-sm">
             <p className="font-medium">Belum ada device</p>
             <p className="mt-2 text-sm text-muted-foreground">
               Tambahkan target untuk mulai memantau.
             </p>
             {editable ? (
               <Button className="mt-4" onClick={() => setFormOpen(true)}>
+                <Plus className="size-4" />
                 Tambah device
               </Button>
             ) : null}
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-xl bg-card border border-border">
-            <table className="w-full min-w-[900px] text-left text-sm">
-              <thead className="border-b border-border bg-muted/20 font-mono text-xs text-muted-foreground">
-                <tr>
-                  <th className="px-5 py-4 font-medium">Nama</th>
-                  <th className="px-5 py-4 font-medium">Host</th>
-                  <th className="px-5 py-4 font-medium">AS / Negara</th>
-                  <th className="px-5 py-4 font-medium">Tipe</th>
-                  <th className="px-5 py-4 font-medium">Status</th>
-                  <th className="px-5 py-4 font-medium">Interval</th>
-                  <th className="px-5 py-4 font-medium">Aktif</th>
-                  {editable ? (
-                    <th className="px-5 py-4 font-medium">Aksi</th>
-                  ) : null}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/60">
-                {devices.map((device) => (
-                  <tr key={device.id}>
-                    <td className="px-5 py-4 font-medium">{device.name}</td>
-                    <td className="px-5 py-4 text-muted-foreground">
-                      {String(device.config?.host ?? device.config?.path ?? "")}
-                    </td>
-                    <td className="px-5 py-4 text-muted-foreground">
-                      {device.ip_asn || device.as_name ? (
-                        <div className="flex flex-col">
-                          <span className="text-foreground">
-                            {[device.ip_asn, device.country_code]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </span>
-                          {device.as_name ? (
-                            <span className="text-xs" title={device.as_name}>
-                              {device.as_name}
-                            </span>
-                          ) : null}
-                        </div>
-                      ) : (
-                        "—"
-                      )}
-                    </td>
-                    <td className="px-5 py-4 uppercase">{device.kind}</td>
-                    <td className="px-5 py-4">
-                      <StatusBadge
-                        className="capitalize"
-                        variant={statusVariants[device.status]}
-                      >
-                        {device.status}
-                      </StatusBadge>
-                    </td>
-                    <td className="px-5 py-4">{device.interval_seconds}s</td>
-                    <td className="px-5 py-4">
-                      {device.enabled ? "Ya" : "Tidak"}
-                    </td>
+          <div className="overflow-hidden rounded-xl bg-card border border-border shadow-sm">
+            <div className="flex items-center justify-between border-b border-border px-6 py-4">
+              <h2 className="font-mono text-sm font-semibold">
+                Daftar device
+              </h2>
+              <Badge variant="outline" className="font-mono">
+                {devices.length} device
+              </Badge>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[900px] text-left text-sm">
+                <thead className="border-b border-border bg-muted/30 font-mono text-xs uppercase tracking-wider text-muted-foreground">
+                  <tr>
+                    <th className="px-6 py-3.5 font-medium">Nama</th>
+                    <th className="px-6 py-3.5 font-medium">Host</th>
+                    <th className="px-6 py-3.5 font-medium">AS / Negara</th>
+                    <th className="px-6 py-3.5 font-medium">Tipe</th>
+                    <th className="px-6 py-3.5 font-medium">Status</th>
+                    <th className="px-6 py-3.5 text-right font-medium">
+                      Interval
+                    </th>
+                    <th className="px-6 py-3.5 font-medium">Aktif</th>
                     {editable ? (
-                      <td className="px-5 py-4">
-                        <div className="flex gap-1">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => openEdit(device)}
-                            aria-label={`Ubah ${device.name}`}
-                          >
-                            <Pencil className="size-4" />
-                          </Button>
-                          {deletable ? (
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => setDeleting(device)}
-                              aria-label={`Hapus ${device.name}`}
-                            >
-                              <Trash2 className="size-4" />
-                            </Button>
-                          ) : null}
-                        </div>
-                      </td>
+                      <th className="px-6 py-3.5 text-right font-medium">
+                        Aksi
+                      </th>
                     ) : null}
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {devices.map((device) => (
+                    <tr
+                      key={device.id}
+                      className="transition-colors hover:bg-muted/30"
+                    >
+                      <td className="px-6 py-4">
+                        <div className="flex items-center gap-3">
+                          <span
+                            aria-hidden="true"
+                            className={`size-2 shrink-0 rounded-full ${
+                              device.status === "up"
+                                ? "bg-success shadow-[0_0_8px_var(--success)]"
+                                : device.status === "down"
+                                  ? "bg-destructive shadow-[0_0_8px_var(--destructive)]"
+                                  : "bg-muted-foreground/40"
+                            }`}
+                          />
+                          <span className="font-medium">{device.name}</span>
+                        </div>
+                      </td>
+                      <td className="px-6 py-4 font-mono text-xs text-muted-foreground">
+                        {String(device.config?.host ?? device.config?.path ?? "")}
+                      </td>
+                      <td className="px-6 py-4 text-muted-foreground">
+                        {device.ip_asn || device.as_name ? (
+                          <div className="flex flex-col">
+                            <span className="font-mono text-xs text-foreground">
+                              {[device.ip_asn, device.country_code]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </span>
+                            {device.as_name ? (
+                              <span
+                                className="max-w-56 truncate text-xs"
+                                title={device.as_name}
+                              >
+                                {device.as_name}
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className="px-6 py-4">
+                        <span className="rounded-md border border-border px-2 py-1 font-mono text-xs font-medium uppercase">
+                          {device.kind}
+                        </span>
+                      </td>
+                      <td className="px-6 py-4">
+                        <StatusBadge
+                          className="capitalize"
+                          variant={statusVariants[device.status]}
+                        >
+                          {device.status}
+                        </StatusBadge>
+                      </td>
+                      <td className="px-6 py-4 text-right font-mono text-xs tabular-nums text-muted-foreground">
+                        {device.interval_seconds}s
+                      </td>
+                      <td className="px-6 py-4">
+                        {device.enabled ? (
+                          <span className="inline-flex items-center gap-1.5 text-sm">
+                            <span
+                              aria-hidden="true"
+                              className="size-1.5 rounded-full bg-success"
+                            />
+                            Ya
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+                            <span
+                              aria-hidden="true"
+                              className="size-1.5 rounded-full bg-muted-foreground/40"
+                            />
+                            Tidak
+                          </span>
+                        )}
+                      </td>
+                      {editable ? (
+                        <td className="px-6 py-4">
+                          <div className="flex justify-end gap-1">
+                            <Button
+                              variant="ghost"
+                              size="icon-sm"
+                              onClick={() => openEdit(device)}
+                              aria-label={`Ubah ${device.name}`}
+                            >
+                              <Pencil className="size-4" />
+                            </Button>
+                            {deletable ? (
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                className="text-destructive hover:text-destructive"
+                                onClick={() => setDeleting(device)}
+                                aria-label={`Hapus ${device.name}`}
+                              >
+                                <Trash2 className="size-4" />
+                              </Button>
+                            ) : null}
+                          </div>
+                        </td>
+                      ) : null}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
         <p className="text-right text-xs text-muted-foreground">

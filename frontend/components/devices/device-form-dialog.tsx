@@ -1,5 +1,6 @@
 "use client"
 
+import { Radar, RefreshCw } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -50,6 +51,14 @@ type FormState = DeviceInput
 
 type InterfaceRow = { index: string; label: string }
 
+function SectionLabel({ children }: { children: string }) {
+  return (
+    <p className="font-mono text-xs font-medium tracking-wider text-muted-foreground uppercase">
+      {children}
+    </p>
+  )
+}
+
 function initialForm(device: Device | null): FormState {
   return {
     name: device?.name ?? "",
@@ -58,7 +67,7 @@ function initialForm(device: Device | null): FormState {
       ...(device?.config ?? {}),
       version: device?.config?.version ?? "2c",
     },
-    interval_seconds: device?.interval_seconds ?? 300,
+    interval_seconds: device?.interval_seconds ?? 60,
     timeout_seconds: device?.timeout_seconds ?? 10,
     enabled: device?.enabled ?? true,
     corporate_id: device?.corporate_id ?? "",
@@ -184,16 +193,6 @@ export function DeviceFormDialog({
       return "community required"
     if (form.kind === "script" && !String(config.path ?? "").trim())
       return "path required"
-    if (
-      config.count !== undefined &&
-      (Number(config.count) < 1 || Number(config.count) > 20)
-    )
-      return "count must be between 1 and 20"
-    if (
-      config.size !== undefined &&
-      (Number(config.size) < 24 || Number(config.size) > 65500)
-    )
-      return "size must be between 24 and 65500"
     return ""
   }
 
@@ -315,10 +314,12 @@ export function DeviceFormDialog({
     }
   }
 
+  const corporateId = form.corporate_id ?? ""
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] sm:max-w-lg">
-        <DialogHeader>
+      <DialogContent className="max-h-[90vh] gap-4 p-0 sm:max-w-lg">
+        <DialogHeader className="gap-0 px-6 pt-5">
           <DialogTitle className="text-lg tracking-tight">
             {device ? "Ubah device" : "Tambah device"}
           </DialogTitle>
@@ -328,405 +329,396 @@ export function DeviceFormDialog({
               : "Daftarkan perangkat baru untuk dipantau."}
           </DialogDescription>
         </DialogHeader>
-        <div className="-mx-1 grid max-h-[64vh] gap-5 overflow-y-auto px-1">
-          <div className="grid gap-2">
-            <Label htmlFor="device-name">Nama</Label>
-            <Input
-              id="device-name"
-              placeholder="mis. Core Switch Lt.2"
-              value={form.name}
-              onChange={(event) =>
-                setForm({ ...form, name: event.target.value })
-              }
-            />
-          </div>
-          <div className="grid gap-2">
-            <Label>Tipe</Label>
-            <Select
-              items={kindItems}
-              value={form.kind}
-              onValueChange={(value) => {
-                if (!value) return
-                setForm({
-                  ...form,
-                  kind: value as FormState["kind"],
-                  config: {
-                    ...(form.config ?? {}),
-                    ...(value === "snmp" ? { version: "2c" } : {}),
-                  },
-                })
-              }}
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="icmp">ICMP</SelectItem>
-                <SelectItem value="snmp">SNMP</SelectItem>
-                <SelectItem value="script">Script</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          {form.kind !== "script" ? (
+        <div className="grid max-h-[64vh] gap-6 overflow-y-auto px-6 pb-2">
+          <section className="grid gap-4">
+            <SectionLabel>Identitas</SectionLabel>
             <div className="grid gap-2">
-              <Label htmlFor="device-host">Host</Label>
+              <Label htmlFor="device-name">Nama</Label>
               <Input
-                id="device-host"
-                placeholder="mis. 10.0.0.1 atau host.domain"
-                value={String(config.host ?? "")}
-                onChange={(event) => setConfig({ host: event.target.value })}
+                id="device-name"
+                placeholder="mis. Core Switch Lt.2"
+                value={form.name}
+                onChange={(event) =>
+                  setForm({ ...form, name: event.target.value })
+                }
               />
             </div>
-          ) : null}
-          {device && (device.ip_asn || device.as_name || device.country) ? (
-            <div className="rounded-md border border-border bg-card/50 px-3 py-2 text-sm">
-              <p className="text-xs text-muted-foreground">Pemilik IP</p>
-              <p>
-                {[device.ip_asn, device.as_name]
-                  .filter(Boolean)
-                  .join(" · ") || "Tidak diketahui"}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {[device.country || device.country_code, device.as_domain]
-                  .filter(Boolean)
-                  .join(" · ") || "Negara tidak diketahui"}
-              </p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Diperbarui otomatis saat host diubah.{" "}
-                <a
-                  className="underline underline-offset-2 hover:text-foreground"
-                  href="https://ipinfo.io"
-                  rel="noreferrer"
-                  target="_blank"
-                >
-                  powered by IPinfo
-                </a>
-              </p>
-            </div>
-          ) : null}
-          <div className="grid gap-2">
-            <Label>Korporat</Label>
-            <Select
-              items={corporateItems}
-              value={form.corporate_id ?? NONE}
-              onValueChange={(value) => {
-                const id = value && value !== NONE ? value : ""
-                setForm({ ...form, corporate_id: id })
-              }}
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NONE}>Unassigned</SelectItem>
-                {corporates.map((item) => (
-                  <SelectItem key={item.id} value={item.id}>
-                    {item.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <p className="text-xs text-muted-foreground">
-              Client hanya melihat device milik korporatnya.
-            </p>
-          </div>
-          {form.kind === "icmp" ? (
-            <>
+            <div className="grid grid-cols-2 gap-3">
               <div className="grid gap-2">
-                <Label htmlFor="device-count">Jumlah paket</Label>
-                <Input
-                  id="device-count"
-                  type="number"
-                  min="1"
-                  max="20"
-                  placeholder="1–20"
-                  value={config.count ?? ""}
-                  onChange={(event) =>
-                    setConfig({
-                      count: event.target.value
-                        ? Number(event.target.value)
-                        : undefined,
-                    })
-                  }
-                />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="device-size">Ukuran paket</Label>
-                <Input
-                  id="device-size"
-                  type="number"
-                  min="24"
-                  max="65500"
-                  placeholder="24–65500"
-                  value={config.size ?? ""}
-                  onChange={(event) =>
-                    setConfig({
-                      size: event.target.value
-                        ? Number(event.target.value)
-                        : undefined,
-                    })
-                  }
-                />
-              </div>
-            </>
-          ) : null}
-          {form.kind === "snmp" ? (
-            <>
-              <div className="grid gap-2">
-                <Label>Versi</Label>
+                <Label>Tipe</Label>
                 <Select
-                  items={{ "1": "1", "2c": "2c" }}
-                  value={String(config.version ?? "2c")}
+                  items={kindItems}
+                  value={form.kind}
                   onValueChange={(value) => {
-                    if (value) setConfig({ version: value })
+                    if (!value) return
+                    setForm({
+                      ...form,
+                      kind: value as FormState["kind"],
+                      config: {
+                        ...(form.config ?? {}),
+                        ...(value === "snmp" ? { version: "2c" } : {}),
+                      },
+                    })
                   }}
                 >
                   <SelectTrigger className="w-full">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="1">1</SelectItem>
-                    <SelectItem value="2c">2c</SelectItem>
+                    <SelectItem value="icmp">ICMP</SelectItem>
+                    <SelectItem value="snmp">SNMP</SelectItem>
+                    <SelectItem value="script">Script</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="device-community">Community</Label>
+                <Label htmlFor="device-host">Host</Label>
                 <Input
-                  id="device-community"
-                  value={String(config.community ?? "")}
-                  onChange={(event) =>
-                    setConfig({ community: event.target.value })
+                  id="device-host"
+                  placeholder={
+                    form.kind === "script" ? "tidak dipakai" : "mis. 10.0.0.1"
                   }
+                  disabled={form.kind === "script"}
+                  value={String(config.host ?? "")}
+                  onChange={(event) => setConfig({ host: event.target.value })}
                 />
               </div>
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <Label>Penemuan SNMP</Label>
-                  <p className="text-xs text-muted-foreground">
-                    Pilih interface dan grup dari perangkat.
-                  </p>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={discover}
-                  disabled={discovering}
-                >
-                  {discovering ? "Menemukan…" : "Temukan"}
-                </Button>
+            </div>
+            {device && (device.ip_asn || device.as_name || device.country) ? (
+              <div className="rounded-lg border border-border bg-card/50 px-3 py-2 text-sm">
+                <p className="text-xs text-muted-foreground">Pemilik IP</p>
+                <p>
+                  {[device.ip_asn, device.as_name]
+                    .filter(Boolean)
+                    .join(" · ") || "Tidak diketahui"}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {[device.country || device.country_code, device.as_domain]
+                    .filter(Boolean)
+                    .join(" · ") || "Negara tidak diketahui"}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Diperbarui otomatis saat host diubah.{" "}
+                  <a
+                    className="underline underline-offset-2 hover:text-foreground"
+                    href="https://ipinfo.io"
+                    rel="noreferrer"
+                    target="_blank"
+                  >
+                    powered by IPinfo
+                  </a>
+                </p>
               </div>
-              {discoveryError ? (
-                <p className="text-sm text-destructive">{discoveryError}</p>
-              ) : null}
-              {config.vendor || config.profile ? (
-                <div className="rounded-md border border-border bg-card/50 px-3 py-2 text-sm">
-                  <p>Vendor: {String(config.vendor ?? "Tidak diketahui")}</p>
-                  <p className="text-muted-foreground">
-                    Profil: {String(config.profile ?? "Tidak terdeteksi")}
-                  </p>
-                </div>
-              ) : null}
-              <div className="grid gap-2">
-                <Label>Grup</Label>
-                <div className="grid grid-cols-2 gap-2">
-                  {groups.map((group) => (
-                    <label
-                      className="flex items-center gap-2 text-sm"
-                      key={group}
-                    >
-                      <Checkbox
-                        checked={(config.groups ?? []).includes(group)}
-                        onCheckedChange={(checked) =>
-                          setConfig({
-                            groups: checked
-                              ? [...(config.groups ?? []), group]
-                              : (config.groups ?? []).filter(
-                                  (item) => item !== group
-                                ),
-                          })
-                        }
-                      />
-                      {group}
-                    </label>
+            ) : null}
+          </section>
+          <section className="grid gap-4">
+            <SectionLabel>Akses</SectionLabel>
+            <div className="grid gap-2">
+              <Label>Korporat</Label>
+              <Select
+                items={corporateItems}
+                value={corporateId || NONE}
+                onValueChange={(value) => {
+                  const id = value && value !== NONE ? value : ""
+                  setForm({ ...form, corporate_id: id })
+                }}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>Tanpa korporat</SelectItem>
+                  {corporates.map((item) => (
+                    <SelectItem key={item.id} value={item.id}>
+                      {item.name}
+                    </SelectItem>
                   ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                Client hanya melihat device milik korporatnya.
+              </p>
+            </div>
+          </section>
+          <section className="grid gap-4">
+            <SectionLabel>Pemantauan</SectionLabel>
+            {form.kind === "icmp" ? (
+              <p className="text-xs text-muted-foreground">
+                Ping standar: 4 paket × 56 byte setiap interval.
+              </p>
+            ) : null}
+            {form.kind === "snmp" ? (
+              <>
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="grid gap-2">
+                    <Label>Versi</Label>
+                    <Select
+                      items={{ "1": "1", "2c": "2c" }}
+                      value={String(config.version ?? "2c")}
+                      onValueChange={(value) => {
+                        if (value) setConfig({ version: value })
+                      }}
+                    >
+                      <SelectTrigger className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="1">1</SelectItem>
+                        <SelectItem value="2c">2c</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="grid gap-2">
+                    <Label htmlFor="device-community">Community</Label>
+                    <Input
+                      id="device-community"
+                      placeholder="public"
+                      value={String(config.community ?? "")}
+                      onChange={(event) =>
+                        setConfig({ community: event.target.value })
+                      }
+                    />
+                  </div>
                 </div>
-              </div>
-              <div className="grid gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <Label>Interface</Label>
-                  {discoveredInterfaces.length ? (
-                    <div className="flex gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() =>
-                          setConfig({
-                            interfaces: discoveredInterfaces.map(
-                              (item) => item.index
-                            ),
-                          })
-                        }
-                      >
-                        Pilih semua
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setConfig({ interfaces: [] })}
-                      >
-                        Kosongkan
-                      </Button>
+                <div className="rounded-lg border border-border bg-card/50 p-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <Label>Penemuan SNMP</Label>
+                      <p className="text-xs text-muted-foreground">
+                        Pilih interface dan grup dari perangkat.
+                      </p>
                     </div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={discover}
+                      disabled={discovering}
+                    >
+                      {discovering ? (
+                        <RefreshCw className="size-4 animate-spin" />
+                      ) : (
+                        <Radar className="size-4" />
+                      )}
+                      {discovering ? "Menemukan…" : "Temukan"}
+                    </Button>
+                  </div>
+                  {discoveryError ? (
+                    <p className="mt-2 text-sm text-destructive">
+                      {discoveryError}
+                    </p>
+                  ) : null}
+                  {config.vendor || config.profile ? (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      Vendor: {String(config.vendor ?? "?")} · Profil:{" "}
+                      {String(config.profile ?? "tidak terdeteksi")}
+                    </p>
                   ) : null}
                 </div>
-                {discoveredInterfaces.length ? (
-                  <div className="grid max-h-48 gap-2 overflow-y-auto rounded-md border p-3">
-                    {discoveredInterfaces.map((item) => (
+                <div className="grid gap-2">
+                  <Label>Grup</Label>
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg border border-border bg-card/50 p-3 sm:grid-cols-3">
+                    {groups.map((group) => (
                       <label
-                        className="flex items-center gap-2 text-sm"
-                        key={item.index}
+                        className="flex items-center gap-2 text-sm capitalize"
+                        key={group}
                       >
                         <Checkbox
-                          checked={(config.interfaces ?? []).includes(
-                            item.index
-                          )}
+                          checked={(config.groups ?? []).includes(group)}
                           onCheckedChange={(checked) =>
                             setConfig({
-                              interfaces: checked
-                                ? [...(config.interfaces ?? []), item.index]
-                                : (config.interfaces ?? []).filter(
-                                    (value) => value !== item.index
+                              groups: checked
+                                ? [...(config.groups ?? []), group]
+                                : (config.groups ?? []).filter(
+                                    (item) => item !== group
                                   ),
                             })
                           }
                         />
-                        <span>{item.label}</span>
+                        {group}
                       </label>
                     ))}
                   </div>
-                ) : (
+                </div>
+                <div className="grid gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label>Interface</Label>
+                    {discoveredInterfaces.length ? (
+                      <div className="flex gap-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          onClick={() =>
+                            setConfig({
+                              interfaces: discoveredInterfaces.map(
+                                (item) => item.index
+                              ),
+                            })
+                          }
+                        >
+                          Pilih semua
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => setConfig({ interfaces: [] })}
+                        >
+                          Kosongkan
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                  {discoveredInterfaces.length ? (
+                    <div className="grid max-h-48 gap-x-3 gap-y-2 overflow-y-auto rounded-lg border border-border bg-card/50 p-3 sm:grid-cols-2">
+                      {discoveredInterfaces.map((item) => (
+                        <label
+                          className="flex items-center gap-2 text-sm"
+                          key={item.index}
+                        >
+                          <Checkbox
+                            checked={(config.interfaces ?? []).includes(
+                              item.index
+                            )}
+                            onCheckedChange={(checked) =>
+                              setConfig({
+                                interfaces: checked
+                                  ? [...(config.interfaces ?? []), item.index]
+                                  : (config.interfaces ?? []).filter(
+                                      (value) => value !== item.index
+                                    ),
+                              })
+                            }
+                          />
+                          <span className="truncate" title={item.label}>
+                            {item.label}
+                          </span>
+                        </label>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="rounded-lg border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
+                      Klik Temukan untuk memuat daftar interface perangkat.
+                    </p>
+                  )}
+                </div>
+              </>
+            ) : null}
+            {form.kind === "script" ? (
+              <>
+                <div className="grid gap-2">
+                  <Label htmlFor="device-path">Path Python</Label>
+                  <Input
+                    id="device-path"
+                    className="font-mono text-xs"
+                    placeholder="scripts/olt_cdata/cdata.py"
+                    value={String(config.path ?? "")}
+                    onChange={(event) =>
+                      setConfig({ path: event.target.value })
+                    }
+                  />
+                </div>
+                <div className="grid gap-2">
+                  <Label>Kredensial OLT</Label>
+                  <Select
+                    items={credentialItems}
+                    value={String(config.credential_id ?? NONE)}
+                    onValueChange={(value) => {
+                      const id = value && value !== NONE ? value : undefined
+                      const kind = credentials.find((c) => c.id === id)?.kind
+                      setForm((current) => {
+                        const currentCfg = current.config ?? {}
+                        const nextCfg: TargetConfig = {
+                          ...currentCfg,
+                          credential_id: id,
+                        }
+                        // Picking an OLT credential implies its scraper: fill the
+                        // path/timeout only when still empty/default.
+                        if (id && kind === "cdata") {
+                          if (!String(currentCfg.path ?? "").trim())
+                            nextCfg.path = OLT_SCRIPT_PATH
+                        }
+                        return {
+                          ...current,
+                          config: nextCfg,
+                          timeout_seconds:
+                            id && current.timeout_seconds <= 10
+                              ? 300
+                              : current.timeout_seconds,
+                          interval_seconds:
+                            id && current.interval_seconds <= 60
+                              ? 360
+                              : current.interval_seconds,
+                        }
+                      })
+                    }}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NONE}>Tanpa kredensial</SelectItem>
+                      {credentials.map((item) => (
+                        <SelectItem key={item.id} value={item.id}>
+                          {item.name} · {(item.kind || "cdata").toUpperCase()}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   <p className="text-xs text-muted-foreground">
-                    Belum ada interface terpilih. Klik Discover untuk memuat
-                    daftar interface perangkat.
+                    Opsional. Di-inject sebagai env OLT_HOST/PORT/USER/PASS.
                   </p>
-                )}
-              </div>
-            </>
-          ) : null}
-          {form.kind === "script" ? (
-            <>
+                </div>
+              </>
+            ) : null}
+            <div className="grid grid-cols-2 gap-3">
               <div className="grid gap-2">
-                <Label htmlFor="device-path">Path Python</Label>
+                <Label htmlFor="device-interval">Interval (detik)</Label>
                 <Input
-                  id="device-path"
-                  placeholder="scripts/olt_cdata/cdata.py"
-                  value={String(config.path ?? "")}
-                  onChange={(event) => setConfig({ path: event.target.value })}
+                  id="device-interval"
+                  type="number"
+                  min="1"
+                  value={form.interval_seconds}
+                  onChange={(event) =>
+                    setForm({
+                      ...form,
+                      interval_seconds: Number(event.target.value),
+                    })
+                  }
                 />
               </div>
               <div className="grid gap-2">
-                <Label>Kredensial OLT (C-DATA)</Label>
-                <Select
-                  items={credentialItems}
-                  value={String(config.credential_id ?? NONE)}
-                  onValueChange={(value) => {
-                    const id = value && value !== NONE ? value : undefined
-                    const kind = credentials.find((c) => c.id === id)?.kind
-                    setForm((current) => {
-                      const currentCfg = current.config ?? {}
-                      const nextCfg: TargetConfig = {
-                        ...currentCfg,
-                        credential_id: id,
-                      }
-                      // Picking an OLT credential implies its scraper: fill the
-                      // path/timeout only when still empty/default.
-                      if (id && kind === "cdata") {
-                        if (!String(currentCfg.path ?? "").trim())
-                          nextCfg.path = OLT_SCRIPT_PATH
-                      }
-                      return {
-                        ...current,
-                        config: nextCfg,
-                        timeout_seconds:
-                          id && current.timeout_seconds <= 10
-                            ? 300
-                            : current.timeout_seconds,
-                        interval_seconds:
-                          id && current.interval_seconds <= 60
-                            ? 360
-                            : current.interval_seconds,
-                      }
+                <Label htmlFor="device-timeout">Timeout (detik)</Label>
+                <Input
+                  id="device-timeout"
+                  type="number"
+                  min="1"
+                  value={form.timeout_seconds}
+                  onChange={(event) =>
+                    setForm({
+                      ...form,
+                      timeout_seconds: Number(event.target.value),
                     })
-                  }}
-                >
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={NONE}>None</SelectItem>
-                    {credentials.map((item) => (
-                      <SelectItem key={item.id} value={item.id}>
-                        {item.name} · {(item.kind || "cdata").toUpperCase()}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-muted-foreground">
-                  Opsional. Kredensial di-inject sebagai env
-                  OLT_HOST/PORT/USER/PASS.
-                </p>
+                  }
+                />
               </div>
-            </>
-          ) : null}
-          <div className="grid grid-cols-[1fr_1fr] gap-3 sm:grid-cols-2">
-            <div className="grid gap-2">
-              <Label htmlFor="device-interval">Interval (detik)</Label>
-              <Input
-                id="device-interval"
-                type="number"
-                min="1"
-                value={form.interval_seconds}
-                onChange={(event) =>
-                  setForm({
-                    ...form,
-                    interval_seconds: Number(event.target.value),
-                  })
-                }
-              />
             </div>
-            <div className="grid gap-2">
-              <Label htmlFor="device-timeout">Timeout (detik)</Label>
-              <Input
-                id="device-timeout"
-                type="number"
-                min="1"
-                value={form.timeout_seconds}
-                onChange={(event) =>
-                  setForm({
-                    ...form,
-                    timeout_seconds: Number(event.target.value),
-                  })
-                }
+            <label className="flex items-center justify-between rounded-lg border border-border bg-card/50 px-3 py-2.5 text-sm">
+              <span className="font-medium">Aktif</span>
+              <Switch
+                checked={form.enabled}
+                onCheckedChange={(enabled) => setForm({ ...form, enabled })}
               />
-            </div>
-          </div>
-          <label className="flex items-center justify-between rounded-xl bg-input/50 px-4 py-3 text-sm">
-            <span className="font-medium">Aktif</span>
-            <Switch
-              checked={form.enabled}
-              onCheckedChange={(enabled) => setForm({ ...form, enabled })}
-            />
-          </label>
+            </label>
+          </section>
           {warning ? (
-            <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning">
+            <p className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning">
               {warning}
             </p>
           ) : null}
           {pendingRemoval ? (
-            <div className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-3 text-sm">
+            <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-3 text-sm">
               <p className="font-medium text-destructive">
                 Hentikan polling &amp; hapus metrics interface ini?
               </p>
@@ -766,12 +758,15 @@ export function DeviceFormDialog({
             </div>
           ) : null}
           {error ? (
-            <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            <p
+              className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              role="alert"
+            >
               {error}
             </p>
           ) : null}
         </div>
-        <DialogFooter className="border-t border-border/60 pt-4">
+        <DialogFooter className="border-t border-border/60 px-6 py-4">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Batal
           </Button>

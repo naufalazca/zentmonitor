@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { AuthGuard } from "@/components/base/auth-guard"
 import { PageHeader, PageLayout } from "@/components/base/page-layout"
 import { Alert } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { UserFormDialog } from "@/components/users/user-form-dialog"
 import { useSession } from "@/hooks/use-session"
@@ -102,55 +103,79 @@ function UsersContent() {
         {error ? <Alert variant="destructive">{error}</Alert> : null}
 
         {loading ? (
-          <div className="rounded-xl bg-card border border-border p-6 text-center text-sm text-muted-foreground">
+          <div className="animate-pulse rounded-xl bg-card border border-border p-6 text-center text-sm text-muted-foreground shadow-sm">
             Memuat pengguna…
           </div>
         ) : users.length === 0 ? (
-          <div className="rounded-xl bg-card border border-border p-8 text-center">
+          <div className="rounded-xl bg-card border border-dashed p-12 text-center shadow-sm">
             <p className="font-medium">Belum ada pengguna</p>
             <p className="mt-2 text-sm text-muted-foreground">
               Tambahkan pengguna untuk mulai mengelola akses.
             </p>
             <Button className="mt-4" onClick={() => setFormOpen(true)}>
+              <Plus className="size-4" />
               Tambah pengguna
             </Button>
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-xl bg-card border border-border">
-            <table className="w-full min-w-[640px] text-left text-sm">
-              <thead className="border-b border-border bg-muted/20 font-mono text-xs text-muted-foreground">
-                <tr>
-                  <th className="px-5 py-4 font-medium">Nama pengguna</th>
-                  <th className="px-5 py-4 font-medium">Peran</th>
-                  <th className="px-5 py-4 font-medium">Korporat</th>
-                  <th className="px-5 py-4 font-medium">Aksi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/60">
-                {users.map((user) => (
-                  <tr key={user.id}>
-                    <td className="px-5 py-4 font-medium">{user.username}</td>
-                    <td className="px-5 py-4">{ROLE_LABELS[user.role]}</td>
-                    <td className="px-5 py-4 text-muted-foreground">
-                      {user.corporate_id
-                        ? (corpNames.get(user.corporate_id) ??
-                          user.corporate_id)
-                        : "—"}
-                    </td>
-                    <td className="px-5 py-4">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-label={`Hapus ${user.username}`}
-                        onClick={() => void removeUser(user)}
-                      >
-                        <Trash2 className="size-4" />
-                      </Button>
-                    </td>
+          <div className="overflow-hidden rounded-xl bg-card border border-border shadow-sm">
+            <div className="flex items-center justify-between border-b border-border px-6 py-4">
+              <h2 className="font-mono text-sm font-semibold">
+                Daftar pengguna
+              </h2>
+              <Badge variant="outline" className="font-mono">
+                {users.length} pengguna
+              </Badge>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[640px] text-left text-sm">
+                <thead className="border-b border-border bg-muted/30 font-mono text-xs uppercase tracking-wider text-muted-foreground">
+                  <tr>
+                    <th className="px-6 py-3.5 font-medium">Nama pengguna</th>
+                    <th className="px-6 py-3.5 font-medium">Peran</th>
+                    <th className="px-6 py-3.5 font-medium">Korporat</th>
+                    <th className="px-6 py-3.5 text-right font-medium">Aksi</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {users.map((user) => (
+                    <tr
+                      key={user.id}
+                      className="transition-colors hover:bg-muted/30"
+                    >
+                      <td className="px-6 py-4 font-medium">{user.username}</td>
+                      <td className="px-6 py-4">
+                        <Badge
+                          variant={user.role === "superadmin" ? "default" : "outline"}
+                          className="capitalize"
+                        >
+                          {ROLE_LABELS[user.role]}
+                        </Badge>
+                      </td>
+                      <td className="px-6 py-4 text-muted-foreground">
+                        {user.corporate_id
+                          ? (corpNames.get(user.corporate_id) ??
+                            user.corporate_id)
+                          : "—"}
+                      </td>
+                      <td className="px-6 py-4">
+                        <div className="flex justify-end">
+                          <Button
+                            variant="ghost"
+                            size="icon-sm"
+                            className="text-destructive hover:text-destructive"
+                            aria-label={`Hapus ${user.username}`}
+                            onClick={() => void removeUser(user)}
+                          >
+                            <Trash2 className="size-4" />
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
       </PageLayout>
