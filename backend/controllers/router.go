@@ -91,11 +91,13 @@ func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 					r.Get("/availability", s.availabilityMetrics)
 				})
 
+				// Incidents (including RFO reports) are manager/superadmin only.
 				r.Route("/incidents", func(r chi.Router) {
+					r.Use(RequireRole(models.RoleSuperadmin, models.RoleManager))
 					r.Get("/", s.listIncidents)
 					r.Get("/{id}/pdf", s.incidentPDF)
-					r.With(RequireRole(models.RoleSuperadmin, models.RoleManager)).Post("/", s.createIncident)
-					r.With(RequireRole(models.RoleSuperadmin, models.RoleManager)).Put("/{id}", s.updateIncident)
+					r.Post("/", s.createIncident)
+					r.Put("/{id}", s.updateIncident)
 				})
 
 				r.Route("/settings", func(r chi.Router) {
@@ -110,9 +112,9 @@ func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 				})
 
 				r.With(RequireRole(models.RoleSuperadmin, models.RoleManager)).Post("/discover", s.discover)
-				// Monitoring reports only server/db/poller health, no device or
-				// corporate data, so every authenticated role may read it.
-				r.Get("/monitoring", s.monitoring)
+				// Monitoring exposes server/db/poller internals, so it is
+				// superadmin-only.
+				r.With(RequireRole(models.RoleSuperadmin)).Get("/monitoring", s.monitoring)
 
 				r.Route("/users", func(r chi.Router) {
 					r.Use(RequireRole(models.RoleSuperadmin))

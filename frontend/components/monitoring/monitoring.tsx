@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import { Database, HardDrive, RefreshCw, Server, Timer } from "lucide-react"
 
+import { useSession } from "@/hooks/use-session"
 import { fetchMonitoring, type MonitoringResponse } from "@/lib/api"
 import { StatusBadge } from "@/components/status-badge"
 import { Alert } from "@/components/ui/alert"
@@ -151,6 +152,8 @@ export function Monitoring() {
   const [loading, setLoading] = useState(true)
   const [updatedAt, setUpdatedAt] = useState<number | null>(null)
   const fetching = useRef(false)
+  const session = useSession()
+  const allowed = session?.role === "superadmin"
 
   const load = useCallback(async () => {
     if (fetching.current) return
@@ -172,13 +175,14 @@ export function Monitoring() {
   }, [])
 
   useEffect(() => {
+    if (!allowed) return
     const initial = window.setTimeout(() => void load(), 0)
     const interval = window.setInterval(() => void load(), 10000)
     return () => {
       window.clearTimeout(initial)
       window.clearInterval(interval)
     }
-  }, [load])
+  }, [allowed, load])
 
   const server = data?.server
   const requests = data?.requests
@@ -195,6 +199,14 @@ export function Monitoring() {
     (!database?.timescaledb || database?.metrics_hypertable)
   )
   const overallOk = data?.status === "ok"
+
+  if (session && !allowed) {
+    return (
+      <div className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
+        Hanya superadmin yang dapat mengakses monitoring.
+      </div>
+    )
+  }
 
   return (
     <>

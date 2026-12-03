@@ -29,7 +29,7 @@ const submenus = [
   { label: "Daftar device", href: "/devices" },
   { label: "Grafik", href: "/graph" },
   { label: "Ketersediaan", href: "/availability" },
-  { label: "Insiden", href: "/incidents" },
+  { label: "Insiden", href: "/incidents", managerOnly: true },
 ]
 
 const itemBase =
@@ -69,6 +69,8 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const roleLabel = session ? ROLE_LABELS[session.role] : null
   const canSeeCredentials = session?.role !== "client"
   const canManageUsers = session?.role === "superadmin"
+  const canManageIncidents =
+    session?.role === "superadmin" || session?.role === "manager"
 
   return (
     <nav aria-label="Navigasi utama" className="flex h-full flex-col p-6">
@@ -115,27 +117,29 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
 
         {open && (
           <div className="ml-5 space-y-1.5 border-l border-border pl-3">
-            {submenus.map((item) =>
-              item.href.startsWith("/") ? (
-                <Link
-                  aria-current={pathname === item.href ? "page" : undefined}
-                  className={subItemBase}
-                  href={item.href}
-                  key={item.label}
-                  onClick={onNavigate}
-                >
-                  {item.label}
-                </Link>
-              ) : (
-                <span
-                  className="flex min-h-10 items-center justify-between rounded-md px-3 text-sm text-muted-foreground"
-                  key={item.label}
-                >
-                  {item.label}
-                  <span className={soonBadge}>Segera</span>
-                </span>
-              )
-            )}
+            {submenus
+              .filter((item) => !item.managerOnly || canManageIncidents)
+              .map((item) =>
+                item.href.startsWith("/") ? (
+                  <Link
+                    aria-current={pathname === item.href ? "page" : undefined}
+                    className={subItemBase}
+                    href={item.href}
+                    key={item.label}
+                    onClick={onNavigate}
+                  >
+                    {item.label}
+                  </Link>
+                ) : (
+                  <span
+                    className="flex min-h-10 items-center justify-between rounded-md px-3 text-sm text-muted-foreground"
+                    key={item.label}
+                  >
+                    {item.label}
+                    <span className={soonBadge}>Segera</span>
+                  </span>
+                )
+              )}
           </div>
         )}
 
@@ -177,15 +181,17 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
 
         <div className="my-4 border-t border-border" />
         <SectionLabel>Pemantauan</SectionLabel>
-        <Link
-          aria-current={pathname === "/monitoring" ? "page" : undefined}
-          className={itemBase}
-          href="/monitoring"
-          onClick={onNavigate}
-        >
-          <Gauge aria-hidden="true" className="size-4" />
-          Monitoring
-        </Link>
+        {canManageUsers ? (
+          <Link
+            aria-current={pathname === "/monitoring" ? "page" : undefined}
+            className={itemBase}
+            href="/monitoring"
+            onClick={onNavigate}
+          >
+            <Gauge aria-hidden="true" className="size-4" />
+            Monitoring
+          </Link>
+        ) : null}
         <SoonItem
           icon={<Bell aria-hidden="true" className="size-4" />}
           label="Peringatan"
