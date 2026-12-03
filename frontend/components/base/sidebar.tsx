@@ -18,7 +18,6 @@ import { usePathname } from "next/navigation"
 import { useEffect, useState } from "react"
 
 import { useSession } from "@/hooks/use-session"
-import { ROLE_LABELS } from "@/lib/api"
 import { cn } from "@/lib/utils"
 
 type SidebarProps = {
@@ -66,7 +65,6 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   )
   const [open, setOpen] = useState(true)
   const session = useSession()
-  const roleLabel = session ? ROLE_LABELS[session.role] : null
   const canSeeCredentials = session?.role !== "client"
   const canManageUsers = session?.role === "superadmin"
   const canManageIncidents =
@@ -74,18 +72,6 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
 
   return (
     <nav aria-label="Navigasi utama" className="flex h-full flex-col p-6">
-      <div className="mb-8 px-3">
-        <p className="font-mono text-[11px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
-          Ruang kerja
-        </p>
-        <p className="mt-1 text-sm font-medium">Operasional</p>
-        {roleLabel ? (
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            Masuk sebagai {roleLabel}
-          </p>
-        ) : null}
-      </div>
-
       <div className="space-y-1.5">
         <Link
           aria-current={pathname === "/dashboard" ? "page" : undefined}

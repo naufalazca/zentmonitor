@@ -9,7 +9,7 @@ import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { useSession } from "@/hooks/use-session"
 import {
-  fetchCompanyLogoObjectUrl,
+  companyLogoUrl,
   fetchCompanySettings,
   uploadCompanyLogo,
   type CompanySettings,
@@ -17,7 +17,7 @@ import {
 
 function SettingsContent() {
   const [company, setCompany] = useState<CompanySettings | null>(null)
-  const [logoUrl, setLogoUrl] = useState<string | null>(null)
+  const [logoVersion, setLogoVersion] = useState(0)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
@@ -25,45 +25,28 @@ function SettingsContent() {
   const isSuperadmin = session?.role === "superadmin"
   const fileInput = useRef<HTMLInputElement>(null)
 
-  const loadLogo = useCallback(async () => {
-    const url = await fetchCompanyLogoObjectUrl()
-    setLogoUrl((previous) => {
-      if (previous) URL.revokeObjectURL(previous)
-      return url
-    })
-  }, [])
-
   const load = useCallback(async () => {
     setError("")
     try {
       setCompany(await fetchCompanySettings())
-      await loadLogo()
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Request failed")
     } finally {
       setLoading(false)
     }
-  }, [loadLogo])
+  }, [])
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0)
     return () => window.clearTimeout(timer)
   }, [load])
 
-  // Revoke the object URL when the page unmounts so the blob is not leaked.
-  useEffect(() => {
-    return () => {
-      if (logoUrl) URL.revokeObjectURL(logoUrl)
-    }
-  }, [logoUrl])
-
   const upload = async (file: File) => {
     setSaving(true)
     setError("")
     try {
-      const updated = await uploadCompanyLogo(file)
-      setCompany(updated)
-      await loadLogo()
+      setCompany(await uploadCompanyLogo(file))
+      setLogoVersion((previous) => previous + 1)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Upload gagal")
     } finally {
@@ -90,12 +73,12 @@ function SettingsContent() {
       <div className="rounded-xl border border-border bg-card p-6">
         <div className="flex flex-wrap items-center gap-6">
           <div className="flex size-24 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted/30">
-            {logoUrl ? (
+            {company?.has_logo ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 alt="Logo perusahaan"
                 className="max-h-full max-w-full object-contain"
-                src={logoUrl}
+                src={`${companyLogoUrl()}?v=${logoVersion}`}
               />
             ) : (
               <span className="px-2 text-center text-[11px] text-muted-foreground">

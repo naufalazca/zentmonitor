@@ -7,7 +7,7 @@ import { useEffect, useState } from "react"
 
 import { useTheme } from "@/components/theme-provider"
 import { Button } from "@/components/ui/button"
-import { logout } from "@/lib/api"
+import { companyLogoUrl, logout } from "@/lib/api"
 
 const PAGE_TITLES: Record<string, string> = {
   dashboard: "Dashboard",
@@ -35,6 +35,9 @@ export function Header() {
 
   const isDark = mounted && resolvedTheme === "dark"
 
+  // No logo uploaded -> the route 404s and onError falls back to the Z mark.
+  const [logoFailed, setLogoFailed] = useState(false)
+
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-background/70 backdrop-blur-xl">
       <div className="relative flex h-[72px] items-center px-6 sm:px-8 md:px-0">
@@ -42,15 +45,25 @@ export function Header() {
           className="flex min-w-0 items-center gap-3 rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:w-64 md:shrink-0 md:px-8"
           href="/dashboard"
         >
-          <span className="flex size-8 items-center justify-center rounded-lg bg-primary font-mono text-sm font-bold text-primary-foreground">
-            Z
-          </span>
+          {logoFailed ? (
+            <span className="flex size-8 items-center justify-center rounded-lg bg-primary font-mono text-sm font-bold text-primary-foreground">
+              Z
+            </span>
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              alt="Logo perusahaan"
+              className="size-8 shrink-0 rounded-lg object-contain"
+              src={companyLogoUrl()}
+              onError={() => setLogoFailed(true)}
+            />
+          )}
           <span className="hidden min-w-0 flex-col leading-none sm:flex">
             <span className="font-mono text-sm font-semibold tracking-tight">
               Zentmonitor
             </span>
             <span className="mt-1 text-[11px] text-muted-foreground">
-              Ketersediaan perangkat
+              One System Monitoring
             </span>
           </span>
         </Link>

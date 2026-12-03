@@ -59,6 +59,9 @@ func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 		r.Route("/api", func(r chi.Router) {
 			// Login is public; it issues the bearer token every other route needs.
 			r.Post("/login", s.login)
+			// The publisher logo is not customer data and the login page has no
+			// token yet, so it is served unauthenticated.
+			r.Get("/settings/logo", s.getCompanyLogo)
 
 			r.Group(func(r chi.Router) {
 				r.Use(jwtAuth(s.Auth))
@@ -102,7 +105,6 @@ func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 
 				r.Route("/settings", func(r chi.Router) {
 					r.Get("/company", s.getCompanySettings)
-					r.Get("/logo", s.getCompanyLogo)
 					r.With(RequireRole(models.RoleSuperadmin)).Post("/logo", s.uploadCompanyLogo)
 				})
 

@@ -476,17 +476,10 @@ export async function uploadCompanyLogo(file: File): Promise<CompanySettings> {
   return (await response.json()) as CompanySettings
 }
 
-// companyLogoUrl resolves the authenticated logo endpoint for use in <img src>.
-// A raw <img> cannot send the bearer header, so the logo is fetched as a blob
-// and exposed as an object URL. Callers must revoke it when done.
-export async function fetchCompanyLogoObjectUrl(): Promise<string | null> {
-  try {
-    const response = await sendRaw("GET", "/api/settings/logo")
-    const blob = await response.blob()
-    return URL.createObjectURL(blob)
-  } catch {
-    return null
-  }
+// companyLogoUrl is a plain URL: the logo route is unauthenticated so the
+// login page can show it. Callers fall back on <img> error when no logo exists.
+export function companyLogoUrl(): string {
+  return `${baseUrl}/api/settings/logo`
 }
 
 export type MetricsResponse = {

@@ -6,7 +6,29 @@ import { useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { ApiError, login } from "@/lib/api"
+import { ApiError, companyLogoUrl, login } from "@/lib/api"
+
+// BrandMark shows the uploaded company logo, falling back to the Z tile when
+// none exists (the logo route 404s, which fires onError).
+function BrandMark() {
+  const [failed, setFailed] = useState(false)
+  if (failed) {
+    return (
+      <span className="flex size-9 items-center justify-center rounded-lg bg-primary font-mono text-sm font-bold text-primary-foreground glow-primary">
+        Z
+      </span>
+    )
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      alt="Logo perusahaan"
+      className="size-9 shrink-0 rounded-lg object-contain"
+      src={companyLogoUrl()}
+      onError={() => setFailed(true)}
+    />
+  )
+}
 
 export default function LoginPage() {
   const router = useRouter()
@@ -39,15 +61,13 @@ export default function LoginPage() {
     <div className="flex min-h-svh items-center justify-center bg-background px-4">
       <div className="w-full max-w-sm rounded-xl glass p-8 glow-primary">
         <div className="mb-8 flex items-center gap-4">
-          <span className="flex size-9 items-center justify-center rounded-lg bg-primary font-mono text-sm font-bold text-primary-foreground glow-primary">
-            Z
-          </span>
+          <BrandMark />
           <div className="leading-none">
             <p className="font-mono text-sm font-semibold tracking-tight">
               Zentmonitor
             </p>
             <p className="mt-1 text-[11px] text-muted-foreground">
-              Ketersediaan perangkat
+              One System Monitoring
             </p>
           </div>
         </div>
