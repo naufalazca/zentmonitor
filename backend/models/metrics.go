@@ -175,6 +175,13 @@ const (
 	availabilityGapFactor       = 2
 )
 
+// minOutageDuration is the shortest down run that counts as an outage. The
+// poller retries a lost round once, but a blip can still land two down samples
+// in a row; on a 1-minute cadence a 1-4 minute dip is flapping, not downtime.
+// Anything shorter is reclassified as up so it never reaches the summary, the
+// day grid, or the outage list. Exactly 5 minutes counts as an outage.
+const minOutageDuration = 5 * time.Minute
+
 // AvailabilitySummary is device-time: durations add up across devices, so the
 // aggregate is "seconds of one device being up/down", not an average of percents.
 type AvailabilitySummary struct {
@@ -739,7 +746,26 @@ func walkStatus(samples []upSample, from, to time.Time, interval time.Duration) 
 	if cursor.Before(to) {
 		spans = append(spans, statusSpan{status: "unknown", start: cursor, end: to})
 	}
-	return spans
+	return suppressFlaps(spans)
+}
+
+// suppressFlaps reclassifies a down span shorter than minOutageDuration as up
+// and coalesces the neighbours back together. This is the single place the
+// threshold applies, so the summary, the day grid, and the outage list cannot
+// disagree about whether a blip happened.
+func suppressFlaps(spans []statusSpan) []statusSpan {
+	out := make([]statusSpan, 0, len(spans))
+	for _, s := range spans {
+		if s.status == "down" && s.end.Sub(s.start) < minOutageDuration {
+			s.status = "up"
+		}
+		if n := len(out); n > 0 && out[n-1].status == s.status && out[n-1].end.Equal(s.start) {
+			out[n-1].end = s.end
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 // availabilitySegments exposes only the down/unknown spans the UI lists,

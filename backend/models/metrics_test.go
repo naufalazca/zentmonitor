@@ -219,6 +219,26 @@ func TestAvailabilitySegments(t *testing.T) {
 			},
 		},
 		{
+			// A sub-5-minute dip is flapping, not downtime: it folds back into up
+			// so the list, the grid, and the summary all ignore it.
+			name:    "down shorter than 5 minutes is suppressed",
+			samples: []upSample{sample(20*min, false), sample(24*min, true)},
+			wantUp:  40 * min,
+			want: []AvailabilitySegment{
+				{Status: "unknown", Start: from, End: from.Add(20 * min)},
+			},
+		},
+		{
+			name:     "down of exactly 5 minutes is an outage",
+			samples:  []upSample{sample(20*min, false), sample(25*min, true)},
+			wantUp:   35 * min,
+			wantDown: 5 * min,
+			want: []AvailabilitySegment{
+				{Status: "unknown", Start: from, End: from.Add(20 * min)},
+				{Status: "down", Start: from.Add(20 * min), End: from.Add(25 * min)},
+			},
+		},
+		{
 			name:    "no samples is fully unknown",
 			samples: nil,
 			want: []AvailabilitySegment{
