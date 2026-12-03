@@ -233,13 +233,21 @@ func TestAvailabilitySegments(t *testing.T) {
 			if up != tc.wantUp || down != tc.wantDown {
 				t.Fatalf("got up=%v down=%v; want up=%v down=%v", up, down, tc.wantUp, tc.wantDown)
 			}
-			got := availabilitySegments(walkStatus(samples, from, to, interval))
+			got := availabilitySegments(walkStatus(samples, from, to, interval), to, time.UTC)
 			if len(got) != len(tc.want) {
 				t.Fatalf("got %d segments %+v; want %d", len(got), got, len(tc.want))
 			}
 			for i := range got {
-				if got[i] != tc.want[i] {
+				if got[i].Status != tc.want[i].Status ||
+					!got[i].Start.Equal(tc.want[i].Start) ||
+					!got[i].End.Equal(tc.want[i].End) {
 					t.Fatalf("segment %d = %+v; want %+v", i, got[i], tc.want[i])
+				}
+				if got[i].DurationSeconds != int64(got[i].End.Sub(got[i].Start)/time.Second) {
+					t.Fatalf("segment %d duration %d does not match span length", i, got[i].DurationSeconds)
+				}
+				if wantOngoing := got[i].End.Equal(to); got[i].Ongoing != wantOngoing {
+					t.Fatalf("segment %d ongoing = %v, want %v", i, got[i].Ongoing, wantOngoing)
 				}
 			}
 		})
@@ -259,7 +267,7 @@ func TestAvailabilitySegmentsMatchSummary(t *testing.T) {
 	})
 	up, down := segmentStatus(samples, from, to, interval)
 	var segDown, segUnknown time.Duration
-	for _, seg := range availabilitySegments(walkStatus(samples, from, to, interval)) {
+	for _, seg := range availabilitySegments(walkStatus(samples, from, to, interval), to, time.UTC) {
 		d := seg.End.Sub(seg.Start)
 		if seg.Status == "down" {
 			segDown += d

@@ -1,68 +1,54 @@
 "use client"
 
-import {
-  CircleAlert,
-  CircleCheck,
-  CircleX,
-  RefreshCw,
-  TriangleAlert,
-} from "lucide-react"
+import { CircleAlert, RefreshCw } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import { Alert } from "@/components/ui/alert"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { AuthGuard } from "@/components/base/auth-guard"
 import { PageHeader, PageLayout } from "@/components/base/page-layout"
-import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { IncidentPanel } from "@/components/availability/incident-panel"
+import {
+  IncidentForm,
+  toLocalInput,
+} from "@/components/incidents/incident-form"
 import { useSession } from "@/hooks/use-session"
 import {
+  browserTimeZone,
   fetchAvailability,
+  type AvailabilityDay,
   type AvailabilityReport,
   type AvailabilitySegment,
   type TargetAvailability,
 } from "@/lib/api"
 
-type Tone = "up" | "warn" | "down"
+const DAYS = 30
 
-function toneOf(downtimePct: number | null): Tone {
-  if (downtimePct === null) return "warn"
-  if (downtimePct <= 0.5) return "up"
-  if (downtimePct <= 5) return "warn"
-  return "down"
-}
-
-const toneText: Record<Tone, string> = {
-  up: "text-success",
-  warn: "text-warning",
-  down: "text-destructive",
-}
-
-const toneDot: Record<Tone, string> = {
-  up: "bg-success shadow-[0_0_8px_var(--success)]",
-  warn: "bg-warning shadow-[0_0_8px_var(--warning)]",
-  down: "bg-destructive shadow-[0_0_8px_var(--destructive)]",
-}
-
-function statusLabel(tone: Tone) {
-  if (tone === "up") return "Operasional"
-  if (tone === "warn") return "Terganggu sebagian"
-  return "Gangguan"
-}
-
-function todayLocalInput() {
+// Every device reads the same fixed window: the last 30 local days.
+// The backend buckets days in the browser's zone, so the grid cells and the
+// date labels below them are computed once, server-side.
+function reportRange() {
   const now = new Date()
-  const offset = now.getTimezoneOffset() * 60000
-  return new Date(now.getTime() - offset).toISOString().slice(0, 10)
-}
-
-// ISO timestamp for local midnight `days` after the given YYYY-MM-DD date.
-// Built with the local Date constructor so DST days keep their real length
-// (23/25h) instead of assuming 24h; toISOString then carries the offset.
-function localDayBoundary(date: string, days: number): string {
-  const [year, month, day] = date.split("-").map(Number)
-  const local = new Date(year, month - 1, day + days, 0, 0, 0, 0)
-  return local.toISOString()
+  const start = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() - (DAYS - 1)
+  )
+  // A DST fall-back makes 30 local days span 30d+1h, which the API's 30-day
+  // cap rejects. Pull `from` forward in that rare case.
+  const maxSpan = DAYS * 24 * 3600_000
+  const from =
+    now.getTime() - start.getTime() > maxSpan
+      ? new Date(now.getTime() - maxSpan)
+      : start
+  return { from: from.toISOString(), to: now.toISOString() }
 }
 
 function formatDate(value: string) {
@@ -70,7 +56,15 @@ function formatDate(value: string) {
   return new Date(year, month - 1, day).toLocaleDateString("id-ID", {
     day: "numeric",
     month: "short",
-    year: "numeric",
+  })
+}
+
+function formatDateLong(value: string) {
+  const [year, month, day] = value.split("-").map(Number)
+  return new Date(year, month - 1, day).toLocaleDateString("id-ID", {
+    weekday: "short",
+    day: "numeric",
+    month: "short",
   })
 }
 
@@ -94,7 +88,7 @@ function formatPct(value: number | null) {
 }
 
 // Segment timestamps are UTC; render them in the browser's zone, matching the
-// local date range used to request them.
+// local dates the backend bucketed.
 function formatSegmentTime(value: string) {
   return new Date(value).toLocaleTimeString("id-ID", {
     hour: "2-digit",
@@ -102,182 +96,335 @@ function formatSegmentTime(value: string) {
   })
 }
 
-function formatSegmentDate(value: string) {
-  return new Date(value).toLocaleDateString("id-ID", {
-    day: "numeric",
-    month: "short",
-  })
+function segmentWindow(segment: AvailabilitySegment) {
+  return `${formatSegmentTime(segment.start)} – ${formatSegmentTime(segment.end)}`
 }
 
-function localDayKey(value: string) {
-  const d = new Date(value)
-  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`
+type Tone = "up" | "warn" | "down" | "muted"
+
+const toneOf = (status: string): Tone => {
+  if (status === "up") return "up"
+  if (status === "degraded") return "warn"
+  if (status === "down") return "down"
+  return "muted"
 }
 
-function sameLocalDay(a: string, b: string) {
-  return localDayKey(a) === localDayKey(b)
+const toneText: Record<Tone, string> = {
+  up: "text-success",
+  warn: "text-warning",
+  down: "text-destructive",
+  muted: "text-muted-foreground",
 }
 
-// groupSegments buckets periods by the local date they start, preserving the
-// backend's chronological order. A span crossing midnight stays one entry.
-function groupSegments(segments: AvailabilitySegment[]) {
-  const groups: { key: string; date: string; items: AvailabilitySegment[] }[] =
-    []
-  for (const segment of segments) {
-    const key = localDayKey(segment.start)
-    const current = groups[groups.length - 1]
-    if (current && current.key === key) {
-      current.items.push(segment)
-    } else {
-      groups.push({ key, date: segment.start, items: [segment] })
-    }
-  }
-  return groups
+const toneDot: Record<Tone, string> = {
+  up: "bg-success shadow-[0_0_8px_var(--success)]",
+  warn: "bg-warning shadow-[0_0_8px_var(--warning)]",
+  down: "bg-destructive shadow-[0_0_8px_var(--destructive)]",
+  muted: "bg-muted-foreground/50",
 }
 
-// PeriodList lists the down/unknown spans; up time stays in the summary. An end
-// at the report's `to` is labelled as the range edge so it does not claim a
-// recovery that was never observed.
-function PeriodList({
-  segments,
-  rangeEnd,
-}: {
-  segments: AvailabilitySegment[]
-  rangeEnd: string
-}) {
-  if (segments.length === 0) {
-    return null
-  }
-  const rangeEndMs = new Date(rangeEnd).getTime()
+const barTone: Record<Tone, string> = {
+  up: "bg-success",
+  warn: "bg-warning",
+  down: "bg-destructive",
+  muted: "bg-muted-foreground/25",
+}
+
+function statusLabel(status: string) {
+  if (status === "up") return "Operasional"
+  if (status === "degraded") return "Terganggu sebagian"
+  if (status === "down") return "Gangguan"
+  return "Tanpa data"
+}
+
+function dayTooltip(day: AvailabilityDay) {
+  const parts = [
+    day.uptime_pct === null
+      ? `${formatDateLong(day.date)} · coverage ${day.coverage_pct.toFixed(1)}%`
+      : `${formatDateLong(day.date)} · ${formatPct(day.uptime_pct)}`,
+  ]
+  if (day.down_seconds > 0)
+    parts.push(`down ${formatDuration(day.down_seconds)}`)
+  if (day.unknown_seconds > 0)
+    parts.push(`tanpa data ${formatDuration(day.unknown_seconds)}`)
+  if (day.down_events > 0) parts.push(`${day.down_events} kejadian`)
+  return parts.join(" · ")
+}
+
+// DayBars is the Uptime-Kuma-style strip: one column per local day, coloured by
+// the backend's daily verdict. The numbers behind each cell come from the
+// response; nothing is recomputed here.
+function DayBars({ row }: { row: TargetAvailability }) {
+  const days = row.days
+  const downDays = days.filter((day) => day.status === "down").length
+  const gapDays = days.filter((day) => day.status === "unknown").length
   return (
-    <div className="mt-4 border-t border-border/60 pt-3">
-      <p className="text-xs font-medium text-muted-foreground">
-        Periode down / unknown
-      </p>
-      <div className="mt-2 space-y-2">
-        {groupSegments(segments).map((group) => (
-          <div key={group.key}>
-            <p className="text-[11px] text-muted-foreground">
-              {formatSegmentDate(group.date)}
-            </p>
-            <ul className="mt-1 space-y-1">
-              {group.items.map((segment) => {
-                const openEnded =
-                  new Date(segment.end).getTime() === rangeEndMs
-                const endLabel = openEnded
-                  ? "akhir rentang"
-                  : sameLocalDay(segment.start, segment.end)
-                    ? formatSegmentTime(segment.end)
-                    : `${formatSegmentDate(segment.end)} ${formatSegmentTime(segment.end)}`
-                return (
-                  <li
-                    className="flex items-center justify-between gap-2 text-xs"
-                    key={`${segment.start}-${segment.end}`}
-                  >
-                    <span className="inline-flex items-center gap-1.5">
-                      <span
-                        aria-hidden="true"
-                        className={`size-1.5 shrink-0 rounded-full ${
-                          segment.status === "down"
-                            ? "bg-destructive"
-                            : "bg-muted-foreground"
-                        }`}
-                      />
-                      {segment.status === "down" ? "Down" : "Unknown"}
-                    </span>
-                    <time
-                      className="font-mono tabular-nums text-muted-foreground"
-                      dateTime={segment.start}
-                    >
-                      {formatSegmentTime(segment.start)} – {endLabel}
-                    </time>
-                  </li>
-                )
-              })}
-            </ul>
-          </div>
-        ))}
+    <div
+      aria-label={`${row.name}: ${days.length} hari terakhir, uptime ${formatPct(
+        row.uptime_pct
+      )}, ${downDays} hari down, ${gapDays} hari tanpa data`}
+      className="mt-4"
+      role="img"
+    >
+      <div aria-hidden="true" className="flex h-8 items-stretch gap-px">
+        {days.map((day) => {
+          const tone = toneOf(day.status)
+          return (
+            <div
+              className={`min-w-0 flex-1 rounded-[2px] ${barTone[tone]} ${
+                // Shape, not just hue: a down day is taller-looking with a
+                // bright outline so it survives greyscale and colorblind vision.
+                tone === "down"
+                  ? "ring-1 ring-destructive ring-inset"
+                  : tone === "warn"
+                    ? "ring-1 ring-warning/60 ring-inset"
+                    : ""
+              }`}
+              key={day.date}
+              title={dayTooltip(day)}
+            />
+          )
+        })}
+      </div>
+      <div
+        aria-hidden="true"
+        className="mt-1.5 flex justify-between font-mono text-[10px] text-muted-foreground"
+      >
+        <span>{days.length ? formatDate(days[0].date) : "—"}</span>
+        <span>
+          {days.length ? formatDate(days[days.length - 1].date) : "—"}
+        </span>
       </div>
     </div>
   )
 }
 
-// uptimePct is the headline metric: up / (up + down). Null when nothing was
-// observed. A healthy device reads 100%, matching the green tone.
-function uptimePct(downtimePct: number | null): number | null {
-  return downtimePct === null ? null : 100 - downtimePct
+function Legend() {
+  const items: { tone: Tone; label: string }[] = [
+    { tone: "up", label: "Up" },
+    { tone: "warn", label: "Terganggu" },
+    { tone: "down", label: "Down" },
+    { tone: "muted", label: "Tanpa data" },
+  ]
+  return (
+    <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+      {items.map((item) => (
+        <li className="inline-flex items-center gap-1.5" key={item.tone}>
+          <span
+            aria-hidden="true"
+            className={`size-2 rounded-[2px] ${barTone[item.tone]}`}
+          />
+          {item.label}
+        </li>
+      ))}
+    </ul>
+  )
 }
 
-function timezoneLabel() {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone || "lokal"
-}
-
-// UsageBar shows each device's range split into up/down/unknown. Widths are
-// device-time fractions of the queried range, so the bar matches the numbers.
-function UsageBar({
+// OutageList lists actual down spans with the RFO the backend joined onto them.
+// Data gaps are not outages: they collapse into one footer line that points at
+// the "Tanpa data" column, instead of a row each that buries the real downtime.
+function OutageList({
   row,
-  rangeSeconds,
+  editable,
+  onRecord,
 }: {
   row: TargetAvailability
-  rangeSeconds: number
+  editable: boolean
+  onRecord: (segment: AvailabilitySegment) => void
 }) {
-  const total = Math.max(rangeSeconds, 1)
-  const pct = (seconds: number) => `${(seconds / total) * 100}%`
+  const down = row.segments.filter((segment) => segment.status === "down")
+  const gaps = row.segments.length - down.length
   return (
-    <div
-      aria-hidden="true"
-      className="flex h-3 w-full overflow-hidden rounded-full bg-muted"
-      title={`${formatDuration(row.up_seconds)} up · ${formatDuration(row.down_seconds)} down · ${formatDuration(row.unknown_seconds)} unknown`}
-    >
-      <div className="bg-success" style={{ width: pct(row.up_seconds) }} />
-      <div
-        className="bg-destructive"
-        style={{ width: pct(row.down_seconds) }}
-      />
-      <div
-        className="bg-muted-foreground/30"
-        style={{
-          width: pct(row.unknown_seconds),
-          backgroundImage:
-            "repeating-linear-gradient(45deg, transparent 0 3px, var(--background) 3px 4px)",
-        }}
-      />
+    <div className="mt-4 border-t border-border/60 pt-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-medium text-muted-foreground">Gangguan</p>
+        <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+          {down.length === 0 ? "tidak ada" : `${down.length} kejadian`}
+        </p>
+      </div>
+
+      {down.length === 0 ? (
+        <p className="mt-1 text-xs text-muted-foreground">
+          Tidak ada downtime pada rentang ini.
+        </p>
+      ) : (
+        <ul className="mt-2 space-y-1.5">
+          {down.map((segment) => (
+            <li
+              className="rounded-lg bg-destructive/5 px-2.5 py-2 ring-1 ring-destructive/15"
+              key={`${segment.start}-${segment.end}`}
+            >
+              <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-xs">
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 shrink-0 rounded-full bg-destructive"
+                  />
+                  Down
+                  {segment.ongoing ? (
+                    <Badge variant="warning">Berlangsung</Badge>
+                  ) : null}
+                </span>
+                <span className="font-mono text-[11px] text-destructive tabular-nums">
+                  {formatDuration(segment.duration_seconds)}
+                </span>
+              </div>
+              <time
+                className="mt-0.5 block font-mono text-[11px] text-muted-foreground tabular-nums"
+                dateTime={segment.start}
+              >
+                {formatDateLong(segment.date)} · {segmentWindow(segment)}
+              </time>
+              <p className="mt-1 text-[11px] break-words text-muted-foreground">
+                {segment.rfo
+                  ? `Penyebab: ${segment.rfo}`
+                  : "Penyebab belum dicatat."}
+              </p>
+              {editable && !segment.incident_id ? (
+                <Button
+                  className="mt-1.5 -ml-2"
+                  size="xs"
+                  variant="ghost"
+                  onClick={() => onRecord(segment)}
+                >
+                  Catat RFO
+                </Button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {gaps > 0 ? (
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          {gaps} celah data · {formatDuration(row.unknown_seconds)} tanpa sampel
+          polling, bukan downtime.
+        </p>
+      ) : null}
     </div>
   )
 }
 
+function DeviceCard({
+  row,
+  editable,
+  onRecord,
+}: {
+  row: TargetAvailability
+  editable: boolean
+  onRecord: (row: TargetAvailability, segment: AvailabilitySegment) => void
+}) {
+  const tone = toneOf(row.current_status)
+  if (row.kind === "script") {
+    return (
+      <li className="flex flex-col rounded-xl border border-dashed border-border bg-card/50 p-5">
+        <div className="flex items-start gap-3">
+          <CircleAlert
+            aria-hidden="true"
+            className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+          />
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-medium">{row.name}</p>
+            <p className="truncate font-mono text-xs text-muted-foreground">
+              script
+            </p>
+          </div>
+        </div>
+        <p className="mt-4 text-sm text-muted-foreground">
+          Device bersistem script saat ini belum dapat termonitor
+          ketersediaannya.
+        </p>
+      </li>
+    )
+  }
+  return (
+    <li className="flex flex-col rounded-xl border border-border bg-card p-5 transition-colors hover:border-primary/40">
+      <div className="flex items-start gap-3">
+        <span
+          className={`mt-1.5 size-2.5 shrink-0 rounded-full ${toneDot[tone]}`}
+        />
+        <div className="min-w-0 flex-1">
+          <p className="truncate font-medium">{row.name}</p>
+          <p className="truncate font-mono text-xs text-muted-foreground">
+            {row.host || "—"}
+            {row.kind ? ` · ${row.kind}` : ""}
+          </p>
+        </div>
+        <div className="text-right">
+          <p
+            className={`font-mono text-xl leading-none font-semibold tabular-nums ${toneText[tone]}`}
+          >
+            {formatPct(row.uptime_pct)}
+          </p>
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            {statusLabel(row.current_status)}
+          </p>
+        </div>
+      </div>
+
+      <DayBars row={row} />
+
+      <dl className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs">
+        <div className="flex items-baseline gap-1.5">
+          <dt className="text-muted-foreground">Down</dt>
+          <dd className="font-mono tabular-nums">
+            {formatDuration(row.down_seconds)}
+          </dd>
+        </div>
+        <div className="flex items-baseline gap-1.5">
+          <dt className="text-muted-foreground">Up</dt>
+          <dd className="font-mono tabular-nums">
+            {formatDuration(row.up_seconds)}
+          </dd>
+        </div>
+        <div className="flex items-baseline gap-1.5">
+          <dt className="text-muted-foreground">Tanpa data</dt>
+          <dd className="font-mono tabular-nums">
+            {formatDuration(row.unknown_seconds)}
+          </dd>
+        </div>
+      </dl>
+
+      <OutageList
+        editable={editable}
+        onRecord={(segment) => onRecord(row, segment)}
+        row={row}
+      />
+    </li>
+  )
+}
+
+type Prefill = {
+  targetId: string
+  startedAt: string
+  endedAt: string
+}
+
 function AvailabilityContent() {
-  const [startDate, setStartDate] = useState(todayLocalInput)
-  const [endDate, setEndDate] = useState(todayLocalInput)
   const [report, setReport] = useState<AvailabilityReport | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
+  const [prefill, setPrefill] = useState<Prefill | null>(null)
   const fetching = useRef(false)
   const session = useSession()
   const editable = session?.role === "superadmin" || session?.role === "manager"
 
   const load = useCallback(async () => {
-    if (startDate > endDate) {
-      setError("Tanggal awal harus sebelum atau sama dengan tanggal akhir.")
-      setLoading(false)
-      return
-    }
     if (fetching.current) return
     fetching.current = true
     setError("")
-    const range = {
-      from: localDayBoundary(startDate, 0),
-      to: localDayBoundary(endDate, 1),
-    }
     try {
-      setReport(await fetchAvailability(range))
+      setReport(
+        await fetchAvailability({ ...reportRange(), tz: browserTimeZone() })
+      )
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Request failed")
     } finally {
       setLoading(false)
       fetching.current = false
     }
-  }, [startDate, endDate])
+  }, [])
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0)
@@ -285,51 +432,65 @@ function AvailabilityContent() {
   }, [load])
 
   const devices = report?.devices ?? []
-  const total = report?.total
-  const overallTone = toneOf(total?.downtime_pct ?? null)
+
+  const record = (row: TargetAvailability, segment: AvailabilitySegment) => {
+    setPrefill({
+      targetId: row.target_id,
+      startedAt: toLocalInput(segment.start),
+      endedAt: segment.ongoing ? "" : toLocalInput(segment.end),
+    })
+  }
 
   return (
     <PageLayout>
       <PageHeader
         actions={
-          <>
-            <Input
-              aria-label="Tanggal awal"
-              className="w-[150px]"
-              max={endDate}
-              type="date"
-              value={startDate}
-              onChange={(event) => {
-                setLoading(true)
-                setStartDate(event.target.value)
-              }}
-            />
-            <Input
-              aria-label="Tanggal akhir"
-              className="w-[150px]"
-              min={startDate}
-              max={todayLocalInput()}
-              type="date"
-              value={endDate}
-              onChange={(event) => {
-                setLoading(true)
-                setEndDate(event.target.value)
-              }}
-            />
-            <Button
-              variant="outline"
-              onClick={() => void load()}
-              disabled={loading}
-            >
-              <RefreshCw className="size-4" />
-              Muat ulang
-            </Button>
-          </>
+          <Button
+            variant="outline"
+            onClick={() => void load()}
+            disabled={loading}
+          >
+            <RefreshCw className="size-4" />
+            Muat ulang
+          </Button>
         }
-        description={`Ringkasan downtime per device dari sampel icmp.up · ${formatDate(startDate)} – ${formatDate(endDate)} · zona waktu ${timezoneLabel()}.`}
+        description={`Ketersediaan ${DAYS} hari terakhir per device, dihitung dari sampel polling icmp.up · zona waktu ${browserTimeZone()}.`}
         title="Ketersediaan"
       />
       {error ? <Alert variant="destructive">{error}</Alert> : null}
+
+      <Dialog
+        open={prefill !== null}
+        onOpenChange={(next) => !next && setPrefill(null)}
+      >
+        <DialogContent className="max-h-[90vh] sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="text-lg tracking-tight">
+              Catat RFO
+            </DialogTitle>
+            <DialogDescription>
+              Lengkapi penyebab gangguan untuk rentang yang sudah terdeteksi
+              otomatis.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="-mx-1 max-h-[64vh] overflow-y-auto px-1">
+            {prefill ? (
+              <IncidentForm
+                targetId={prefill.targetId}
+                preFill={{
+                  startedAt: prefill.startedAt,
+                  endedAt: prefill.endedAt,
+                }}
+                onCancel={() => setPrefill(null)}
+                onSaved={() => {
+                  setPrefill(null)
+                  void load()
+                }}
+              />
+            ) : null}
+          </div>
+        </DialogContent>
+      </Dialog>
 
       {loading ? (
         <div className="rounded-xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">
@@ -339,156 +500,27 @@ function AvailabilityContent() {
         <div className="rounded-xl border border-border bg-card p-8 text-center">
           <p className="font-medium">Belum ada device</p>
           <p className="mt-2 text-sm text-muted-foreground">
-            Tidak ada device dalam cakupan pada rentang ini.
+            Tidak ada device dalam cakupan saat ini.
           </p>
         </div>
       ) : (
-        <div className="mx-auto w-full max-w-6xl space-y-6">
-          {total ? (
-            <section
-              aria-live="polite"
-              className="flex items-center gap-4 rounded-xl border border-border bg-card px-6 py-5"
-            >
-              <span
-                className={`size-3 shrink-0 rounded-full ${toneDot[overallTone]}`}
-              />
-              <div className="min-w-0 flex-1">
-                <p className="font-semibold">
-                  {total.down_seconds === 0
-                    ? "Tidak ada downtime teramati"
-                    : `Total downtime ${formatDuration(total.down_seconds)}`}
-                </p>
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  {devices.length} device · uptime{" "}
-                  {formatPct(uptimePct(total.downtime_pct))} · unknown{" "}
-                  {formatDuration(total.unknown_seconds)}
-                </p>
-              </div>
-              {overallTone === "up" ? (
-                <CircleCheck
-                  aria-hidden="true"
-                  className="size-6 text-success"
-                />
-              ) : overallTone === "warn" ? (
-                <TriangleAlert
-                  aria-hidden="true"
-                  className="size-6 text-warning"
-                />
-              ) : (
-                <CircleX
-                  aria-hidden="true"
-                  className="size-6 text-destructive"
-                />
-              )}
-            </section>
-          ) : null}
-
+        <div className="mx-auto w-full max-w-6xl space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Legend />
+            <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
+              {report?.days.length ?? 0} hari · {devices.length} device · total
+              down {formatDuration(report?.total.down_seconds ?? 0)}
+            </p>
+          </div>
           <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {devices.map((row) => {
-              const tone = toneOf(row.downtime_pct)
-              // Script devices never emit icmp.up, so availability cannot be
-              // derived. Show an explicit "not monitorable" notice instead of a
-              // misleading all-unknown downtime card.
-              if (row.kind === "script") {
-                return (
-                  <li
-                    className="flex flex-col rounded-xl border border-dashed border-border bg-card/50 p-5"
-                    key={row.target_id}
-                  >
-                    <div className="flex items-start gap-3">
-                      <CircleAlert
-                        aria-hidden="true"
-                        className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium">{row.name}</p>
-                        <p className="truncate font-mono text-xs text-muted-foreground">
-                          script
-                        </p>
-                      </div>
-                    </div>
-                    <p className="mt-4 text-sm text-muted-foreground">
-                      Device bersistem script saat ini belum dapat termonitor
-                      ketersediaannya.
-                    </p>
-                  </li>
-                )
-              }
-              return (
-                <li
-                  className="flex flex-col rounded-xl border border-border bg-card p-5 transition-colors hover:border-primary/40"
-                  key={row.target_id}
-                >
-                  <div className="flex items-start gap-3">
-                    <span
-                      className={`mt-1.5 size-2.5 shrink-0 rounded-full ${toneDot[tone]}`}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-medium">{row.name}</p>
-                      <p className="truncate font-mono text-xs text-muted-foreground">
-                        {row.host || "—"}
-                        {row.kind ? ` · ${row.kind}` : ""}
-                      </p>
-                    </div>
-                    <div className="text-right">
-                      <p
-                        className={`font-mono text-xl leading-none font-semibold tabular-nums ${toneText[tone]}`}
-                      >
-                        {formatPct(uptimePct(row.downtime_pct))}
-                      </p>
-                      <p className="mt-1 text-[11px] text-muted-foreground">
-                        {statusLabel(tone)}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="mt-4">
-                    <UsageBar
-                      row={row}
-                      rangeSeconds={report?.range_seconds ?? 1}
-                    />
-                  </div>
-
-                  <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
-                    <div className="flex items-baseline justify-between">
-                      <dt className="text-muted-foreground">Down</dt>
-                      <dd className="font-mono tabular-nums">
-                        {formatDuration(row.down_seconds)}
-                      </dd>
-                    </div>
-                    <div className="flex items-baseline justify-between">
-                      <dt className="text-muted-foreground">Up</dt>
-                      <dd className="font-mono tabular-nums">
-                        {formatDuration(row.up_seconds)}
-                      </dd>
-                    </div>
-                    <div className="col-span-2 flex items-baseline justify-between border-t border-border/60 pt-2">
-                      <dt className="text-muted-foreground">
-                        Unknown (celah data)
-                      </dt>
-                      <dd className="font-mono tabular-nums">
-                        {formatDuration(row.unknown_seconds)}
-                      </dd>
-                    </div>
-                  </dl>
-
-                  <PeriodList
-                    rangeEnd={report?.to ?? ""}
-                    segments={row.segments ?? []}
-                  />
-
-                  {(row.segments ?? []).some(
-                    (segment) => segment.status === "down"
-                  ) ? (
-                    <IncidentPanel
-                      targetId={row.target_id}
-                      segments={row.segments ?? []}
-                      editable={editable}
-                    />
-                  ) : null}
-                </li>
-              )
-            })}
+            {devices.map((row) => (
+              <DeviceCard
+                editable={editable}
+                key={row.target_id}
+                onRecord={record}
+                row={row}
+              />
+            ))}
           </ul>
         </div>
       )}

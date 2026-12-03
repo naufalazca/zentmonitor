@@ -184,34 +184,72 @@ type AvailabilitySummary struct {
 	ObservedSeconds int64    `json:"observed_seconds"`
 	CoveragePct     float64  `json:"coverage_pct"`
 	DowntimePct     *float64 `json:"downtime_pct"`
+	// UptimePct is the headline number the UI prints; kept here so the client
+	// never inverts a percentage itself.
+	UptimePct *float64 `json:"uptime_pct"`
 }
 
 // AvailabilitySegment is one down/unknown span inside [from,to). Up spans are
 // only summed into the summary so the list grows with status transitions, not
 // with the number of samples.
+//
+// IncidentID/RFO/Ongoing are filled by the service layer from operator-recorded
+// incidents overlapping the span, so the UI never joins them client-side.
 type AvailabilitySegment struct {
-	Status string    `json:"status"`
-	Start  time.Time `json:"start"`
-	End    time.Time `json:"end"`
+	Status string `json:"status"`
+	// Date is the local calendar day the span starts in the report's zone, so
+	// the UI groups outages without re-deriving dates from timestamps.
+	Date            string    `json:"date"`
+	Start           time.Time `json:"start"`
+	End             time.Time `json:"end"`
+	DurationSeconds int64     `json:"duration_seconds"`
+	IncidentID      *string   `json:"incident_id"`
+	RFO             string    `json:"rfo"`
+	Ongoing         bool      `json:"ongoing"`
 }
 
-// TargetAvailability is one device's status breakdown over the range plus the// metadata the UI needs to render it without a second target fetch.
+// AvailabilityDay is one local calendar day of a device's range, bucketed
+// server-side in the zone the client asked for. Status is the daily verdict:
+// "unknown" (nothing observed), "up" (no down), "degraded" (some down, <= 5%),
+// or "down". The UI renders it as a cell without recomputing anything.
+type AvailabilityDay struct {
+	Date           string   `json:"date"`
+	UpSeconds      int64    `json:"up_seconds"`
+	DownSeconds    int64    `json:"down_seconds"`
+	UnknownSeconds int64    `json:"unknown_seconds"`
+	CoveragePct    float64  `json:"coverage_pct"`
+	UptimePct      *float64 `json:"uptime_pct"`
+	Status         string   `json:"status"`
+	DownEvents     int      `json:"down_events"`
+}
+
+// TargetAvailability is one device's status breakdown over the range plus the
+// metadata the UI needs to render it without a second target fetch.
 type TargetAvailability struct {
 	TargetID string                `json:"target_id"`
 	Name     string                `json:"name"`
 	Host     string                `json:"host"`
 	Kind     string                `json:"kind"`
 	Segments []AvailabilitySegment `json:"segments"`
+	Days     []AvailabilityDay     `json:"days"`
+	// CurrentStatus is the status of the final span at `to` ("up"/"down"/
+	// "unknown"); CurrentSince starts the trailing run of that status.
+	CurrentStatus  string     `json:"current_status"`
+	CurrentSince   *time.Time `json:"current_since"`
+	CurrentSeconds int64      `json:"current_seconds"`
 	AvailabilitySummary
 }
 
 // AvailabilityReport is the full range response. RangeSeconds is wall-clock
 // range length; summary coverage divides observed device-time by
-// RangeSeconds * len(Devices).
+// RangeSeconds * len(Devices). Timezone is the IANA zone the days were bucketed
+// in, echoed so the client can label the axis without guessing.
 type AvailabilityReport struct {
 	From         time.Time            `json:"from"`
 	To           time.Time            `json:"to"`
+	Timezone     string               `json:"timezone"`
 	RangeSeconds int64                `json:"range_seconds"`
+	Days         []string             `json:"days"`
 	Devices      []TargetAvailability `json:"devices"`
 	Total        AvailabilitySummary  `json:"total"`
 }
@@ -226,12 +264,24 @@ type upSample struct {
 // both the target list and the metric rows, so metadata cannot leak across
 // corporates. The caller already validates/caps the range.
 func (s *DB) Availability(ctx context.Context, corporateID string, from, to time.Time) (AvailabilityReport, error) {
+	return s.AvailabilityIn(ctx, corporateID, from, to, time.UTC)
+}
+
+// AvailabilityIn is Availability with day buckets computed in loc. The caller
+// resolves the client's zone (empty falls back to UTC) so daily cells split at
+// local midnight, matching what the UI labels them as.
+func (s *DB) AvailabilityIn(ctx context.Context, corporateID string, from, to time.Time, loc *time.Location) (AvailabilityReport, error) {
 	report := AvailabilityReport{From: from.UTC(), To: to.UTC()}
+	if loc == nil {
+		loc = time.UTC
+	}
+	report.Timezone = loc.String()
 	if !to.After(from) {
 		return report, nil
 	}
 	report.RangeSeconds = int64(to.Sub(from) / time.Second)
 	report.Devices = make([]TargetAvailability, 0)
+	report.Days = localDaysReport(from, to, loc)
 
 	targets, err := s.listTargets(ctx, corporateID)
 	if err != nil {
@@ -267,11 +317,17 @@ func (s *DB) Availability(ctx context.Context, corporateID string, from, to time
 	}
 
 	for _, t := range targets {
-		report.Devices = append(report.Devices, targetAvailability(t, byTarget[t.ID], from, to, report.RangeSeconds))
+		dev := targetAvailabilityIn(t, byTarget[t.ID], from, to, report.RangeSeconds, loc)
+		report.Devices = append(report.Devices, dev)
+		report.Total.UpSeconds += dev.UpSeconds
+		report.Total.DownSeconds += dev.DownSeconds
+		report.Total.UnknownSeconds += dev.UnknownSeconds
+		report.Total.ObservedSeconds += dev.ObservedSeconds
 	}
 	devTotal := report.RangeSeconds * int64(len(report.Devices))
 	report.Total.CoveragePct = percent(report.Total.ObservedSeconds, devTotal)
 	report.Total.DowntimePct = downtimePercent(report.Total.UpSeconds, report.Total.DownSeconds)
+	report.Total.UptimePct = uptimePercent(report.Total.UpSeconds, report.Total.DownSeconds)
 	return report, nil
 }
 
@@ -324,6 +380,16 @@ func (s *DB) TargetAvailability(ctx context.Context, corporateID, targetID strin
 // samples. Shared by the report loop and the single-target RFO path so both
 // apply the same unknown/down rules.
 func targetAvailability(t Target, raw []upSample, from, to time.Time, rangeSeconds int64) TargetAvailability {
+	return targetAvailabilityIn(t, raw, from, to, rangeSeconds, time.UTC)
+}
+
+// targetAvailabilityIn builds the device row and its day cells in loc. Days
+// are cut from the same spans as the summary, so a cell can never disagree
+// with the totals above it.
+func targetAvailabilityIn(t Target, raw []upSample, from, to time.Time, rangeSeconds int64, loc *time.Location) TargetAvailability {
+	if loc == nil {
+		loc = time.UTC
+	}
 	samples := normalizeSamples(raw)
 	spans := walkStatus(samples, from, to, availabilityInterval(t))
 	var up, down time.Duration
@@ -342,12 +408,17 @@ func targetAvailability(t Target, raw []upSample, from, to time.Time, rangeSecon
 	if unknown < 0 {
 		unknown = 0
 	}
+	current, since, currentSecs := currentStatus(spans)
 	return TargetAvailability{
-		TargetID: t.ID,
-		Name:     t.Name,
-		Host:     targetHost(t),
-		Kind:     string(t.Kind),
-		Segments: availabilitySegments(spans),
+		TargetID:       t.ID,
+		Name:           t.Name,
+		Host:           targetHost(t),
+		Kind:           string(t.Kind),
+		Segments:       availabilitySegments(spans, to, loc),
+		Days:           dailyAvailability(spans, from, to, loc),
+		CurrentStatus:  current,
+		CurrentSince:   since,
+		CurrentSeconds: currentSecs,
 		AvailabilitySummary: AvailabilitySummary{
 			UpSeconds:       upSec,
 			DownSeconds:     downSec,
@@ -355,8 +426,173 @@ func targetAvailability(t Target, raw []upSample, from, to time.Time, rangeSecon
 			ObservedSeconds: observed,
 			CoveragePct:     percent(observed, rangeSeconds),
 			DowntimePct:     downtimePercent(upSec, downSec),
+			UptimePct:       uptimePercent(upSec, downSec),
 		},
 	}
+}
+
+// dailyAvailability cuts spans into local-midnight day buckets in loc. Every
+// calendar day that intersects [from,to) gets a cell, including today's
+// partial one, so the grid always has rangeDays entries.
+func dailyAvailability(spans []statusSpan, from, to time.Time, loc *time.Location) []AvailabilityDay {
+	if !to.After(from) {
+		return []AvailabilityDay{}
+	}
+	start := startOfLocalDay(from, loc)
+	type acc struct {
+		up, down, unknown time.Duration
+		events            int
+	}
+	byDay := make(map[string]*acc)
+	key := func(ts time.Time) string { return ts.In(loc).Format("2006-01-02") }
+
+	for _, span := range spans {
+		cursor := span.start
+		for cursor.Before(span.end) {
+			nextDay := startOfLocalDay(cursor, loc).AddDate(0, 0, 1)
+			chunkEnd := span.end
+			if nextDay.Before(chunkEnd) {
+				chunkEnd = nextDay
+			}
+			k := key(cursor)
+			a := byDay[k]
+			if a == nil {
+				a = &acc{}
+				byDay[k] = a
+			}
+			d := chunkEnd.Sub(cursor)
+			switch span.status {
+			case "up":
+				a.up += d
+			case "down":
+				a.down += d
+			default:
+				a.unknown += d
+			}
+			cursor = chunkEnd
+		}
+		if span.status == "down" {
+			if a := byDay[key(span.start)]; a != nil {
+				a.events++
+			}
+		}
+	}
+
+	out := make([]AvailabilityDay, 0, 30)
+	for day := start; day.Before(to); day = day.AddDate(0, 0, 1) {
+		k := day.Format("2006-01-02")
+		a := byDay[k]
+		if a == nil {
+			a = &acc{}
+		}
+		// Cell length is the visible part of that day inside the range, so a
+		// partial first/last day is scored on the time actually observed.
+		cellFrom, cellTo := day, day.AddDate(0, 0, 1)
+		if cellFrom.Before(from) {
+			cellFrom = from
+		}
+		if cellTo.After(to) {
+			cellTo = to
+		}
+		dayLen := int64(cellTo.Sub(cellFrom) / time.Second)
+		upSec := int64(a.up / time.Second)
+		downSec := int64(a.down / time.Second)
+		unkSec := max64(dayLen-upSec-downSec, 0)
+		coverage := float64(percent(upSec+downSec, dayLen))
+		uptime := uptimePercent(upSec, downSec)
+		// A dilute day's percentage is misleading (100% of 28% observed), so it
+		// is reported as unobserved rather than printed next to a gap cell.
+		if coverage < minDayCoverage {
+			uptime = nil
+		}
+		out = append(out, AvailabilityDay{
+			Date:           k,
+			UpSeconds:      upSec,
+			DownSeconds:    downSec,
+			UnknownSeconds: unkSec,
+			CoveragePct:    coverage,
+			UptimePct:      uptime,
+			Status:         dayStatus(upSec, downSec, unkSec, dayLen),
+			DownEvents:     a.events,
+		})
+	}
+	return out
+}
+
+// dayStatus collapses a day into the colour the grid cell shows. Unknown wins
+// only when nothing else was observed at all; otherwise a little down keeps
+// the day visible as degraded instead of hiding it behind a data gap.
+// minDayCoverage is the share of a day that must be observed before the cell
+// claims a status. Below it the day is "unknown": a green cell for a day that
+// is 70% data gap would hide exactly the gap the strip exists to show.
+const minDayCoverage = 50
+
+func dayStatus(upSec, downSec, unkSec, dayLen int64) string {
+	observed := upSec + downSec
+	if observed == 0 || dayLen <= 0 {
+		return "unknown"
+	}
+	if observed*100 < dayLen*minDayCoverage {
+		return "unknown"
+	}
+	if downSec > 0 {
+		if pct := float64(downSec) / float64(observed) * 100; pct > 5 {
+			return "down"
+		}
+		return "degraded"
+	}
+	return "up"
+}
+
+// uptimePercent is the complement of downtimePercent; null when unobserved.
+func uptimePercent(upSec, downSec int64) *float64 {
+	downtime := downtimePercent(upSec, downSec)
+	if downtime == nil {
+		return nil
+	}
+	uptime := 100 - *downtime
+	return &uptime
+}
+
+func max64(a, b int64) int64 {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+// startOfLocalDay returns loc's midnight at or before ts.
+func startOfLocalDay(ts time.Time, loc *time.Location) time.Time {
+	local := ts.In(loc)
+	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
+}
+
+// localDaysReport lists every local date intersecting [from,to), oldest first.
+func localDaysReport(from, to time.Time, loc *time.Location) []string {
+	out := make([]string, 0, 30)
+	for day := startOfLocalDay(from, loc); day.Before(to); day = day.AddDate(0, 0, 1) {
+		out = append(out, day.Format("2006-01-02"))
+	}
+	return out
+}
+
+// currentStatus reports the trailing span's status and the start of its run.
+// Spans that merely touch (up→up after a merge) are already merged, so the
+// since timestamp is where the last transition happened.
+func currentStatus(spans []statusSpan) (string, *time.Time, int64) {
+	if len(spans) == 0 {
+		return "unknown", nil, 0
+	}
+	last := spans[len(spans)-1]
+	start := last.start
+	for i := len(spans) - 2; i >= 0; i-- {
+		if spans[i].status != last.status || !spans[i].end.Equal(start) {
+			break
+		}
+		start = spans[i].start
+	}
+	since := start.UTC()
+	return last.status, &since, int64(last.end.Sub(start) / time.Second)
 }
 
 // availabilitySamplesQuery fetches one sample before `from` per target (to
@@ -508,20 +744,30 @@ func walkStatus(samples []upSample, from, to time.Time, interval time.Duration) 
 
 // availabilitySegments exposes only the down/unknown spans the UI lists,
 // merging adjacent same-status spans. Up spans stay in the summary only.
-func availabilitySegments(spans []statusSpan) []AvailabilitySegment {
+// `to` marks the span that is still open at the range edge so the UI can say
+// "ongoing" instead of inventing a recovery.
+func availabilitySegments(spans []statusSpan, to time.Time, loc *time.Location) []AvailabilitySegment {
+	if loc == nil {
+		loc = time.UTC
+	}
 	out := make([]AvailabilitySegment, 0)
 	for _, span := range spans {
 		if span.status == "up" {
 			continue
 		}
 		if n := len(out); n > 0 && out[n-1].Status == span.status && out[n-1].End.Equal(span.start) {
-			out[n-1].End = span.end
+			out[n-1].End = span.end.UTC()
+			out[n-1].DurationSeconds = int64(out[n-1].End.Sub(out[n-1].Start) / time.Second)
+			out[n-1].Ongoing = out[n-1].End.Equal(to)
 			continue
 		}
 		out = append(out, AvailabilitySegment{
-			Status: span.status,
-			Start:  span.start.UTC(),
-			End:    span.end.UTC(),
+			Status:          span.status,
+			Date:            span.start.In(loc).Format("2006-01-02"),
+			Start:           span.start.UTC(),
+			End:             span.end.UTC(),
+			DurationSeconds: int64(span.end.Sub(span.start) / time.Second),
+			Ongoing:         span.end.Equal(to),
 		})
 	}
 	return out

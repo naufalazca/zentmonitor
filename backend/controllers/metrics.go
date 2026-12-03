@@ -107,7 +107,7 @@ func (s *Server) availabilityMetrics(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "range has not started yet")
 		return
 	}
-	report, err := s.Metrics.Availability(r.Context(), corporateScope(r), from, to)
+	report, err := s.Metrics.Availability(r.Context(), corporateScope(r), from, to, displayLocation(q.Get("tz")))
 	if err != nil {
 		writeServiceError(w, err)
 		return

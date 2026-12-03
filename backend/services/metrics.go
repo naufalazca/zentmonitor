@@ -40,9 +40,65 @@ func (s *MetricService) Latest(ctx context.Context, targetID, corporateID string
 }
 
 // Availability returns the per-device and aggregate downtime breakdown over
-// [from,to]. It is a thin pass-through so filters can be added in one place.
-func (s *MetricService) Availability(ctx context.Context, corporateID string, from, to time.Time) (models.AvailabilityReport, error) {
-	return s.db.Availability(ctx, corporateID, from, to)
+// [from,to], bucketed into days in loc (nil = UTC). Down/unknown segments are
+// annotated with the operator RFO that overlaps them, so the UI renders one
+// merged row per outage without joining anything client-side.
+func (s *MetricService) Availability(ctx context.Context, corporateID string, from, to time.Time, loc *time.Location) (models.AvailabilityReport, error) {
+	report, err := s.db.AvailabilityIn(ctx, corporateID, from, to, loc)
+	if err != nil {
+		return report, err
+	}
+	incidents, err := s.db.ListIncidents(ctx, corporateID, from, to)
+	if err != nil {
+		return report, err
+	}
+	annotateSegments(report.Devices, incidents)
+	return report, nil
+}
+
+// annotateSegments puts the most recently updated overlapping incident on each
+// down span. Matching is by target and time overlap; an outage without a
+// recorded RFO keeps an empty note, which the UI shows as "belum dicatat".
+func annotateSegments(devices []models.TargetAvailability, incidents []models.Incident) {
+	byTarget := make(map[string][]models.Incident, len(incidents))
+	for _, inc := range incidents {
+		byTarget[inc.TargetID] = append(byTarget[inc.TargetID], inc)
+	}
+	for i := range devices {
+		dev := &devices[i]
+		list := byTarget[dev.TargetID]
+		for j := range dev.Segments {
+			seg := &dev.Segments[j]
+			if seg.Status != "down" {
+				continue
+			}
+			var best *models.Incident
+			for k := range list {
+				inc := &list[k]
+				if !incidentOverlaps(*inc, *seg) {
+					continue
+				}
+				if best == nil || inc.UpdatedAt.After(best.UpdatedAt) {
+					best = inc
+				}
+			}
+			if best == nil {
+				continue
+			}
+			id := best.ID
+			seg.IncidentID = &id
+			seg.RFO = best.RFO
+		}
+	}
+}
+
+// incidentOverlaps reports whether [inc.started,inc.ended) intersects the span.
+// An ongoing incident has no end and overlaps anything after its start.
+func incidentOverlaps(inc models.Incident, seg models.AvailabilitySegment) bool {
+	if !inc.StartedAt.Before(seg.End) {
+		return false
+	}
+	return inc.EndedAt == nil || inc.EndedAt.After(seg.Start)
 }
 
 // AvailabilityAt returns the availability breakdown for a single target only,

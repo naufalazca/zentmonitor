@@ -15,10 +15,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { PageHeader, PageLayout } from "@/components/base/page-layout"
-import { IncidentForm, toLocalInput } from "@/components/incidents/incident-form"
+import {
+  IncidentForm,
+  toLocalInput,
+} from "@/components/incidents/incident-form"
 import { Input } from "@/components/ui/input"
 import { useSession } from "@/hooks/use-session"
 import {
+  browserTimeZone,
   downloadIncidentPdf,
   fetchAvailability,
   fetchDevices,
@@ -86,22 +90,26 @@ function IncidentsContent() {
     }
     try {
       const [avail, inc, dev] = await Promise.allSettled([
-        fetchAvailability(range),
+        fetchAvailability({ ...range, tz: browserTimeZone() }),
         fetchIncidents(range),
         fetchDevices(),
       ])
       if (dev.status === "fulfilled") setDevices(dev.value)
       if (avail.status === "fulfilled" && inc.status === "fulfilled") {
-        setRows(detectIncidents(avail.value, inc.value))
+        // RFO already joined onto each down span by the backend.
+        setRows(detectIncidents(avail.value))
         setIncidentById(new Map(inc.value.map((item) => [item.id, item])))
       } else {
         const failed = [avail, inc].find((r) => r.status === "rejected")
-        const reason = failed && failed.status === "rejected" ? failed.reason : null
+        const reason =
+          failed && failed.status === "rejected" ? failed.reason : null
         setError(reason instanceof Error ? reason.message : "Request failed")
       }
       if (dev.status === "rejected") {
         setError(
-          dev.reason instanceof Error ? dev.reason.message : "Gagal memuat device"
+          dev.reason instanceof Error
+            ? dev.reason.message
+            : "Gagal memuat device"
         )
       }
     } finally {
@@ -275,7 +283,9 @@ function IncidentsContent() {
                       <p className="truncate font-medium">{row.name}</p>
                       <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
                         {formatWindow(row.startedAt)} –{" "}
-                        {row.endedAt ? formatWindow(row.endedAt) : "berlangsung"}
+                        {row.endedAt
+                          ? formatWindow(row.endedAt)
+                          : "berlangsung"}
                       </p>
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-1">
