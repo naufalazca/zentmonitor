@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"time"
 
 	probing "github.com/prometheus-community/pro-bing"
@@ -44,6 +45,14 @@ func (icmpCollector) Collect(ctx context.Context, t models.Target) ([]models.Met
 		cfg.Size = 56 // ponytail: pro-bing rejects <24-byte payloads; easiest is reset to default
 	}
 
+	// A 4-packet round reads 100% loss from a single burst on the path, and the
+	// availability walker turns one up=0 sample into a full one-minute downtime
+	// span. Retry once before declaring the host down: a blip stops becoming an
+	// incident, a real outage just costs one extra round.
+	//
+	// Do not reserve time for the retry by shortening the first round — a short
+	// timeout_seconds would then cut the first round mid-flight and report a
+	// healthy host as down. Retry only when the pointer still has room to send.
 	ms, err := runPing(ctx, cfg, cfg.Privileged)
 	if err != nil && !cfg.Privileged {
 		// Windows has no unprivileged ICMP datagram socket, so the default
@@ -52,7 +61,49 @@ func (icmpCollector) Collect(ctx context.Context, t models.Target) ([]models.Met
 			return ms2, nil
 		}
 	}
+	if err == nil && allLost(ms) {
+		// The retry only asks "was that a total blackout or a blip?" — one reply
+		// is enough, so 2 packets instead of 4 keeps it inside the deadline.
+		// With count=4 and timeout_seconds=10 the first round ends at ~5s (cap
+		// above), leaving room for 3s of retry.
+		rcfg := cfg
+		if rcfg.Count > 2 {
+			rcfg.Count = 2
+		}
+		if timeLeft(ctx, rcfg.Count) {
+			ms2, rerr := runPing(ctx, rcfg, rcfg.Privileged)
+			if rerr == nil {
+				slog.Warn("icmp 100% loss — retried once", "host", cfg.Host,
+					"retry_packets", rcfg.Count, "second_round_up", !allLost(ms2))
+				return ms2, nil
+			}
+		}
+	}
 	return ms, err
+}
+
+// timeLeft reports whether ctx has room for one more full round (one packet per
+// second plus a second of slack). A retry that cannot finish would read 0 replies
+// from every host and turn a blip into a false outage.
+func timeLeft(ctx context.Context, count int) bool {
+	dead, ok := ctx.Deadline()
+	if !ok {
+		return true
+	}
+	return time.Until(dead) > time.Duration(count+1)*time.Second
+}
+
+// allLost reports whether the round returned metrics with icmp.up == 0 — i.e.
+// zero replies out of cfg.Count packets. Only that case is worth retrying: a
+// partial loss (25/50/75%) already counted as up, and retrying it would burn a
+// second round without changing the verdict.
+func allLost(ms []models.Metric) bool {
+	for _, m := range ms {
+		if m.Metric == "icmp.up" {
+			return m.Value == 0
+		}
+	}
+	return false
 }
 
 // runPing executes one ping round with the given privilege mode.
@@ -77,7 +128,13 @@ func runPing(ctx context.Context, cfg icmpConfig, privileged bool) ([]models.Met
 	// Count packets are sent one per second. Give the pinger its own timeout
 	// strictly inside the ctx deadline so a dead host finishes with stats
 	// (loss=100) instead of hitting the ctx and returning an error.
-	pinger.Timeout = pingTimeout(ctx, cfg.Count)
+	//
+	// Cap it at count+1s as well: a fully-dead host otherwise waits the whole
+	// deadline for replies that will never come, leaving no room for the retry
+	// in collect(). count+1 covers the send phase (last packet at count-1s) with
+	// a second of slack; a healthy host answers in milliseconds and returns as
+	// soon as all replies arrive, so the cap only changes the dead-host path.
+	pinger.Timeout = min(pingTimeout(ctx, cfg.Count), time.Duration(cfg.Count+1)*time.Second)
 
 	if err := pinger.RunWithContext(ctx); err != nil {
 		return nil, err
