@@ -53,10 +53,40 @@ function CardContent({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
+type StatStatus = "success" | "destructive" | "warning"
+
+// Status tints surface, value, and badge together so state reads at a glance;
+// every status also has a text label, never color alone.
+const statusStyles: Record<
+  StatStatus,
+  { card: string; bar: string; badge: string; value: string }
+> = {
+  success: {
+    card: "border-success/25 bg-success/[0.07] hover:bg-success/[0.12]",
+    bar: "bg-success",
+    badge: "bg-success/15 text-success",
+    value: "text-success",
+  },
+  destructive: {
+    card: "border-destructive/25 bg-destructive/[0.07] hover:bg-destructive/[0.12]",
+    bar: "bg-destructive",
+    badge: "bg-destructive/15 text-destructive",
+    value: "text-destructive",
+  },
+  warning: {
+    card: "border-warning/25 bg-warning/[0.07] hover:bg-warning/[0.12]",
+    bar: "bg-warning",
+    badge: "bg-warning/15 text-warning",
+    value: "text-warning",
+  },
+}
+
 type StatCardProps = React.ComponentProps<"div"> & {
   label: React.ReactNode
   value: React.ReactNode
   hint?: React.ReactNode
+  badge?: React.ReactNode
+  status?: StatStatus
   valueClassName?: string
 }
 
@@ -66,23 +96,54 @@ function StatCard({
   label,
   value,
   hint,
+  badge,
+  status,
   valueClassName,
   className,
   children,
   ...props
 }: StatCardProps) {
+  const s = status ? statusStyles[status] : null
   return (
     <Card
-      className={cn("p-5 transition-shadow hover:shadow-md", className)}
+      className={cn(
+        "relative overflow-hidden p-5 transition-all duration-200 hover:shadow-md",
+        s ? s.card : "bg-card/60",
+        className
+      )}
       data-slot="stat-card"
       {...props}
     >
-      <p className="truncate text-xs font-medium text-muted-foreground">
-        {label}
-      </p>
+      <span
+        aria-hidden="true"
+        className={cn(
+          "absolute inset-x-0 top-0 h-0.5",
+          s ? s.bar : "bg-primary/40"
+        )}
+      />
+      <div className="flex items-center justify-between gap-2">
+        <p className="truncate text-xs font-medium text-muted-foreground">
+          {label}
+        </p>
+        {badge ? (
+          <span
+            className={cn(
+              "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold",
+              s ? s.badge : "bg-muted text-muted-foreground"
+            )}
+          >
+            <span
+              aria-hidden="true"
+              className="size-1.5 rounded-full bg-current"
+            />
+            {badge}
+          </span>
+        ) : null}
+      </div>
       <p
         className={cn(
-          "mt-1 font-mono text-2xl font-semibold tracking-tight tabular-nums",
+          "mt-1.5 font-mono text-2xl font-semibold tracking-tight tabular-nums",
+          s?.value,
           valueClassName
         )}
       >

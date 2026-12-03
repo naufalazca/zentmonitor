@@ -36,7 +36,6 @@ import {
 } from "./chart"
 import { buildSystemCards, buildSystemCharts, SystemCardGrid } from "./system_graph"
 import { buildCpuCharts } from "./cpu_graph"
-import { buildMemoryCharts } from "./memory_graph"
 import { buildInterfaceCharts } from "./interface_graph"
 import { buildHealthCharts } from "./health_graph"
 import { buildOltCards, buildOltCharts } from "./olt_graph"
@@ -53,11 +52,14 @@ function formatSpeed(bps: number): string {
 const builders: Record<string, (points: Metric[]) => ChartSpec[]> = {
   system: buildSystemCharts,
   cpu: buildCpuCharts,
-  memory: buildMemoryCharts,
   health: buildHealthCharts,
   olt: buildOltCharts,
   other: buildOtherCharts,
 }
+
+// Chart sections read top-down: device scalars, CPU, then interfaces, and
+// health last. Memory has no builder — it renders as capacity cards only.
+const chartGroupOrder = ["system", "cpu", "interfaces", "health", "olt", "other"]
 
 function metricNames(groups: MetricGroup[]): string[] {
   return groups.flatMap((group) =>
@@ -325,16 +327,21 @@ export function Graph() {
   const charts = useMemo(() => {
     const byGroup = new Map<string, Metric[]>()
     for (const point of points) {
+      // Byte volumes render as capacity cards, never as trend lines.
+      if (isTotalBytes(point.metric)) continue
       const group = opticalMetrics.has(point.metric)
         ? "interfaces"
         : (metricGroups.get(point.metric) ?? "other")
+      if (group === "memory") continue
       const bucket = byGroup.get(group)
       if (bucket) bucket.push(point)
       else byGroup.set(group, [point])
     }
     const out: ChartSpec[] = []
     const query = onuSearch.trim().toLowerCase()
-    for (const [group, groupPoints] of byGroup) {
+    for (const group of chartGroupOrder) {
+      const groupPoints = byGroup.get(group)
+      if (!groupPoints) continue
       if (group === "interfaces") {
         out.push(...buildInterfaceCharts(groupPoints, selectedInterfaces))
       } else if (group === "olt") {
@@ -472,27 +479,24 @@ export function Graph() {
                       const speed = speeds.find((item) => item.id === id)
                       return (
                         <StatCard
-                          className="border border-border bg-card/50 p-3 hover:bg-muted/60"
+                          badge={status ? (status.up ? "UP" : "DOWN") : "—"}
+                          status={
+                            status ? (status.up ? "success" : "destructive") : undefined
+                          }
                           hint={
-                            <span className="flex flex-col gap-0.5">
-                              <span
-                                className={
-                                  status?.up
-                                    ? "font-semibold text-success"
-                                    : "font-semibold text-destructive"
-                                }
-                              >
-                                Status: {status?.up ? "UP" : "DOWN"}
+                            status ? (
+                              <span className="flex items-center gap-1.5">
+                                {speed
+                                  ? `${formatSpeed(speed.speed)}`
+                                  : "Speed —"}
+                                <span aria-hidden="true">·</span>
+                                {freshnessLabel(status.ts, staleAfterMs)}
                               </span>
-                              {status ? (
-                                <span>{freshnessLabel(status.ts, staleAfterMs)}</span>
-                              ) : null}
-                            </span>
+                            ) : undefined
                           }
                           key={id}
                           label={label}
-                          value={`Speed: ${speed ? formatSpeed(speed.speed) : "-"}`}
-                          valueClassName="text-sm font-medium text-muted-foreground"
+                          value={speed ? formatSpeed(speed.speed) : "—"}
                         />
                       )
                     })}
@@ -502,31 +506,26 @@ export function Graph() {
           )}
         {(hasReachable || healthStates.length > 0) && (
           <div className="mt-4 grid gap-3 border-t pt-4 sm:grid-cols-2 lg:grid-cols-3">
-            {healthStates.map(({ label, value, text, ts }) => (
-              <StatCard
-                className="border border-border bg-card/50 p-3 hover:bg-muted/60"
-                hint={freshnessLabel(ts, staleAfterMs)}
-                key={label}
-                label={label}
-                value={text || (value === 1 ? "ON" : "OFF")}
-                valueClassName="text-sm font-semibold"
-              />
-            ))}
+            {healthStates.map(({ label, value, text, ts }) => {
+              const ok = value === 1
+              return (
+                <StatCard
+                  badge={ok ? "OK" : "Fail"}
+                  hint={freshnessLabel(ts, staleAfterMs)}
+                  key={label}
+                  label={label}
+                  status={ok ? "success" : "destructive"}
+                  value={text || (ok ? "ON" : "OFF")}
+                />
+              )
+            })}
             {hasReachable && (
               <StatCard
-                className="border border-border bg-card/50 p-3 hover:bg-muted/60"
+                badge={reachable ? "UP" : "DOWN"}
                 hint={freshnessLabel(reachablePoint?.ts, staleAfterMs)}
                 label="Terjangkau"
-                value={
-                  <span
-                    className={
-                      reachable ? "text-success" : "text-destructive"
-                    }
-                  >
-                    {reachable ? "UP" : "DOWN"}
-                  </span>
-                }
-                valueClassName="text-sm font-semibold"
+                status={reachable ? "success" : "destructive"}
+                value={reachable ? "Terjangkau" : "Tidak terjangkau"}
               />
             )}
           </div>
@@ -587,27 +586,35 @@ export function Graph() {
           const free = Math.max(total - used, 0)
           const pct = total > 0 ? (used / total) * 100 : 0
           return (
-            <Card
-              className="flex flex-col gap-3 p-4 transition-shadow hover:shadow-md"
+            <StatCard
+              badge={`${pct.toFixed(0)}%`}
+              hint={`${formatBytes(used)} dari ${formatBytes(total)} terpakai`}
               key={volume.name}
+              label={volume.name}
+              status={
+                pct >= 90 ? "destructive" : pct >= 75 ? "warning" : undefined
+              }
+              value={formatBytes(free)}
+              valueClassName={pct >= 75 ? undefined : "text-success"}
             >
-              <div>
-                <p className="truncate text-sm font-semibold">{volume.name}</p>
-                <p className="mt-1 text-xs text-muted-foreground">
-                  {formatBytes(used)} dari {formatBytes(total)} terpakai
+              <div className="mt-3">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                  <div
+                    className={`h-full rounded-full transition-[width] duration-500 ${
+                      pct >= 90
+                        ? "bg-destructive"
+                        : pct >= 75
+                          ? "bg-warning"
+                          : "bg-primary"
+                    }`}
+                    style={{ width: `${Math.min(pct, 100)}%` }}
+                  />
+                </div>
+                <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">
+                  {pct.toFixed(0)}% terpakai · {formatBytes(total)} total
                 </p>
               </div>
-              <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
-                <div
-                  className="h-full rounded-full bg-primary transition-[width]"
-                  style={{ width: `${Math.min(pct, 100)}%` }}
-                />
-              </div>
-              <div className="flex justify-between text-xs text-muted-foreground tabular-nums">
-                <span>{pct.toFixed(0)}% terpakai</span>
-                <span>{formatBytes(free)} bebas</span>
-              </div>
-            </Card>
+            </StatCard>
           )
         })}
       </div>
@@ -641,9 +648,9 @@ export function Graph() {
       </div>
       {before}
       {systemWidget}
+      {memoryWidget}
       {oltWidget}
       {chartsWidget}
-      {memoryWidget}
     </section>
   )
 }
