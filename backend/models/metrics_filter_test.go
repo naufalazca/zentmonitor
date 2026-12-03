@@ -117,6 +117,18 @@ func TestBuildStatsQuery(t *testing.T) {
 	if !strings.Contains(q, "'ifInErrors','ifOutErrors'") {
 		t.Fatalf("rate gate missing:\n%s", q)
 	}
+	// The LAG branch must be gated in its own SELECT, not in a CASE over every
+	// row: a window clause over the whole query costs ~9x the split shape
+	// (1401ms vs 250ms over 7 days for one target).
+	if got := strings.Count(q, "metric IN ('ifInErrors','ifOutErrors')"); got != 1 {
+		t.Fatalf("error branch must be filtered by its own predicate, got %d:\n%s", got, q)
+	}
+	if !strings.Contains(q, "UNION ALL") {
+		t.Fatalf("error metrics must be split into a separate branch:\n%s", q)
+	}
+	if strings.Contains(q, "CASE WHEN metric IN") {
+		t.Fatalf("rate derivation must not sit in a CASE over all metrics:\n%s", q)
+	}
 	// Series identity must match the frontend: ifIndex first, then pon_id, then
 	// name, so a stats row maps back to one plotted line.
 	for _, frag := range []string{"labels->>'ifIndex'", "labels->>'pon_id'", "labels->>'name'"} {
@@ -131,6 +143,43 @@ func TestBuildStatsQuery(t *testing.T) {
 	names, ok := args[1].([]string)
 	if !ok || len(names) != 2 || names[1] != "ifInErrors" {
 		t.Fatalf("metric csv split: got %#v", args[1])
+	}
+}
+
+// Grouping the point query on the labels jsonb made Postgres sort and compare
+// JSON for every row in the window (1712ms vs 871ms for one target over 7 days)
+// and emitted duplicate points when a single interface carried two label
+// variants ({"ifIndex":"19"} and {"name":"sfp-sfpplus1","ifIndex":"19"}).
+func TestBuildMetricsQueryGroupsOnSeriesIdentity(t *testing.T) {
+	q, _, err := buildMetricsQuery(MetricFilter{
+		TargetID: "f8bbf7d4-1e38-4739-943d-908fccd29602",
+		From:     time.Unix(1000, 0).UTC(),
+		To:       time.Unix(1000, 0).UTC().Add(7 * 24 * time.Hour),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(q, "GROUP BY target_id, metric, labels") {
+		t.Fatalf("must not group on the labels jsonb:\n%s", q)
+	}
+	if !strings.Contains(q, "labels->>'ifIndex'") {
+		t.Fatalf("group key must be the series identity:\n%s", q)
+	}
+	// The labels column has to come back as an aggregate to stay in the SELECT.
+	if !strings.Contains(q, "array_agg(labels ORDER BY ts DESC)") {
+		t.Fatalf("labels must be recovered by array_agg:\n%s", q)
+	}
+	if !strings.Contains(q, "PARTITION BY target_id, metric,") {
+		t.Fatalf("per-series cap must partition on the identity, not labels:\n%s", q)
+	}
+	// Integer bucket arithmetic: extract(epoch) is numeric, so dividing it by a
+	// bigint ran the whole window through numeric division. Same buckets, ~1.3x
+	// cheaper (verified 0 mismatches over 2.34M rows).
+	if !strings.Contains(q, "trunc(extract(epoch FROM ts))::bigint") {
+		t.Fatalf("bucket key must use integer division:\n%s", q)
+	}
+	if strings.Contains(q, "floor(extract(epoch FROM ts)") {
+		t.Fatalf("numeric floor division must be gone:\n%s", q)
 	}
 }
 

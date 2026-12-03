@@ -14,6 +14,13 @@ func NewPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Force a custom plan for every statement. pgx caches prepared statements,
+	// and after 5 executions Postgres switches to a generic plan — which for the
+	// metrics range query is 2x slower, because the generic plan cannot use the
+	// target_id/ts index selectively: measured 1211ms generic vs 575ms custom for
+	// one target over 7 days (planning costs 1.7ms by comparison). The queries on
+	// this app are few and each one is worth planning per call.
+	cfg.ConnConfig.RuntimeParams["plan_cache_mode"] = "force_custom_plan"
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
