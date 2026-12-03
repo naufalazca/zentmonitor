@@ -30,6 +30,9 @@ type Server struct {
 	DBHealth     func(context.Context) models.DBHealth
 	PollerHealth func(time.Time) poller.PollerHealth
 	HTTP         *httpMetrics
+	// LoginThrottle is the per-IP failed-login ladder. NewRouter creates one
+	// when nil so tests and callers do not have to wire it.
+	LoginThrottle *loginThrottle
 
 	// CompanyName and CompanyLogoPath are the report publisher identity. The
 	// logo path is where a superadmin upload writes; the file is served only
@@ -41,12 +44,18 @@ type Server struct {
 func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
-	r.Use(middleware.RealIP)
+	// realIP replaces middleware.RealIP: headers are honoured only from a
+	// trusted peer (nginx on loopback or a Cloudflare edge), so a remote client
+	// cannot reset its login ban by rotating X-Forwarded-For.
+	r.Use(realIP)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 	r.Use(corsDev)
 	if hm == nil {
 		hm = NewHTTPMetrics()
+	}
+	if s.LoginThrottle == nil {
+		s.LoginThrottle = newLoginThrottle()
 	}
 	// Placed before jwtAuth so rejected 401s are counted too.
 	r.Use(hm.middleware)
