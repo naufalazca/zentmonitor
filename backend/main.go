@@ -13,6 +13,9 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
+	// Embed the IANA zone database: the runtime image has no tzdata, so
+	// time.LoadLocation for a browser's zone would fail there.
+	_ "time/tzdata"
 
 	"zentmonitor/config"
 	"zentmonitor/controllers"

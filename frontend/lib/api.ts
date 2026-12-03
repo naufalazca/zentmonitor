@@ -414,9 +414,13 @@ export async function updateIncident(
 // triggers a browser download. A plain <a href> cannot carry the bearer token,
 // so the file is fetched here and saved from an object URL.
 export async function downloadIncidentPdf(id: string): Promise<void> {
+  // The server prints the report in this zone; without it a container with no
+  // TZ renders UTC, which is a different wall clock than the page shows.
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone ?? ""
+  const query = tz ? `?tz=${encodeURIComponent(tz)}` : ""
   const response = await sendRaw(
     "GET",
-    `/api/incidents/${encodeURIComponent(id)}/pdf`
+    `/api/incidents/${encodeURIComponent(id)}/pdf${query}`
   )
   const blob = await response.blob()
   const disposition = response.headers.get("Content-Disposition") ?? ""

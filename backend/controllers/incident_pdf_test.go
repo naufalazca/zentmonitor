@@ -11,14 +11,47 @@ import (
 // pdfFilename and formatDuration are the fragile, pure parts of the RFO report
 // layout, so they are tested without a database or a rendered PDF.
 func TestPdfFilename(t *testing.T) {
-	start := time.Date(2026, 12, 3, 5, 4, 5, 0, time.UTC)
-	got := pdfFilename("OLT Cempaka / Baru 01", start)
-	want := "rfo-OLT-Cempaka---Baru-01-20261203.pdf"
+	jakarta, err := time.LoadLocation("Asia/Jakarta")
+	if err != nil {
+		t.Fatalf("LoadLocation: %v", err)
+	}
+	// 18:30 UTC is already the next day in Jakarta, so the filename must follow
+	// the zone the report prints in, not UTC.
+	start := time.Date(2026, 12, 3, 18, 30, 0, 0, time.UTC)
+	got := pdfFilename("OLT Cempaka / Baru 01", start, jakarta)
+	want := "rfo-OLT-Cempaka---Baru-01-20261204.pdf"
 	if got != want {
 		t.Fatalf("pdfFilename = %q, want %q", got, want)
 	}
-	if empty := pdfFilename("", start); !strings.HasPrefix(empty, "rfo-device-") {
+	if empty := pdfFilename("", start, jakarta); !strings.HasPrefix(empty, "rfo-device-") {
 		t.Fatalf("empty target should fall back to device, got %q", empty)
+	}
+}
+
+// formatIDTime must print the timestamp in the zone it is given, since the
+// container's own local zone is UTC.
+func TestFormatIDTimeZone(t *testing.T) {
+	jakarta, err := time.LoadLocation("Asia/Jakarta")
+	if err != nil {
+		t.Fatalf("LoadLocation: %v", err)
+	}
+	start := time.Date(2026, 12, 3, 18, 56, 0, 0, time.UTC)
+	got := formatIDTime(start.In(jakarta))
+	want := "4 Desember 2026, 01:56 GMT+7"
+	if got != want {
+		t.Fatalf("formatIDTime = %q, want %q", got, want)
+	}
+}
+
+func TestDisplayLocation(t *testing.T) {
+	if loc := displayLocation("Asia/Jakarta"); loc.String() != "Asia/Jakarta" {
+		t.Fatalf("displayLocation = %v, want Asia/Jakarta", loc)
+	}
+	if loc := displayLocation("Not/AZone"); loc != time.Local {
+		t.Fatalf("unknown zone should fall back to local, got %v", loc)
+	}
+	if loc := displayLocation(""); loc != time.Local {
+		t.Fatalf("empty zone should fall back to local, got %v", loc)
 	}
 }
 
@@ -59,6 +92,7 @@ func TestBuildIncidentPDF(t *testing.T) {
 		Ongoing:  true,
 		Now:      start.Add(2 * time.Minute),
 		End:      start.Add(2 * time.Minute),
+		Loc:      time.UTC,
 		Summary: models.TargetAvailability{
 			AvailabilitySummary: models.AvailabilitySummary{DownSeconds: 30, DowntimePct: &pct},
 		},

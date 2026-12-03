@@ -43,6 +43,10 @@ func (s *Server) incidentPDF(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The report is read by an operator in their own zone, so render wall-clock
+	// times in the browser's IANA zone instead of the container's (usually UTC).
+	loc := displayLocation(r.URL.Query().Get("tz"))
+
 	now := time.Now().UTC()
 	end := now
 	ongoing := inc.EndedAt == nil
@@ -67,6 +71,7 @@ func (s *Server) incidentPDF(w http.ResponseWriter, r *http.Request) {
 		Ongoing:  ongoing,
 		Now:      now,
 		End:      end,
+		Loc:      loc,
 		Summary:  report,
 	})
 	if err != nil {
@@ -74,7 +79,7 @@ func (s *Server) incidentPDF(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	filename := pdfFilename(target.Name, inc.StartedAt)
+	filename := pdfFilename(target.Name, inc.StartedAt, loc)
 	w.Header().Set("Content-Type", "application/pdf")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
 	w.Header().Set("Cache-Control", "no-store")
@@ -102,7 +107,20 @@ type pdfReport struct {
 	Ongoing  bool
 	Now      time.Time
 	End      time.Time
+	Loc      *time.Location
 	Summary  models.TargetAvailability
+}
+
+// displayLocation resolves the zone the report should print in. An unknown or
+// missing zone falls back to the server's local zone, which keeps older links
+// working; the container has no tzdata, so that normally means UTC.
+func displayLocation(tz string) *time.Location {
+	if tz != "" {
+		if loc, err := time.LoadLocation(tz); err == nil {
+			return loc
+		}
+	}
+	return time.Local
 }
 
 // buildIncidentPDF lays out a clean one-page RFO report: brand header, a status
@@ -247,15 +265,15 @@ func buildIncidentPDF(rep pdfReport) ([]byte, error) {
 	if host == "" {
 		host = rep.Target.Name
 	}
-	endLabel := formatIDTime(rep.End.Local())
+	endLabel := formatIDTime(rep.End.In(rep.Loc))
 	if rep.Ongoing {
-		endLabel = "Masih berlangsung (per " + formatIDTime(rep.Now.Local()) + ")"
+		endLabel = "Masih berlangsung (per " + formatIDTime(rep.Now.In(rep.Loc)) + ")"
 	}
 
 	// Incident id leads the block, then a clean two-column detail grid.
 	yy = field(left, yy, "ID Insiden", rep.Incident.ID) + 3.5
 	row("Device", rep.Target.Name, "Host", host)
-	row("Mulai", formatIDTime(rep.Incident.StartedAt.Local()), "Akhir", endLabel)
+	row("Mulai", formatIDTime(rep.Incident.StartedAt.In(rep.Loc)), "Akhir", endLabel)
 
 	// --- Section: impact stat cards ---
 	yy += 3
@@ -417,7 +435,9 @@ func safeText(pdf *gofpdf.Fpdf, s string) string {
 	return pdf.UnicodeTranslatorFromDescriptor("")(s)
 }
 
-func pdfFilename(target string, start time.Time) string {
+// pdfFilename dates the file by the zone the report prints in, so a late-evening
+// incident does not land in a file named after yesterday.
+func pdfFilename(target string, start time.Time, loc *time.Location) string {
 	keep := make([]rune, 0, len(target))
 	for _, r := range target {
 		switch {
@@ -433,7 +453,7 @@ func pdfFilename(target string, start time.Time) string {
 	if slug == "" {
 		slug = "device"
 	}
-	return "rfo-" + slug + "-" + start.UTC().Format("20060102") + ".pdf"
+	return "rfo-" + slug + "-" + start.In(loc).Format("20060102") + ".pdf"
 }
 
 // formatDuration mirrors the UI's wording so the PDF reads the same as the
