@@ -29,26 +29,16 @@ import {
   type TargetAvailability,
 } from "@/lib/api"
 
-const DAYS = 30
-
-// Every device reads the same fixed window: the last 30 local days.
-// The backend buckets days in the browser's zone, so the grid cells and the
-// date labels below them are computed once, server-side.
+// Every device reads the same fixed window: this calendar month, from local
+// midnight on the 1st through now. Counting back 30 days would straddle into a
+// month the data has no claim on; the backend buckets days in the browser's
+// zone, so the grid cells and date labels are computed once, server-side.
 function reportRange() {
   const now = new Date()
-  const start = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate() - (DAYS - 1)
-  )
-  // A DST fall-back makes 30 local days span 30d+1h, which the API's 30-day
-  // cap rejects. Pull `from` forward in that rare case.
-  const maxSpan = DAYS * 24 * 3600_000
-  const from =
-    now.getTime() - start.getTime() > maxSpan
-      ? new Date(now.getTime() - maxSpan)
-      : start
-  return { from: from.toISOString(), to: now.toISOString() }
+  return {
+    from: new Date(now.getFullYear(), now.getMonth(), 1).toISOString(),
+    to: now.toISOString(),
+  }
 }
 
 function formatDate(value: string) {
@@ -160,7 +150,7 @@ function DayBars({ row }: { row: TargetAvailability }) {
   const gapDays = days.filter((day) => day.status === "unknown").length
   return (
     <div
-      aria-label={`${row.name}: ${days.length} hari terakhir, uptime ${formatPct(
+      aria-label={`${row.name}: ${days.length} hari, uptime ${formatPct(
         row.uptime_pct
       )}, ${downDays} hari down, ${gapDays} hari tanpa data`}
       className="mt-4"
@@ -246,7 +236,9 @@ function OutageList({
 
       {down.length === 0 ? (
         <p className="mt-1 text-xs text-muted-foreground">
-          Tidak ada downtime pada rentang ini.
+          {row.observed_seconds === 0
+            ? "Tidak ada data yang terekam pada rentang ini."
+            : "Tidak ada downtime pada rentang ini."}
         </p>
       ) : (
         <ul className="mt-2 space-y-1.5">
@@ -352,14 +344,27 @@ function DeviceCard({
           </p>
         </div>
         <div className="text-right">
-          <p
-            className={`font-mono text-xl leading-none font-semibold tabular-nums ${toneText[tone]}`}
-          >
-            {formatPct(row.uptime_pct)}
-          </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            {statusLabel(row.current_status)}
-          </p>
+          {row.observed_seconds === 0 ? (
+            <>
+              <p className="text-sm leading-none font-medium text-muted-foreground">
+                Tidak ada data
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Tidak ada sampel polling terekam
+              </p>
+            </>
+          ) : (
+            <>
+              <p
+                className={`font-mono text-xl leading-none font-semibold tabular-nums ${toneText[tone]}`}
+              >
+                {formatPct(row.uptime_pct)}
+              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                {statusLabel(row.current_status)}
+              </p>
+            </>
+          )}
         </div>
       </div>
 
@@ -454,7 +459,7 @@ function AvailabilityContent() {
             Muat ulang
           </Button>
         }
-        description={`Ketersediaan ${DAYS} hari terakhir per device, dihitung dari sampel polling icmp.up · zona waktu ${browserTimeZone()}.`}
+        description={`Ketersediaan bulan berjalan per device (sejak tanggal 1), dihitung dari sampel polling icmp.up · zona waktu ${browserTimeZone()}.`}
         title="Ketersediaan"
       />
       {error ? <Alert variant="destructive">{error}</Alert> : null}
@@ -508,8 +513,10 @@ function AvailabilityContent() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Legend />
             <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
-              {report?.days.length ?? 0} hari · {devices.length} device · total
-              down {formatDuration(report?.total.down_seconds ?? 0)}
+              {report?.days.length ?? 0} hari · {devices.length} device ·{" "}
+              {(report?.total.observed_seconds ?? 0) === 0
+                ? "tidak ada data terekam"
+                : `total down ${formatDuration(report?.total.down_seconds ?? 0)}`}
             </p>
           </div>
           <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">

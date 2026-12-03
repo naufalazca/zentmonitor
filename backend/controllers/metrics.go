@@ -84,10 +84,11 @@ func (s *Server) availableMetrics(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, list)
 }
 
-// availabilityRange is the maximum span the availability endpoint accepts,
-// matching the historic daily endpoint cap. Longer spans would scan more raw
-// icmp.up rows than the ranges this UI offers.
-const availabilityRange = 30 * 24 * time.Hour
+// availabilityRange is the maximum span the availability endpoint accepts.
+// The UI asks for the current calendar month: a 31-day month runs 1st 00:00
+// through the 31st 23:59, and a DST fall-back adds a real hour on top of that.
+// Longer spans would scan more raw icmp.up rows than the ranges this UI offers.
+const availabilityRange = 32 * 24 * time.Hour
 
 // availabilityMetrics returns a downtime breakdown over [from,to). Both bounds
 // are browser-local ISO-8601 timestamps with offset; they are normalized to UTC
@@ -141,7 +142,7 @@ func parseAvailabilityRange(rawFrom, rawTo string) (time.Time, time.Time, error)
 		return time.Time{}, time.Time{}, errors.New("to must be after from")
 	}
 	if to.Sub(from) > availabilityRange {
-		return time.Time{}, time.Time{}, errors.New("range exceeds 30 days")
+		return time.Time{}, time.Time{}, errors.New("range exceeds 32 days")
 	}
 	return from, to, nil
 }

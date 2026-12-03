@@ -43,13 +43,13 @@ func TestParseAvailabilityRange(t *testing.T) {
 		{name: "malformed from", from: "30-11-2026", to: "2026-11-30T06:00:00Z", wantErr: "invalid from"},
 		{name: "from equals to", from: "2026-11-30T00:00:00Z", to: "2026-11-30T00:00:00Z", wantErr: "after"},
 		{name: "to before from", from: "2026-11-30T06:00:00Z", to: "2026-11-30T00:00:00Z", wantErr: "after"},
-		{name: "range over 30 days", from: "2026-01-01T00:00:00Z", to: "2026-02-01T00:00:00Z", wantErr: "30 days"},
+		{name: "range over 32 days", from: "2026-01-01T00:00:00Z", to: "2026-02-03T00:00:00Z", wantErr: "32 days"},
 		{
-			name:     "exactly 30 days accepted",
+			name:     "full 31-day month accepted",
 			from:     "2026-01-01T00:00:00Z",
-			to:       "2026-01-31T00:00:00Z",
+			to:       "2026-02-01T00:00:00Z",
 			wantFrom: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
-			wantTo:   time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC),
+			wantTo:   time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC),
 		},
 	}
 	for _, tc := range tests {
