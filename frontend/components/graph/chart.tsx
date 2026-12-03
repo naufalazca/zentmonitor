@@ -693,11 +693,19 @@ function ChartCard({
                     trigger={hover ? "hover" : "click"}
                     wrapperStyle={{ outline: "none", zIndex: 20 }}
                   />
-                  {chart.series.map((series) => {
+                  {chart.series.map((series, index) => {
                     const color = seriesColor(series.metric)
                     return (
                       <Line
                         activeDot={{ r: 5, strokeWidth: 2, fill: color }}
+                        // Entrance: staggered 45ms per series (capped) with the
+                        // same decelerate curve as the bar-grow token, so every
+                        // chart in the grid shares one motion rhythm. Leaving
+                        // isAnimationActive unset keeps recharts' "auto" mode,
+                        // which disables the animation under reduced motion.
+                        animationBegin={Math.min(index * 45, 360)}
+                        animationDuration={900}
+                        animationEasing="cubic-bezier(0.16,1,0.3,1)"
                         connectNulls={false}
                         dataKey={series.key}
                         dot={false}
