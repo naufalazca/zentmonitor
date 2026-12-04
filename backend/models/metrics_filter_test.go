@@ -129,6 +129,15 @@ func TestBuildStatsQuery(t *testing.T) {
 	if strings.Contains(q, "CASE WHEN metric IN") {
 		t.Fatalf("rate derivation must not sit in a CASE over all metrics:\n%s", q)
 	}
+	// The aggregate must run over the same bucketed points the chart draws, not
+	// over raw rows. Raw rows put Max above the highest plotted point (2.02 vs
+	// 1.93 Gbps over 5 days) and Min at 0 bps for a dip the line never showed.
+	if !strings.Contains(q, "GROUP BY metric, series_id,\n				(trunc(extract(epoch FROM ts))::bigint") {
+		t.Fatalf("stats must aggregate bucketed points:\n%s", q)
+	}
+	if !strings.Contains(q, "array_agg(v ORDER BY ts DESC)") {
+		t.Fatalf("bucket representative must be the last sample:\n%s", q)
+	}
 	// Series identity must match the frontend: ifIndex first, then pon_id, then
 	// name, so a stats row maps back to one plotted line.
 	for _, frag := range []string{"labels->>'ifIndex'", "labels->>'pon_id'", "labels->>'name'"} {
@@ -139,6 +148,12 @@ func TestBuildStatsQuery(t *testing.T) {
 	// Stats must be grouped per series, never collapsed into one row.
 	if !strings.Contains(q, "GROUP BY metric, series_id") {
 		t.Fatalf("per-series grouping missing:\n%s", q)
+	}
+	// The bucket must be bound, and it must be the same bucket the point query
+	// uses — a different bucket re-introduces the mismatch between card and line.
+	bucket, ok := args[len(args)-1].(int64)
+	if !ok || bucket <= 0 {
+		t.Fatalf("bucket arg must be a positive trailing int64, got %#v", args[len(args)-1])
 	}
 	names, ok := args[1].([]string)
 	if !ok || len(names) != 2 || names[1] != "ifInErrors" {

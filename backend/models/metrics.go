@@ -1017,6 +1017,14 @@ func (s *DB) QueryStats(ctx context.Context, f MetricFilter) ([]SeriesStats, err
 // buildStatsQuery is split out from QueryStats so its SQL shape can be tested
 // without a database (the window functions and grouping are the fragile part).
 //
+// The aggregate runs over the SAME bucketed points buildMetricsQuery draws, not
+// over raw rows. Raw rows and the plotted line are different populations: over a
+// 5-day window at a 360s bucket the last sample in a bucket is the peak in only
+// 17% of buckets, so a raw-row Max (2.02 Gbps) sat above the highest point the
+// chart ever drew (1.93 Gbps) and a raw-row Min reported 0 bps for a dip the
+// line never showed. The card contradicted its own graph. At short ranges the
+// bucket is the poll interval, one sample per bucket, so the numbers stay exact.
+//
 // Only ifInErrors/ifOutErrors are raw cumulative counters that need a LAG rate.
 // The window clause used to sit on the whole query, which made Postgres sort and
 // buffer every partition in the window for all ~39 metrics: measured 1401ms for
@@ -1028,25 +1036,34 @@ func buildStatsQuery(f MetricFilter) (string, []any, error) {
 	if err != nil {
 		return "", nil, err
 	}
+	from, to := f.window()
+	bucketArg := fmt.Sprintf("$%d", len(args)+1)
+	args = append(args, effectiveBucket(from, to, f.BucketSeconds))
 	identity := seriesIdentityExpr()
 	query := fmt.Sprintf(`
 		SELECT metric, series_id,
 			min(v) AS min, max(v) AS max, avg(v) AS avg, count(*) AS count
 		FROM (
-			SELECT metric, %[1]s AS series_id, value AS v
-			FROM metrics
-			WHERE %[2]s AND metric NOT IN ('ifInErrors','ifOutErrors')
-			UNION ALL
-			SELECT metric, %[1]s AS series_id,
-				(CASE WHEN value >= lag(value) OVER w
-					THEN value - lag(value) OVER w ELSE value END)
-					/ NULLIF(extract(epoch FROM (ts - lag(ts) OVER w)), 0) AS v
-			FROM metrics
-			WHERE %[2]s AND metric IN ('ifInErrors','ifOutErrors')
-			WINDOW w AS (PARTITION BY target_id, metric, %[1]s ORDER BY ts)
-		) s
-		WHERE v IS NOT NULL
-		GROUP BY metric, series_id`, identity, where)
+			SELECT metric, series_id,
+				(array_agg(v ORDER BY ts DESC))[1] AS v
+			FROM (
+				SELECT metric, %[1]s AS series_id, ts, value AS v
+				FROM metrics
+				WHERE %[2]s AND metric NOT IN ('ifInErrors','ifOutErrors')
+				UNION ALL
+				SELECT metric, %[1]s AS series_id, ts,
+					(CASE WHEN value >= lag(value) OVER w
+						THEN value - lag(value) OVER w ELSE value END)
+						/ NULLIF(extract(epoch FROM (ts - lag(ts) OVER w)), 0) AS v
+				FROM metrics
+				WHERE %[2]s AND metric IN ('ifInErrors','ifOutErrors')
+				WINDOW w AS (PARTITION BY target_id, metric, %[1]s ORDER BY ts)
+			) s
+			WHERE v IS NOT NULL
+			GROUP BY metric, series_id,
+				(trunc(extract(epoch FROM ts))::bigint / GREATEST(%[3]s::bigint, 1))
+		) b
+		GROUP BY metric, series_id`, identity, where, bucketArg)
 	return query, args, nil
 }
 
