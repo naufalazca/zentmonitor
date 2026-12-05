@@ -1,12 +1,12 @@
 "use client"
 
 import { useRouter } from "next/navigation"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { ApiError, companyLogoUrl, login } from "@/lib/api"
+import { ApiError, companyLogoUrl, isLoggedIn, login } from "@/lib/api"
 
 // BrandMark shows the uploaded company logo, falling back to the Z tile when
 // none exists (the logo route 404s, which fires onError).
@@ -37,6 +37,11 @@ export default function LoginPage() {
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
 
+  // Already signed in? Skip the form. (Session lives in sessionStorage.)
+  useEffect(() => {
+    if (isLoggedIn()) router.replace("/dashboard")
+  }, [router])
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     if (busy) return
@@ -46,13 +51,17 @@ export default function LoginPage() {
       await login(username, password)
       router.replace("/dashboard")
     } catch (caught) {
-      setError(
-        caught instanceof ApiError && caught.status === 401
-          ? "Nama pengguna atau kata sandi salah."
-          : caught instanceof Error
-            ? caught.message
-            : "Login gagal."
-      )
+      if (caught instanceof ApiError) {
+        setError(
+          caught.status === 401
+            ? "Nama pengguna atau kata sandi salah."
+            : caught.message
+        )
+      } else {
+        // fetch() rejects with TypeError on network failure; the browser's
+        // message is English and technical, so speak the user's language.
+        setError("Tidak dapat terhubung ke server. Periksa koneksi Anda.")
+      }
       setBusy(false)
     }
   }
@@ -75,9 +84,6 @@ export default function LoginPage() {
         <h1 className="font-mono text-xl font-semibold tracking-tight">
           Masuk
         </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Masukkan kredensial untuk melanjutkan.
-        </p>
 
         <form className="mt-8 space-y-5" onSubmit={submit}>
           <div className="space-y-2">
@@ -103,7 +109,10 @@ export default function LoginPage() {
             />
           </div>
           {error ? (
-            <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            <p
+              aria-live="assertive"
+              className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+            >
               {error}
             </p>
           ) : null}

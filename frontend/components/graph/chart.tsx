@@ -234,7 +234,7 @@ export function freshnessLabel(ts: string | undefined, staleAfterMs: number) {
   const time = Date.parse(ts)
   if (!Number.isFinite(time)) return null
   const stale = Date.now() - time > staleAfterMs
-  return `${stale ? "Stale · " : "Diperbarui "}${formatDateTime(time)}`
+  return `${stale ? "Data lama · " : "Diperbarui "}${formatDateTime(time)}`
 }
 
 // Tooltip wants a fully unambiguous label: date, 24-hour clock, and the zone.
@@ -572,7 +572,7 @@ function ChartCard({
   }, [chart])
 
   return (
-    <Card className="min-w-0 transition-shadow hover:shadow-md">
+    <Card className="min-w-0">
       <CardHeader>
         <CardTitle>{name}</CardTitle>
         <CardDescription>

@@ -121,6 +121,13 @@ export function Graph() {
           setTargetId(first)
         }
       }
+      // A failed device switch must not leave the last device's points on
+      // screen labelled as this one's; clear before fetching the new device.
+      if (mode === "device") {
+        pointsRef.current = []
+        setPoints([])
+        setStats([])
+      }
       let groups = availableRef.current
       if (mode !== "points") {
         if (!targetIdRef.current) {
@@ -157,8 +164,14 @@ export function Graph() {
       setStale(false)
     } catch (reason) {
       if (id !== requestId.current) return
+      // fetch() rejects with TypeError on network failure; the browser's
+      // message is English and technical, so speak the user's language.
       setError(
-        reason instanceof Error ? reason.message : "Unable to load graph data"
+        reason instanceof TypeError
+          ? "Tidak dapat terhubung ke server. Periksa koneksi Anda."
+          : reason instanceof Error
+            ? reason.message
+            : "Tidak dapat memuat data metrik."
       )
       setStale(pointsRef.current.length > 0)
     } finally {
@@ -377,7 +390,7 @@ export function Graph() {
   const staleAfterMs = Math.max(range, 10 * 60 * 1000)
 
   const controls = (
-    <Card className="p-6 transition-shadow hover:shadow-sm">
+    <Card className="p-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div className="grid max-w-xl flex-1 gap-2 text-sm font-medium">
           <span id="graph-device-label">Device</span>
@@ -420,7 +433,7 @@ export function Graph() {
           rangeMs={range}
         />
       </div>
-      <fieldset className="mt-5">
+      <div className="mt-5">
         {availableGroups.some(({ group }) => group === "olt") && (
           <div className="mt-4 border-t pt-4">
             <label
@@ -508,9 +521,11 @@ export function Graph() {
           <div className="mt-4 grid gap-3 border-t pt-4 sm:grid-cols-2 lg:grid-cols-3">
             {healthStates.map(({ label, value, text, ts }) => {
               const ok = value === 1
+              // The value already spells the state; a badge beside it would
+              // say it twice.
               return (
                 <StatCard
-                  badge={ok ? "OK" : "Fail"}
+                  badge={text ? undefined : ok ? "OK" : "Fail"}
                   hint={freshnessLabel(ts, staleAfterMs)}
                   key={label}
                   label={label}
@@ -525,17 +540,17 @@ export function Graph() {
                 hint={freshnessLabel(reachablePoint?.ts, staleAfterMs)}
                 label="Terjangkau"
                 status={reachable ? "success" : "destructive"}
-                value={reachable ? "Terjangkau" : "Tidak terjangkau"}
+                value={reachable ? "Online" : "Offline"}
               />
             )}
           </div>
         )}
-        {!availableGroups.length && (
+        {!availableGroups.length && !error && (
           <p className="mt-3 text-sm text-muted-foreground">
             Tidak ada metrik untuk device ini.
           </p>
         )}
-      </fieldset>
+      </div>
     </Card>
   )
 
@@ -552,7 +567,7 @@ export function Graph() {
   )
 
   const chartsWidget = !charts.length ? (
-    oltCards.length > 0 || systemCards.length > 0 ? null : (
+    oltCards.length > 0 || systemCards.length > 0 ? null : error ? null : (
       <div className="grid gap-6 xl:grid-cols-2">
         <Card className="flex min-h-[260px] items-center justify-center px-5 text-center text-sm text-muted-foreground sm:min-h-[392px]">
           {loading

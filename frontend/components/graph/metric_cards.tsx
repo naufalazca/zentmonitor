@@ -1,13 +1,12 @@
 import { type Metric } from "@/lib/api"
 
-import { Card, Sparkline } from "./card"
+import { Card } from "./card"
 import { formatWithUnit, hiddenMetrics, makeChart } from "./chart"
 
 export type MetricCard = {
   key: string
   label: string
   text: string
-  spark: number[]
 }
 
 // Mirrors interface_graph's skipped gauges: link speed/state are not trends and
@@ -46,7 +45,6 @@ export function buildMetricCards(
       key: deviceName ? `${deviceName}|${base}` : base,
       label: deviceName ? `${deviceName} · ${series.label}` : series.label,
       text: last === null ? "—" : formatWithUnit(last, series.unit),
-      spark: values,
     }
   })
 }
@@ -63,9 +61,6 @@ export function MetricCardGrid({ cards }: { cards: MetricCard[] }) {
           <p className="font-mono text-2xl font-semibold tracking-tight tabular-nums">
             {card.text}
           </p>
-          {card.spark.length > 1 && (
-            <Sparkline className="h-8 w-full" values={card.spark} />
-          )}
         </Card>
       ))}
     </div>

@@ -1,6 +1,6 @@
 import { type Metric } from "@/lib/api"
 import { groupBy, toCharts, type ChartSpec } from "./chart"
-import { Card, Sparkline } from "./card"
+import { Card } from "./card"
 
 // ICMP latency / jitter / packet loss read faster as one number + trend than as
 // overlapping 4-line charts, so they render as stat cards (see buildSystemCards)
@@ -36,7 +36,6 @@ export type SystemCard = {
   label: string
   text: string
   status: Status | null
-  spark: number[]
   detail?: string
 }
 
@@ -53,14 +52,6 @@ function statusFor(bands: [number, number] | undefined, value: number | null) {
   if (value >= bands[1]) return "bad" as const
   if (value >= bands[0]) return "warn" as const
   return "good" as const
-}
-
-// Sorted series for one metric name (by timestamp), values only.
-function seriesOf(points: Metric[], metric: string) {
-  return points
-    .filter((p) => p.metric === metric)
-    .sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts))
-    .map((p) => p.value)
 }
 
 function latest(points: Metric[], metric: string): number | null {
@@ -84,8 +75,7 @@ function fmt(value: number | null, unit: string) {
 }
 
 export function buildSystemCards(points: Metric[]): SystemCard[] {
-  const avgSpark = seriesOf(points, "icmp.rtt_avg_ms")
-  const hasLatency = avgSpark.length > 0
+  const hasLatency = points.some((p) => p.metric === "icmp.rtt_avg_ms")
   if (!hasLatency && !points.some((p) => cardMetrics.has(p.metric))) return []
 
   // The poller writes rtt_avg_ms = 0 when no replies arrive, so 0 is not "fast"
@@ -107,7 +97,6 @@ export function buildSystemCards(points: Metric[]): SystemCard[] {
       label: "Latency",
       text: fmt(avg, "ms"),
       status: statusFor(thresholds.latency, avg),
-      spark: avgSpark,
       detail:
         min !== null && max !== null
           ? `min ${fmt(min, "ms")} · max ${fmt(max, "ms")}`
@@ -120,7 +109,6 @@ export function buildSystemCards(points: Metric[]): SystemCard[] {
       label: "Jitter",
       text: fmt(jitter, "ms"),
       status: statusFor(thresholds.jitter, jitter),
-      spark: seriesOf(points, "icmp.jitter_ms"),
     })
   }
   if (loss !== null) {
@@ -129,7 +117,6 @@ export function buildSystemCards(points: Metric[]): SystemCard[] {
       label: "Packet Loss",
       text: fmt(loss, "%"),
       status: statusFor(thresholds.loss, loss),
-      spark: seriesOf(points, "icmp.loss_pct"),
     })
   }
   return cards
@@ -164,19 +151,6 @@ export function SystemCardGrid({ cards }: { cards: SystemCard[] }) {
             <p className="font-mono text-2xl font-semibold tracking-tight tabular-nums">
               {card.text}
             </p>
-            {card.spark.length > 1 && (
-              <Sparkline
-                className="h-8 w-full"
-                stroke={
-                  card.status === "bad"
-                    ? "var(--destructive)"
-                    : card.status === "warn"
-                      ? "var(--color-warning)"
-                      : "var(--chart-1)"
-                }
-                values={card.spark}
-              />
-            )}
             {card.detail && (
               <p className="text-xs text-muted-foreground tabular-nums">
                 {card.detail}

@@ -37,3 +37,5 @@ frontend/.vite/
 .kilo/plans/*.tmp
 
 graphify-out/*
+
+.unslop-anything/*

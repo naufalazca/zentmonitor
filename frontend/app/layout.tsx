@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils"
 import type { Metadata } from "next"
 
 export const metadata: Metadata = {
-  title: "Dashboard | Zentmonitor",
+  title: "Zentmonitor",
   // Tab icon reuses the uploaded company logo (served unauthenticated).
   // No logo uploaded -> 404 -> browser shows no icon rather than branding.
   icons: { icon: companyLogoUrl() },
@@ -32,7 +32,7 @@ export default function RootLayout({
 }>) {
   return (
     <html
-      lang="en"
+      lang="id"
       suppressHydrationWarning
       className={cn(
         "dark",

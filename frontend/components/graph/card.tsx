@@ -62,19 +62,19 @@ const statusStyles: Record<
   { card: string; bar: string; badge: string; value: string }
 > = {
   success: {
-    card: "border-success/25 bg-success/[0.07] hover:bg-success/[0.12]",
+    card: "border-success/25 bg-success/[0.07]",
     bar: "bg-success",
     badge: "bg-success/15 text-success",
     value: "text-success",
   },
   destructive: {
-    card: "border-destructive/25 bg-destructive/[0.07] hover:bg-destructive/[0.12]",
+    card: "border-destructive/25 bg-destructive/[0.07]",
     bar: "bg-destructive",
     badge: "bg-destructive/15 text-destructive",
     value: "text-destructive",
   },
   warning: {
-    card: "border-warning/25 bg-warning/[0.07] hover:bg-warning/[0.12]",
+    card: "border-warning/25 bg-warning/[0.07]",
     bar: "bg-warning",
     badge: "bg-warning/15 text-warning",
     value: "text-warning",
@@ -107,7 +107,7 @@ function StatCard({
   return (
     <Card
       className={cn(
-        "relative overflow-hidden p-5 transition-all duration-200 hover:shadow-md",
+        "relative overflow-hidden p-5",
         s ? s.card : "bg-card/60",
         className
       )}
@@ -157,56 +157,11 @@ function StatCard({
   )
 }
 
-// Tiny trend line for stat cards. Non-interactive, no axes — just shape.
-function Sparkline({
-  values,
-  className,
-  stroke = "var(--chart-1)",
-}: {
-  values: number[]
-  className?: string
-  stroke?: string
-}) {
-  const clean = values.filter((value) => Number.isFinite(value))
-  if (clean.length < 2) return null
-  const min = Math.min(...clean)
-  const max = Math.max(...clean)
-  const span = max - min || 1
-  const width = 100
-  const height = 28
-  const points = clean
-    .map((value, index) => {
-      const x = (index / (clean.length - 1)) * width
-      const y = height - ((value - min) / span) * height
-      return `${x.toFixed(2)},${y.toFixed(2)}`
-    })
-    .join(" ")
-  return (
-    <svg
-      aria-hidden="true"
-      className={className}
-      preserveAspectRatio="none"
-      viewBox={`0 0 ${width} ${height}`}
-    >
-      <polyline
-        fill="none"
-        points={points}
-        stroke={stroke}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        strokeWidth={1.5}
-        vectorEffect="non-scaling-stroke"
-      />
-    </svg>
-  )
-}
-
 export {
   Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
-  Sparkline,
   StatCard,
 }
