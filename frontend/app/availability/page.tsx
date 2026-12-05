@@ -119,13 +119,29 @@ const toneDot: Record<Tone, string> = {
   muted: "bg-muted-foreground/50",
 }
 
-// Vertical gradient per tone keeps the strip readable on OLED dark surfaces
-// while giving each cell depth; the glow ring on down/warn stays for
-// greyscale and colorblind distinction.
-const barTone: Record<Tone, string> = {
-  up: "bg-gradient-to-b from-success to-success/45",
-  warn: "bg-gradient-to-b from-warning to-warning/45",
-  down: "bg-gradient-to-b from-destructive to-destructive/45",
+// Day cells are coloured by the day's uptime percentage, not by its on/off
+// verdict: one 2-minute blip in a 24 h day is 99.86 %, and painting it the same
+// red as a dead day made the strip useless. Five bands, worst to best.
+type Band = "crit" | "low" | "mid" | "good" | "best" | "muted"
+
+function pctBand(pct: number | null): Band {
+  if (pct === null) return "muted"
+  if (pct < 40) return "crit"
+  if (pct < 80) return "low"
+  if (pct < 90) return "mid"
+  if (pct < 95) return "good"
+  return "best"
+}
+
+// Vertical gradient per band keeps the strip readable on OLED dark surfaces
+// while giving each cell depth; the ring on the worst band keeps it legible in
+// greyscale and for colorblind vision.
+const barTone: Record<Band, string> = {
+  crit: "bg-gradient-to-b from-destructive to-destructive/45",
+  low: "bg-gradient-to-b from-warning to-warning/45",
+  mid: "bg-gradient-to-b from-warning-soft to-warning-soft/45",
+  good: "bg-gradient-to-b from-success-deep to-success-deep/45",
+  best: "bg-gradient-to-b from-success to-success/45",
   muted: "bg-gradient-to-b from-muted-foreground/30 to-muted-foreground/10",
 }
 
@@ -306,7 +322,7 @@ function DayBars({ row }: { row: TargetAvailability }) {
           </div>
         ) : null}
         {days.map((day, index) => {
-          const tone = toneOf(day.status)
+          const band = pctBand(day.uptime_pct)
           return (
             <div
               className={`min-w-0 flex-1 origin-bottom animate-[bar-grow_0.6s_cubic-bezier(0.16,1,0.3,1)_both]`}
@@ -314,14 +330,10 @@ function DayBars({ row }: { row: TargetAvailability }) {
               style={{ animationDelay: `${Math.min(index * 16, 560)}ms` }}
             >
               <div
-                className={`h-full origin-bottom rounded-[3px] transition-[transform,filter] duration-150 hover:scale-y-110 hover:brightness-125 ${barTone[tone]} ${
-                  // Shape, not just hue: a down day is taller-looking with a
-                  // bright outline so it survives greyscale and colorblind vision.
-                  tone === "down"
-                    ? "ring-1 ring-destructive ring-inset"
-                    : tone === "warn"
-                      ? "ring-1 ring-warning/60 ring-inset"
-                      : ""
+                className={`h-full origin-bottom rounded-[3px] transition-[transform,filter] duration-150 hover:scale-y-110 hover:brightness-125 ${barTone[band]} ${
+                  // Shape, not just hue: the worst band gets a bright outline so
+                  // it survives greyscale and colorblind vision.
+                  band === "crit" ? "ring-1 ring-destructive ring-inset" : ""
                 }`}
                 onMouseMove={(e) => moveTip(e, day)}
               />
@@ -343,10 +355,12 @@ function DayBars({ row }: { row: TargetAvailability }) {
 }
 
 function Legend() {
-  const items: { tone: Tone; label: string }[] = [
-    { tone: "up", label: "Up" },
-    { tone: "warn", label: "Terganggu" },
-    { tone: "down", label: "Down" },
+  const items: { tone: Band; label: string }[] = [
+    { tone: "crit", label: "< 40%" },
+    { tone: "low", label: "40\u201380%" },
+    { tone: "mid", label: "80\u201390%" },
+    { tone: "good", label: "90\u201395%" },
+    { tone: "best", label: "95\u2013100%" },
     { tone: "muted", label: "Tanpa data" },
   ]
   return (
