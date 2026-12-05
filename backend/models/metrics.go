@@ -397,6 +397,17 @@ func targetAvailabilityIn(t Target, raw []upSample, from, to time.Time, rangeSec
 	if loc == nil {
 		loc = time.UTC
 	}
+
+	// A device cannot be up/down before it exists. Clamp the range start to
+	// created_at so the leading gap before the device was polled is not
+	// charged to it as uptime (walkStatus backfills a leading up gap).
+	if !t.CreatedAt.IsZero() && t.CreatedAt.After(from) {
+		from = t.CreatedAt
+		if rangeSeconds > 0 {
+			rangeSeconds = int64(to.Sub(from) / time.Second)
+		}
+	}
+
 	samples := normalizeSamples(raw)
 	spans := walkStatus(samples, from, to, availabilityInterval(t))
 	var up, down time.Duration
@@ -756,16 +767,34 @@ func walkStatus(samples []upSample, from, to time.Time, interval time.Duration) 
 func suppressFlaps(spans []statusSpan) []statusSpan {
 	out := make([]statusSpan, 0, len(spans))
 	for _, s := range spans {
-		if s.status == "down" && s.end.Sub(s.start) < minOutageDuration {
-			s.status = "up"
-		}
 		if n := len(out); n > 0 && out[n-1].status == s.status && out[n-1].end.Equal(s.start) {
 			out[n-1].end = s.end
 			continue
 		}
 		out = append(out, s)
 	}
-	return out
+	// A down run shorter than the throttle is a blip, not an outage. The
+	// threshold must be applied to the coalesced run: a 4h outage sampled per
+	// minute is 240 sub-threshold spans, not 240 blips.
+	for i := range out {
+		if out[i].status == "down" && out[i].end.Sub(out[i].start) < minOutageDuration {
+			out[i].status = "up"
+		}
+	}
+	for i := range out {
+		if i > 0 && out[i].status == "up" && out[i-1].status == "up" && out[i-1].end.Equal(out[i].start) {
+			out[i-1].end = out[i].end
+			out[i].status = ""
+		}
+	}
+	compact := out[:0]
+	for _, s := range out {
+		if s.status == "" {
+			continue
+		}
+		compact = append(compact, s)
+	}
+	return compact
 }
 
 // availabilitySegments exposes only the down/unknown spans the UI lists,
