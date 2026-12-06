@@ -310,7 +310,6 @@ export async function fetchAvailableMetrics(
 export type AvailabilitySummary = {
   up_seconds: number
   down_seconds: number
-  unknown_seconds: number
   observed_seconds: number
   coverage_pct: number
   // Null when nothing was observed (no samples to judge downtime).
@@ -320,7 +319,7 @@ export type AvailabilitySummary = {
 }
 
 export type AvailabilitySegment = {
-  status: "down" | "unknown"
+  status: "down"
   // Local calendar day the span starts, already bucketed by the backend.
   date: string
   // UTC ISO-8601 bounds. Format in the browser's local zone for display.
@@ -339,7 +338,6 @@ export type AvailabilityDay = {
   date: string
   up_seconds: number
   down_seconds: number
-  unknown_seconds: number
   // Null when coverage is below the "observed" threshold.
   uptime_pct: number | null
   coverage_pct: number

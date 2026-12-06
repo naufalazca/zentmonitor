@@ -25,10 +25,15 @@
   --success-foreground: oklch(0.13 0.02 255);
   --warning: oklch(0.8 0.16 75);
   --warning-foreground: oklch(0.13 0.02 255);
-  --warning-soft: oklch(0.87 0.1 80);
-  --warning-soft-foreground: oklch(0.13 0.02 75);
-  --success-deep: oklch(0.52 0.14 150);
-  --success-deep-foreground: oklch(0.97 0.01 150);
+  /* Uptime bar scale: five flat steps that differ in lightness as well as hue,
+     so the bands stay distinguishable in greyscale and for colorblind vision.
+     Lightness rises with severity on the bad side, then the good side is a
+     darker teal vs a brighter green so 90% and 95% never blend. */
+  --uptime-crit: oklch(0.58 0.22 25);
+  --uptime-low: oklch(0.7 0.19 48);
+  --uptime-mid: oklch(0.83 0.17 82);
+  --uptime-good: oklch(0.62 0.13 170);
+  --uptime-best: oklch(0.86 0.2 145);
   --info: oklch(0.74 0.15 255);
   --info-foreground: oklch(0.13 0.02 255);
   --border: oklch(1 0 0 / 14%);
@@ -73,10 +78,11 @@
   --success-foreground: oklch(0.99 0.01 145);
   --warning: oklch(0.55 0.14 70);
   --warning-foreground: oklch(0.99 0.01 90);
-  --warning-soft: oklch(0.74 0.12 78);
-  --warning-soft-foreground: oklch(0.2 0.02 75);
-  --success-deep: oklch(0.42 0.12 150);
-  --success-deep-foreground: oklch(0.99 0.01 150);
+  --uptime-crit: oklch(0.5 0.21 27);
+  --uptime-low: oklch(0.56 0.19 48);
+  --uptime-mid: oklch(0.65 0.15 75);
+  --uptime-good: oklch(0.46 0.1 170);
+  --uptime-best: oklch(0.6 0.16 145);
   --info: oklch(0.55 0.16 255);
   --info-foreground: oklch(0.99 0.01 255);
   --border: oklch(0.16 0.02 260 / 14%);
@@ -125,10 +131,11 @@
   --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
-  --color-warning-soft: var(--warning-soft);
-  --color-warning-soft-foreground: var(--warning-soft-foreground);
-  --color-success-deep: var(--success-deep);
-  --color-success-deep-foreground: var(--success-deep-foreground);
+  --color-uptime-crit: var(--uptime-crit);
+  --color-uptime-low: var(--uptime-low);
+  --color-uptime-mid: var(--uptime-mid);
+  --color-uptime-good: var(--uptime-good);
+  --color-uptime-best: var(--uptime-best);
   --color-info: var(--info);
   --color-info-foreground: var(--info-foreground);
   --color-accent-foreground: var(--accent-foreground);

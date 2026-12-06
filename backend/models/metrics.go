@@ -185,9 +185,11 @@ const minOutageDuration = 5 * time.Minute
 // AvailabilitySummary is device-time: durations add up across devices, so the
 // aggregate is "seconds of one device being up/down", not an average of percents.
 type AvailabilitySummary struct {
-	UpSeconds       int64    `json:"up_seconds"`
-	DownSeconds     int64    `json:"down_seconds"`
-	UnknownSeconds  int64    `json:"unknown_seconds"`
+	UpSeconds   int64 `json:"up_seconds"`
+	DownSeconds int64 `json:"down_seconds"`
+	// UnknownSeconds is internal-only (the incident PDF's "Tidak Teramati");
+	// the API carries just up/down so the UI never prints a data gap.
+	UnknownSeconds  int64    `json:"-"`
 	ObservedSeconds int64    `json:"observed_seconds"`
 	CoveragePct     float64  `json:"coverage_pct"`
 	DowntimePct     *float64 `json:"downtime_pct"`
@@ -220,10 +222,11 @@ type AvailabilitySegment struct {
 // "unknown" (nothing observed), "up" (no down), "degraded" (some down, <= 5%),
 // or "down". The UI renders it as a cell without recomputing anything.
 type AvailabilityDay struct {
-	Date           string   `json:"date"`
-	UpSeconds      int64    `json:"up_seconds"`
-	DownSeconds    int64    `json:"down_seconds"`
-	UnknownSeconds int64    `json:"unknown_seconds"`
+	Date        string `json:"date"`
+	UpSeconds   int64  `json:"up_seconds"`
+	DownSeconds int64  `json:"down_seconds"`
+	// UnknownSeconds never leaves the server; a gap reads as null uptime_pct.
+	UnknownSeconds int64    `json:"-"`
 	CoveragePct    float64  `json:"coverage_pct"`
 	UptimePct      *float64 `json:"uptime_pct"`
 	Status         string   `json:"status"`
@@ -797,8 +800,9 @@ func suppressFlaps(spans []statusSpan) []statusSpan {
 	return compact
 }
 
-// availabilitySegments exposes only the down/unknown spans the UI lists,
-// merging adjacent same-status spans. Up spans stay in the summary only.
+// availabilitySegments exposes only the down spans the UI lists, merging
+// adjacent ones. Up and unknown spans stay in the summary/days only — a data
+// gap is not an outage, so it never reaches the outage list.
 // `to` marks the span that is still open at the range edge so the UI can say
 // "ongoing" instead of inventing a recovery.
 func availabilitySegments(spans []statusSpan, to time.Time, loc *time.Location) []AvailabilitySegment {
@@ -807,7 +811,7 @@ func availabilitySegments(spans []statusSpan, to time.Time, loc *time.Location) 
 	}
 	out := make([]AvailabilitySegment, 0)
 	for _, span := range spans {
-		if span.status == "up" {
+		if span.status != "down" {
 			continue
 		}
 		if n := len(out); n > 0 && out[n-1].Status == span.status && out[n-1].End.Equal(span.start) {

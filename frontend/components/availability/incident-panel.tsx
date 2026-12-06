@@ -45,7 +45,10 @@ export function IncidentPanel({
     return (
       <div className="mt-4 border-t border-border/60 pt-3 text-xs text-muted-foreground">
         RFO tersimpan.{" "}
-        <Link className="text-primary underline underline-offset-2" href="/incidents">
+        <Link
+          className="text-primary underline underline-offset-2"
+          href="/incidents"
+        >
           Lihat insiden
         </Link>
       </div>

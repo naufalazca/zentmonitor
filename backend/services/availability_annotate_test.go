@@ -20,7 +20,6 @@ func TestAnnotateSegments(t *testing.T) {
 		TargetID: "t1",
 		Segments: []models.AvailabilitySegment{
 			seg("down", t0, t0.Add(time.Hour)),
-			seg("unknown", t0.Add(time.Hour), t0.Add(2*time.Hour)),
 			seg("down", t0.Add(2*time.Hour), t0.Add(3*time.Hour)),
 		},
 	}}
@@ -51,11 +50,8 @@ func TestAnnotateSegments(t *testing.T) {
 	if got[0].RFO != "newer" || got[0].IncidentID == nil || *got[0].IncidentID != "new" {
 		t.Fatalf("segment 0 = %+v, want newest overlapping RFO", got[0])
 	}
-	if got[1].RFO != "" || got[1].IncidentID != nil {
-		t.Fatalf("unknown span must not carry an RFO: %+v", got[1])
-	}
-	if got[2].RFO != "still down" || got[2].IncidentID == nil || *got[2].IncidentID != "open" {
-		t.Fatalf("ongoing incident must match: %+v", got[2])
+	if got[1].RFO != "still down" || got[1].IncidentID == nil || *got[1].IncidentID != "open" {
+		t.Fatalf("ongoing incident must match: %+v", got[1])
 	}
 }
 

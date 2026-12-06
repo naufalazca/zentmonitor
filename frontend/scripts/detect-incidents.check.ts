@@ -37,7 +37,6 @@ function device(
     current_seconds: 3600,
     up_seconds: 0,
     down_seconds: 0,
-    unknown_seconds: 0,
     observed_seconds: 0,
     coverage_pct: 100,
     downtime_pct: 0,
@@ -56,7 +55,6 @@ function report(devices: AvailabilityReport["devices"]): AvailabilityReport {
     total: {
       up_seconds: 0,
       down_seconds: 0,
-      unknown_seconds: 0,
       observed_seconds: 0,
       coverage_pct: 100,
       downtime_pct: 0,
@@ -96,18 +94,12 @@ function report(devices: AvailabilityReport["devices"]): AvailabilityReport {
 // ongoing seg → endedAt null
 {
   const rows = detectIncidents(
-    report([device("1", [segment({ start: iso(-HOUR), end: iso(0), ongoing: true })])])
+    report([
+      device("1", [segment({ start: iso(-HOUR), end: iso(0), ongoing: true })]),
+    ])
   )
   assert.equal(rows[0].ongoing, true)
   assert.equal(rows[0].endedAt, null)
-}
-
-// unknown ignored
-{
-  const rows = detectIncidents(
-    report([device("1", [segment({ status: "unknown" })])])
-  )
-  assert.equal(rows.length, 0)
 }
 
 // newest first across devices

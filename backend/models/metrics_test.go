@@ -151,7 +151,6 @@ func TestAvailabilitySegments(t *testing.T) {
 			wantUp:   30 * min,
 			wantDown: 10 * min,
 			want: []AvailabilitySegment{
-				{Status: "unknown", Start: from, End: from.Add(20 * min)},
 				{Status: "down", Start: from.Add(20 * min), End: from.Add(30 * min)},
 			},
 		},
@@ -166,7 +165,6 @@ func TestAvailabilitySegments(t *testing.T) {
 			samples:  []upSample{sample(40*min, false)},
 			wantDown: 20 * min,
 			want: []AvailabilitySegment{
-				{Status: "unknown", Start: from, End: from.Add(40 * min)},
 				{Status: "down", Start: from.Add(40 * min), End: to},
 			},
 		},
@@ -177,7 +175,6 @@ func TestAvailabilitySegments(t *testing.T) {
 			wantDown: 20 * min,
 			want: []AvailabilitySegment{
 				{Status: "down", Start: from.Add(15 * min), End: from.Add(35 * min)},
-				{Status: "unknown", Start: from.Add(35 * min), End: to},
 			},
 		},
 		{
@@ -190,9 +187,7 @@ func TestAvailabilitySegments(t *testing.T) {
 			name:    "gap over 2x interval goes unknown",
 			samples: []upSample{sample(0, true), sample(40*min, true)},
 			wantUp:  40 * min,
-			want: []AvailabilitySegment{
-				{Status: "unknown", Start: from.Add(20 * min), End: from.Add(40 * min)},
-			},
+			want: nil,
 		},
 		{
 			name:    "last up sample extends to range end",
@@ -206,7 +201,6 @@ func TestAvailabilitySegments(t *testing.T) {
 			wantDown: 20 * min,
 			want: []AvailabilitySegment{
 				{Status: "down", Start: from, End: from.Add(20 * min)},
-				{Status: "unknown", Start: from.Add(20 * min), End: to},
 			},
 		},
 		{
@@ -224,9 +218,7 @@ func TestAvailabilitySegments(t *testing.T) {
 			name:    "down shorter than 5 minutes is suppressed",
 			samples: []upSample{sample(20*min, false), sample(24*min, true)},
 			wantUp:  40 * min,
-			want: []AvailabilitySegment{
-				{Status: "unknown", Start: from, End: from.Add(20 * min)},
-			},
+			want: nil,
 		},
 		{
 			name:     "down of exactly 5 minutes is an outage",
@@ -234,16 +226,13 @@ func TestAvailabilitySegments(t *testing.T) {
 			wantUp:   35 * min,
 			wantDown: 5 * min,
 			want: []AvailabilitySegment{
-				{Status: "unknown", Start: from, End: from.Add(20 * min)},
 				{Status: "down", Start: from.Add(20 * min), End: from.Add(25 * min)},
 			},
 		},
 		{
 			name:    "no samples is fully unknown",
 			samples: nil,
-			want: []AvailabilitySegment{
-				{Status: "unknown", Start: from, End: to},
-			},
+			want: nil,
 		},
 	}
 	for _, tc := range tests {
@@ -274,7 +263,9 @@ func TestAvailabilitySegments(t *testing.T) {
 	}
 }
 
-// Segments must add up to the summary durations so the list and bar agree.
+// Down segments must add up to the summary downtime so the list and bar agree.
+// Unknown spans are no longer exposed (a gap is not an outage), so only down
+// is summed here.
 func TestAvailabilitySegmentsMatchSummary(t *testing.T) {
 	from := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	to := from.Add(2 * time.Hour)
@@ -285,21 +276,16 @@ func TestAvailabilitySegmentsMatchSummary(t *testing.T) {
 		{ts: from.Add(30 * time.Minute), up: true},
 		{ts: from.Add(90 * time.Minute), up: false},
 	})
-	up, down := segmentStatus(samples, from, to, interval)
-	var segDown, segUnknown time.Duration
+	_, down := segmentStatus(samples, from, to, interval)
+	var segDown time.Duration
 	for _, seg := range availabilitySegments(walkStatus(samples, from, to, interval), to, time.UTC) {
-		d := seg.End.Sub(seg.Start)
-		if seg.Status == "down" {
-			segDown += d
-		} else {
-			segUnknown += d
+		if seg.Status != "down" {
+			t.Fatalf("segment status = %q, want only down", seg.Status)
 		}
+		segDown += seg.End.Sub(seg.Start)
 	}
 	if segDown != down {
 		t.Fatalf("segment down=%v, summary down=%v", segDown, down)
-	}
-	if segUnknown != to.Sub(from)-up-down {
-		t.Fatalf("segment unknown=%v, expected %v", segUnknown, to.Sub(from)-up-down)
 	}
 }
 
