@@ -279,7 +279,7 @@ other vendors' scripts later. Create a credential, then a target:
 ```bash
 curl -H "Authorization: Bearer $TOKEN" -X POST localhost:8080/api/olt-credentials \
   -H 'Content-Type: application/json' \
-  -d '{"name":"olt-1","kind":"cdata","host":"160.25.54.18","port":1005,"username":"hermes","password":"hermes"}'
+  -d '{"name":"olt-1","kind":"cdata","host":"160.25.54.xx","port":10xx,"username":"xxxxxxs","password":"xxxxx"}'
 
 curl -H "Authorization: Bearer $TOKEN" -X POST localhost:8080/api/targets \
   -H 'Content-Type: application/json' -d '{
