@@ -23,10 +23,11 @@ backend/
   poller/                scheduler + worker pool + collectors (icmp/snmp/script)
   snmpoid/               per-vendor SNMP OID profiles (mikrotik/, ...)
   migrations/            goose SQL (embedded)
-  scripts/               example Python collector
+  scripts/               example Python collector + olt_cdata/
   tools/snmpdump/        SNMP walk/debug helper
 frontend/                Next.js app (static export, served by the Go binary)
 deployments/             docker-compose + Dockerfile
+notes/backend/           operational notes (TimescaleDB, GeoIP, ...)
 ```
 
 Layering (explicit MVC, no view since this is a JSON backend):
@@ -75,6 +76,13 @@ The DSN is assembled from individual vars (no hand-written URL needed):
 | `JWT_SECRET` | — | signs login tokens; required when `APP_ENV=production` (dev falls back to a random secret that resets sessions on restart) |
 | `AUTH_USERNAME` | `admin` | username of the first superadmin, seeded only when the users table is empty |
 | `AUTH_PASSWORD` | — | password of the seeded superadmin; change after first login |
+| `PYTHON_BIN` | OS default | interpreter for `script` collectors (`python3` in the image) |
+| `GEOIP_DB_PATH` | — | local IPinfo Lite MMDB; empty disables ASN/country lookup on targets |
+| `GEOIP_AUTO_UPDATE` | `true` | download a fresh MMDB every `GEOIP_UPDATE_INTERVAL` hours (needs `IPINFO_TOKEN`) |
+| `GEOIP_UPDATE_INTERVAL` | `24` | hours between MMDB refreshes |
+| `IPINFO_TOKEN` | — | free IPinfo token; without it auto-update is off |
+| `COMPANY_NAME` | `PT. Mampang Daya Saba` | publisher name on RFO PDFs |
+| `COMPANY_LOGO` | `/data/logo/company.png` | logo path for RFO PDFs; uploaded via `POST /api/settings/logo` |
 
 ## Docker
 
@@ -95,6 +103,15 @@ Compose fails to start when `DB_PASSWORD`, `AUTH_USERNAME` or `AUTH_PASSWORD` is
 unset (fail-fast `:?` interpolation). The bundled compose sets `APP_ENV=production`,
 so the server also refuses to start without `JWT_SECRET`. The `AUTH_*` pair only
 seeds the first superadmin; manage further users via `/api/users`.
+
+Compose-only knobs (all optional) live in the same `.env`: `SERVER_IMAGE`,
+`TSDB_IMAGE`, `DB_USER`, `DB_NAME`, `DB_HOST_PORT` (host port for psql, bound to
+`127.0.0.1` only), `HTTP_PORT`, `PGDATA_PATH` (host path → bind mount for
+`pgdata`; empty = named volume), `GEOIP_*` / `IPINFO_TOKEN` / `GEOIP_PATH`,
+`COMPANY_NAME` / `COMPANY_LOGO` / `LOGO_PATH`, and the NetBird pair below. The
+`timescaledb` container is tuned via `TS_TUNE_MEMORY`/`TS_TUNE_NUM_CPUS` plus
+`-c` overrides, so it stays sized for the 2 GB container limit rather than the
+host's RAM.
 
 Production: set `SERVER_IMAGE` to the GHCR image, then `docker compose pull &&
 docker compose up -d` (still inside `deployments/`).
@@ -135,7 +152,8 @@ this peer to the ports the poller uses; ICMP needs its own allow rule, so a fail
 
 The frontend calls the API same-origin by default. `NEXT_PUBLIC_API_BASE_URL` is
 a build-time value baked into the image: empty (default) means relative `/api`,
-so changing it requires rebuilding the image.
+so changing it requires rebuilding the image. (Dev without the env var falls
+back to `http://localhost:8080`.)
 
 DB tidak diekspos publik; untuk admin/psql akses lewat `127.0.0.1:5433`
 (SSH tunnel). Detail production (aaPanel, retention, backup) lihat
@@ -149,15 +167,26 @@ DB tidak diekspos publik; untuk admin/psql akses lewat `127.0.0.1:5433`
 | POST | `/api/login` | exchange `{username,password}` for a JWT (200 / 401) |
 | GET/POST | `/api/targets` | list / create targets (create: superadmin, manager) |
 | GET/PUT/DELETE | `/api/targets/{id}` | read / update (superadmin, manager) / delete (superadmin) |
-| GET | `/api/metrics?target_id=&metric=&from=&to=&limit=&bucket_seconds=` | time-series (RFC3339 times; `bucket_seconds` 60/300/600, response header `X-Effective-Bucket-Seconds` reports the bucket actually used) |
+| GET | `/api/metrics?target_id=&metric=&from=&to=&limit=&bucket_seconds=` | time-series as `{points, stats}` (RFC3339 times; `bucket_seconds` 60/300/600, response header `X-Effective-Bucket-Seconds` reports the bucket actually used; `target_id` required unless the caller is a corporate-scoped client) |
 | GET | `/api/metrics/latest?target_id=` | latest value per metric |
-| GET | `/api/monitoring` | server/database/poller health snapshot (always 200) |
+| GET | `/api/metrics/available?target_id=` | metrics grouped for the sensor board (system/cpu/memory/interfaces/health/olt/other) |
+| GET | `/api/metrics/availability?from=&to=&tz=` | per-device uptime breakdown (max 32 days, clamped to now; `tz` IANA zone for day buckets) |
+| GET | `/api/monitoring` | server/database/poller health snapshot (always 200; superadmin only) |
 | GET/POST | `/api/olt-credentials` | list / create OLT credentials (superadmin, manager) |
 | GET/PUT/DELETE | `/api/olt-credentials/{id}` | read / update / delete (delete: superadmin) |
+| GET | `/api/incidents?from=&to=` | incidents overlapping the window (superadmin, manager) |
+| POST | `/api/incidents` | create an operator RFO incident (superadmin, manager) |
+| PUT | `/api/incidents/{id}` | update times/RFO, including closing an ongoing outage (superadmin, manager) |
+| GET | `/api/incidents/{id}/pdf?tz=` | one-page RFO report PDF (superadmin, manager) |
+| GET | `/api/settings/company` | publisher name + logo availability |
+| POST | `/api/settings/logo` | upload PNG/JPEG logo, max 5 MB (superadmin) |
+| GET/PUT | `/api/page-layouts/{page}` | per-user widget layout for `dashboard` (superadmin may pass `?user_id=`; save is superadmin only) |
+| POST | `/api/discover` | one-shot SNMP discovery (superadmin, manager); always 200, `ok:false` on failure |
 | GET/POST/DELETE | `/api/users` | user management (superadmin only) |
-| GET/POST/DELETE | `/api/corporates` | corporate management (superadmin only) |
+| GET/POST/PUT/DELETE | `/api/corporates` | corporate management (list: manager; writes: superadmin) |
 
-Every `/api` route except `/api/login` requires `Authorization: Bearer <token>`;
+Every `/api` route except `/api/login` and `/api/settings/logo` requires
+`Authorization: Bearer <token>`;
 `/healthz` and the static UI stay public. Roles: `superadmin` (full access),
 `manager` (create/read/update, no delete), `client` (read-only, scoped to its
 `corporate_id`). The browser stores the token in `sessionStorage` and sends it on
@@ -171,12 +200,17 @@ TOKEN=$(curl -s -X POST localhost:8080/api/login \
 curl -H "Authorization: Bearer $TOKEN" localhost:8080/api/targets    # 200
 ```
 
+Only `Bearer` is accepted; `-u admin:pass` (Basic) returns 401. Failed logins
+are rate-limited per client IP: 3 failures → 5 min ban, then 15 min, then
+60 min, then permanent (cleared by a restart).
+
 Create an ICMP target.
 
 ```bash
-curl -u admin:change-me -X POST localhost:8080/api/targets -H 'Content-Type: application/json' -d '{
+curl -H "Authorization: Bearer $TOKEN" -X POST localhost:8080/api/targets \
+  -H 'Content-Type: application/json' -d '{
   "name":"loopback","kind":"icmp","config":{"host":"127.0.0.1","count":4},
-  "interval_seconds":5,"timeout_seconds":5
+  "interval_seconds":300,"timeout_seconds":5
 }'
 ```
 
@@ -195,19 +229,36 @@ SNMP target (v2c, generic OIDs):
 }}
 ```
 
+SNMP target using a vendor profile and a group/interface selection:
+
+```json
+{"name":"router","kind":"snmp","config":{
+  "host":"10.0.0.2","version":"2c","community":"public","profile":"mikrotik",
+  "groups":["system","health"],"interfaces":["1","2"],
+  "interface_labels":{"1":"uplink","2":"lan"}
+}}
+```
+
 ## Collectors
 
-- **icmp** — `config: {host, count}` → `icmp.rtt_ms`, `icmp.loss_pct`. Runs in
-  pro-bing unprivileged (UDP) mode so it does not need `CAP_NET_RAW`/admin.
-  On Windows raw ICMP needs elevated privileges; the unprivileged default avoids
-  that.
-- **snmp** — `config: {host, port, version, community, profile?, oids?}`.
+- **icmp** — `config: {host, count?, size?, privileged?, ipv6?, source?, ttl?}` →
+  `icmp.rtt_avg_ms`, `icmp.rtt_min_ms`, `icmp.rtt_max_ms`, `icmp.rtt_stddev_ms`,
+  `icmp.jitter_ms`, `icmp.loss_pct`, `icmp.up`. Runs in pro-bing unprivileged
+  (UDP) mode so it does not need `CAP_NET_RAW`/admin; on Windows it falls back
+  to a raw socket automatically. A round with 100% loss is retried once with 2
+  packets before `icmp.up=0` is recorded, so one blip does not become an outage.
+  `icmp.up` is the source of the availability report.
+- **snmp** — `config: {host, port, version, community, profile?, oids?, groups?, interfaces?, interface_labels?}`.
   v1/v2c supported; v3 not yet. Either give explicit `oids:[{name,oid}]`, or set
   `profile` (e.g. `"mikrotik"`) to use a per-vendor OID set from
-  `backend/snmpoid/<vendor>/profile.json`. Profile entries with `walk:true`
-  emit one metric per interface index (label `ifIndex`). Each vendor's `.mib`
-  is kept next to its profile for reference; the poller does not parse raw
-  ASN.1.
+  `backend/snmpoid/<vendor>/profile.json` (plus generic OIDs from
+  `snmpoid/oids.json`). `groups` narrows to system/cpu/memory/interfaces/health
+  (empty = all); `interfaces` is an ifIndex allowlist (empty = none polled) and
+  `interface_labels` gives them friendly names. Profile entries with
+  `walk:true` emit one metric per interface index (label `ifIndex`). Each
+  vendor's `.mib` is kept next to its profile for reference; the poller does
+  not parse raw ASN.1. `POST /api/discover` probes a host and returns vendor,
+  groups and interface list, so the UI can fill this config.
 - **script** — `config: {path, args:[], env:{}, credential_id?}`. Runs
   `python <path> ...` (override interpreter with `PYTHON_BIN`). Must print
   `{"metrics":[{"metric":..,"value":..,"labels":{..}}]}` to stdout.
@@ -222,14 +273,15 @@ subprocess as env (`OLT_HOST`, `OLT_PORT`, `OLT_USER`, `OLT_PASS`), overriding
 any `config.env` with the same keys. `OLT_TIMEOUT` (default 10s) bounds a single
 HTTP call and must stay below the target's `timeout_seconds`.
 
-Create a credential, then a target:
+Credentials also carry a `kind` (default `cdata`) so the same table can drive
+other vendors' scripts later. Create a credential, then a target:
 
 ```bash
-curl -u admin:change-me -X POST localhost:8080/api/olt-credentials \
+curl -H "Authorization: Bearer $TOKEN" -X POST localhost:8080/api/olt-credentials \
   -H 'Content-Type: application/json' \
-  -d '{"name":"olt-1","host":"160.25.54.18","port":1005,"username":"hermes","password":"hermes"}'
+  -d '{"name":"olt-1","kind":"cdata","host":"160.25.54.18","port":1005,"username":"hermes","password":"hermes"}'
 
-curl -u admin:change-me -X POST localhost:8080/api/targets \
+curl -H "Authorization: Bearer $TOKEN" -X POST localhost:8080/api/targets \
   -H 'Content-Type: application/json' -d '{
   "name":"OLT-CDATA","kind":"script",
   "config":{"path":"/scripts/olt_cdata/cdata.py","credential_id":"<uuid>"},
@@ -247,22 +299,58 @@ Use `timeout_seconds` well above `OLT_TIMEOUT`: the ONU/optical lists paginate
 
 Passwords are stored as plaintext (same trust model as the SNMP community
 string) and are never returned by the API. The Python client connects directly
-to the OLT, not to the database.
+to the OLT, not to the database. The poller also passes `OLT_KIND` from the
+credential.
+
+## Incidents (RFO)
+
+Operator-recorded outages live in `incidents` and are independent of the
+polling-derived availability segments: the operator owns the times and the
+free-text reason (`rfo`). `ended_at` stays `NULL` while the outage is ongoing.
+List/create/update are superadmin/manager only; the list takes the same
+`from`/`to` (RFC3339, max 32 days) as the availability endpoint and returns any
+incident overlapping the window. The availability response annotates each down
+segment with the overlapping incident, so the UI merges outages and RFOs into
+one row. `GET /api/incidents/{id}/pdf?tz=` renders a one-page report (company
+header + uploaded logo, status, metadata, impact stats, RFO note); an ongoing
+incident is labelled as such and measured to `now`.
+
+## GeoIP
+
+On create/update the backend looks up the target's IP in a local IPinfo Lite
+MMDB and stores ASN and country (`ip_asn`, `as_name`, `as_domain`,
+`country_code`, `country`); hostnames are skipped. With `IPINFO_TOKEN` set, the
+server downloads a fresh MMDB every `GEOIP_UPDATE_INTERVAL` hours and swaps it
+atomically, so a bad download never disables lookups.
+
+## Frontend
+
+Static Next.js export (`output: "export"`) served by the Go binary. Pages:
+`/login`, `/dashboard` (widget board), `/devices`, `/sensor`, `/availability`,
+`/incidents`, `/credentials`, `/users`, `/corporates`, `/monitoring`,
+`/settings`. The dashboard is a per-user widget board (stats, devices, health,
+graph, card) saved via `/api/page-layouts/dashboard`; only a superadmin can
+edit or arrange another user's layout. Auth-gating in the UI is client-side
+only (`AuthGuard` + `sessionStorage`); the API is the security boundary.
 
 ## Notes / TODO
 
-- Retention/compression policies and alerting are deferred. Auth is per-user JWT
-  with three RBAC roles; there is no password-change endpoint yet (rotate a
-  user by deleting and re-creating it).
+- There is no retention policy: `metrics` is never trimmed, and alerting is
+  deferred too. Compression runs after 2 days on 1-day chunks (~3 raw days,
+  then columnar). Storage sizing detail in
+  `notes/backend/timescaledb-not-installed-in-development.md`.
+- Auth is per-user JWT (24h) with three RBAC roles; there is no
+  password-change endpoint yet (rotate a user by deleting and re-creating it).
 - The frontend is a static export; switching to SSR/server actions means a
   different runtime (e.g. a separate standalone server) instead of this binary.
 - `metrics` becomes a TimescaleDB hypertable when the extension is available;
   otherwise it stays a plain Postgres table (same migration works on both).
+  Compression/chunk settings are no-ops on plain Postgres.
 - `/api/monitoring` (UI at `/monitoring`) reports HTTP/runtime load, request and
   error rates, database health and poller freshness. Metrics are in-memory and
   reset on restart. It always answers 200 with `status: "ok" | "degraded"`; the
   poller is degraded until it has completed a poll and whenever no target has
-  polled within `max(2×interval, 2m)`.
+  polled within `max(2×interval, 2m)`. Superadmin only.
 - Migration files use a sequential prefix (`00001_...`); add new ones with
   `goose create <name> sql` if the goose CLI is installed, or follow the same
   numbering.
