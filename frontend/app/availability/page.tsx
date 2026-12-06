@@ -96,6 +96,24 @@ function segmentWindow(segment: AvailabilitySegment) {
   return `${formatSegmentTime(segment.start)} – ${formatSegmentTime(segment.end)}`
 }
 
+// Day buckets and segment dates are already keyed to the browser's local
+// calendar; the outage section only reports today, so build the same key.
+function localDateKey(value: Date) {
+  return `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, "0")}-${String(value.getDate()).padStart(2, "0")}`
+}
+
+// Seconds of a segment that fall inside [start, end), so a span crossing
+// midnight only counts today's share.
+function overlapSeconds(
+  segment: AvailabilitySegment,
+  start: Date,
+  end: Date
+) {
+  const from = Math.max(new Date(segment.start).getTime(), start.getTime())
+  const to = Math.min(new Date(segment.end).getTime(), end.getTime())
+  return Math.max(0, Math.round((to - from) / 1000))
+}
+
 type Tone = "up" | "warn" | "down" | "muted"
 
 const toneOf = (status: string): Tone => {
@@ -395,9 +413,9 @@ function PulsingDot({ className }: { className: string }) {
   )
 }
 
-// OutageList lists actual down spans with the RFO the backend joined onto them.
-// Data gaps are not outages: they collapse into one footer line that points at
-// the "Tanpa data" column, instead of a row each that buries the real downtime.
+// OutageList shows today's up/down totals plus the individual down spans that
+// overlap today, with the RFO the backend joined onto them. Data gaps are not
+// outages, so they aren't listed here at all.
 function OutageList({
   row,
   editable,
@@ -407,24 +425,39 @@ function OutageList({
   editable: boolean
   onRecord: (segment: AvailabilitySegment) => void
 }) {
-  const down = row.segments.filter((segment) => segment.status === "down")
-  const gaps = row.segments.length - down.length
+  // The card's summary covers the whole month; this list only reports today
+  // (browser-local). Filter by overlap, not by start date: a span that began
+  // yesterday but is still open today is today's downtime.
+  const now = new Date()
+  const today = localDateKey(now)
+  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+  const dayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+  const todays = row.segments.filter(
+    (segment) =>
+      new Date(segment.end) > dayStart && new Date(segment.start) < dayEnd
+  )
+  const down = todays.filter((segment) => segment.status === "down")
+  // Totals come from the backend's today bucket, so they agree with the
+  // strip's last cell; missing coverage simply reads as zero, not an error.
+  const todayBucket = row.days.find((day) => day.date === today)
   return (
     <div className="mt-4 border-t border-border/60 pt-3">
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-xs font-medium text-muted-foreground">Gangguan</p>
-        <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
-          {down.length === 0 ? "tidak ada" : `${down.length} kejadian`}
-        </p>
-      </div>
+      <dl className="flex flex-wrap items-baseline gap-x-5 gap-y-1 text-xs">
+        <div className="flex items-baseline gap-1.5">
+          <dt className="text-muted-foreground">Total Uptime</dt>
+          <dd className="font-mono text-success tabular-nums">
+            {formatDuration(todayBucket?.up_seconds ?? 0)}
+          </dd>
+        </div>
+        <div className="flex items-baseline gap-1.5">
+          <dt className="text-muted-foreground">Total Down</dt>
+          <dd className="font-mono text-destructive tabular-nums">
+            {formatDuration(todayBucket?.down_seconds ?? 0)}
+          </dd>
+        </div>
+      </dl>
 
-      {down.length === 0 ? (
-        <p className="mt-1 text-xs text-muted-foreground">
-          {row.observed_seconds === 0
-            ? "Tidak ada data yang terekam pada rentang ini."
-            : "Tidak ada downtime pada rentang ini."}
-        </p>
-      ) : (
+      {down.length > 0 ? (
         <ul className="mt-2 space-y-1.5">
           {down.map((segment, index) => (
             <li
@@ -447,7 +480,7 @@ function OutageList({
                   ) : null}
                 </span>
                 <span className="font-mono text-[11px] text-destructive tabular-nums">
-                  {formatDuration(segment.duration_seconds)}
+                  {formatDuration(overlapSeconds(segment, dayStart, dayEnd))}
                 </span>
               </div>
               <time
@@ -474,13 +507,6 @@ function OutageList({
             </li>
           ))}
         </ul>
-      )}
-
-      {gaps > 0 ? (
-        <p className="mt-2 text-[11px] text-muted-foreground">
-          {gaps} celah data · {formatDuration(row.unknown_seconds)} tanpa sampel
-          polling, bukan downtime.
-        </p>
       ) : null}
     </div>
   )
