@@ -12,7 +12,7 @@ import { companyLogoUrl, logout } from "@/lib/api"
 const PAGE_TITLES: Record<string, string> = {
   dashboard: "Dashboard",
   devices: "Device",
-  metrics: "Metrik",
+  sensor: "Sensor",
   monitoring: "Monitoring",
   credentials: "Kredensial",
   users: "Pengguna",

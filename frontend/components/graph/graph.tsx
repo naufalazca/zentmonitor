@@ -152,7 +152,7 @@ export function Graph() {
           ? "Tidak dapat terhubung ke server. Periksa koneksi Anda."
           : reason instanceof Error
             ? reason.message
-            : "Tidak dapat memuat data metrik."
+            : "Tidak dapat memuat data sensor."
       )
       setStale(pointsRef.current.length > 0)
     } finally {
@@ -520,7 +520,7 @@ export function Graph() {
         )}
         {!availableGroups.length && !error && (
           <p className="mt-3 text-sm text-muted-foreground">
-            Tidak ada metrik untuk device ini.
+            Tidak ada sensor untuk device ini.
           </p>
         )}
       </div>
@@ -559,7 +559,7 @@ export function Graph() {
   ) : hasCards ? null : (
     <Card className="flex min-h-[200px] items-center justify-center px-5 text-center text-sm text-muted-foreground">
       {loading
-        ? "Memuat data metrik…"
+        ? "Memuat data sensor…"
         : error
           ? null
           : "Belum ada sensor untuk device ini"}
@@ -626,12 +626,12 @@ export function Graph() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">
-            Metrik
+            Sensor
           </h1>
           <p className="mt-2 text-sm text-muted-foreground">
             {selectedDevice
-              ? `${selectedDevice.name} · ${availableGroups.length} grup metrik`
-              : "Pilih device untuk melihat metrik."}
+              ? `${selectedDevice.name} · ${availableGroups.length} grup sensor`
+              : "Pilih device untuk melihat sensor."}
           </p>
         </div>
         <Button
