@@ -53,6 +53,11 @@ function CardContent({ className, ...props }: React.ComponentProps<"div">) {
   )
 }
 
+// One grid for every stat-card board (interfaces, health, sensors, memory,
+// OLT, system) so columns and gaps never differ from section to section.
+export const statCardGrid =
+  "grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
+
 type StatStatus = "success" | "destructive" | "warning"
 
 // Status tints surface, value, and badge together so state reads at a glance;
@@ -157,6 +162,68 @@ function StatCard({
   )
 }
 
+// A binary state ("OK"/"Fail", "UP"/"DOWN") is one word; a whole tile for it
+// made four states fill a row of 133px cards that repeated the same timestamp.
+// Pills keep many states on one scannable line, and the state is spelled in
+// text next to the dot so colour never carries it alone.
+export type StatusPill = {
+  key: string
+  label: React.ReactNode
+  value: React.ReactNode
+  note?: React.ReactNode
+  status?: StatStatus
+}
+
+function StatusPills({
+  pills,
+  className,
+}: {
+  pills: StatusPill[]
+  className?: string
+}) {
+  return (
+    <div
+      className={cn("flex flex-wrap gap-2", className)}
+      data-slot="status-pills"
+    >
+      {pills.map((pill) => {
+        const s = pill.status ? statusStyles[pill.status] : null
+        return (
+          <span
+            className={cn(
+              "inline-flex min-h-9 min-w-0 items-center gap-2 rounded-lg border px-3 text-sm",
+              s ? s.card : "border-border bg-card/60"
+            )}
+            key={pill.key}
+          >
+            <span
+              aria-hidden="true"
+              className={cn(
+                "size-2 shrink-0 rounded-full",
+                s ? s.bar : "bg-muted-foreground/40"
+              )}
+            />
+            <span className="truncate text-muted-foreground">{pill.label}</span>
+            {pill.note ? (
+              <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+                {pill.note}
+              </span>
+            ) : null}
+            <span
+              className={cn(
+                "shrink-0 font-semibold tabular-nums",
+                s?.value ?? "text-foreground"
+              )}
+            >
+              {pill.value}
+            </span>
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+
 export {
   Card,
   CardContent,
@@ -164,4 +231,5 @@ export {
   CardHeader,
   CardTitle,
   StatCard,
+  StatusPills,
 }

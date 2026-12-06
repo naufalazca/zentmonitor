@@ -10,7 +10,6 @@ import {
   type Device,
   type Metric,
   type MetricGroup,
-  type SeriesStat,
 } from "@/lib/api"
 import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
@@ -23,24 +22,18 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-import { Card, StatCard } from "./card"
+import { Card, StatCard, statCardGrid, StatusPills } from "./card"
 import {
-  ChartGrid,
   displayName,
   formatBytes,
   freshnessLabel,
   hiddenMetrics,
   isTotalBytes,
-  opticalMetrics,
-  type ChartSpec,
 } from "./chart"
-import { buildSystemCards, buildSystemCharts, SystemCardGrid } from "./system_graph"
-import { buildCpuCharts } from "./cpu_graph"
-import { buildInterfaceCharts } from "./interface_graph"
-import { buildHealthCharts } from "./health_graph"
-import { buildOltCards, buildOltCharts } from "./olt_graph"
-import { buildOtherCharts } from "./other_graph"
-import { MetricRangeControls } from "./metric-range-controls"
+import { buildSystemCards, SystemCardGrid } from "./system_graph"
+import { buildOltCards } from "./olt_graph"
+import { buildSensors, SensorGrid, type Sensor } from "./sensors"
+import { SensorDialog } from "./sensor-dialog"
 
 // formatSpeed turns a bit/s value into a human Gbps/Mbps label.
 function formatSpeed(bps: number): string {
@@ -49,17 +42,11 @@ function formatSpeed(bps: number): string {
   return `${bps} bps`
 }
 
-const builders: Record<string, (points: Metric[]) => ChartSpec[]> = {
-  system: buildSystemCharts,
-  cpu: buildCpuCharts,
-  health: buildHealthCharts,
-  olt: buildOltCharts,
-  other: buildOtherCharts,
-}
-
-// Chart sections read top-down: device scalars, CPU, then interfaces, and
-// health last. Memory has no builder — it renders as capacity cards only.
-const chartGroupOrder = ["system", "cpu", "interfaces", "health", "olt", "other"]
+// Live window for the tile board. 30 minutes covers a 300 s poll at least
+// twice, and a 60 s bucket keeps the payload near 30 points per series — just
+// enough for makeChart to turn error counters into /s rates for the tiles.
+const LIVE_WINDOW_MS = 30 * 60 * 1000
+const POLL_MS = 30 * 1000
 
 function metricNames(groups: MetricGroup[]): string[] {
   return groups.flatMap((group) =>
@@ -76,15 +63,12 @@ export function Graph() {
   const [selectedInterfaces, setSelectedInterfaces] = useState<string[]>([])
   const [onuSearch, setOnuSearch] = useState("")
   const [points, setPoints] = useState<Metric[]>([])
-  const [stats, setStats] = useState<SeriesStat[]>([])
-  const [range, setRange] = useState(60 * 60 * 1000)
-  const [effectiveBucketSeconds, setEffectiveBucketSeconds] = useState<
-    number | undefined
-  >(undefined)
+  const [selectedSensor, setSelectedSensor] = useState<Sensor | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [stale, setStale] = useState(false)
   const requestId = useRef(0)
+  const fetching = useRef(false)
   // Tracks whether the user has overridden the automatic interface selection.
   // Until then every interface is selected so charts show without filter clicks;
   // a refresh must not reset a choice.
@@ -95,20 +79,21 @@ export function Graph() {
   }, [points])
 
   // Fetch inputs live in refs. Keeping them out of the callback deps means a
-  // range click only re-fetches points instead of replaying targets/available,
+  // poll tick only re-fetches points instead of replaying targets/available,
   // and a device pick only re-fetches device metadata. targetId state stays for
   // the select UI.
   const targetIdRef = useRef("")
   const availableRef = useRef<MetricGroup[]>([])
-  const rangeRef = useRef(range)
 
   const load = useCallback(async (mode: "all" | "device" | "points") => {
-    // A range click can land before the first metadata fetch has stored names;
+    // A poll tick can land before the first metadata fetch has stored names;
     // an empty metric list means "every metric" to the API, so in that case
     // refresh the metadata instead of over-fetching.
     if (mode === "points" && !availableRef.current.length) mode = "all"
     const id = ++requestId.current
-    setLoading(true)
+    // Background polls must not flash the spinner or disable the refresh
+    // button; the skeleton only owns the first paint.
+    if (!pointsRef.current.length) setLoading(true)
     const to = new Date()
     try {
       if (mode === "all") {
@@ -126,7 +111,7 @@ export function Graph() {
       if (mode === "device") {
         pointsRef.current = []
         setPoints([])
-        setStats([])
+        setSelectedSensor(null)
       }
       let groups = availableRef.current
       if (mode !== "points") {
@@ -134,7 +119,6 @@ export function Graph() {
           availableRef.current = []
           setAvailable([])
           setPoints([])
-          setStats([])
           return
         }
         groups = await fetchAvailableMetrics(targetIdRef.current)
@@ -145,21 +129,18 @@ export function Graph() {
       const selected = targetIdRef.current
       if (!selected) {
         setPoints([])
-        setStats([])
         return
       }
       const names = metricNames(groups)
       const result = await fetchMetrics({
         targetId: selected,
         metric: names,
-        from: new Date(to.getTime() - rangeRef.current).toISOString(),
+        from: new Date(to.getTime() - LIVE_WINDOW_MS).toISOString(),
         to: to.toISOString(),
         limit: Math.min(20000, Math.max(1000, names.length * 2000)),
       })
       if (id !== requestId.current) return
       setPoints(result.points)
-      setStats(result.stats)
-      setEffectiveBucketSeconds(result.bucketSeconds)
       setError(null)
       setStale(false)
     } catch (reason) {
@@ -183,6 +164,20 @@ export function Graph() {
     const timer = window.setTimeout(() => void load("all"), 0)
     return () => window.clearTimeout(timer)
   }, [load])
+
+  // PRTG-style live board: poll the same 30-minute window every 30 s. The
+  // dialog does its own fetch, so polling pauses while it is open and the
+  // in-flight guard keeps a slow response from stacking requests.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (fetching.current || selectedSensor) return
+      fetching.current = true
+      void load("points").finally(() => {
+        fetching.current = false
+      })
+    }, POLL_MS)
+    return () => window.clearInterval(timer)
+  }, [load, selectedSensor])
 
   const metricGroups = useMemo(() => {
     const map = new Map<string, string>()
@@ -228,10 +223,13 @@ export function Graph() {
     }
     return [...seen.entries()].sort(([a], [b]) => Number(a) - Number(b))
   }, [points, metricGroups, devices, targetId])
+  // The interfaces memo rebuilds on every poll; depend on the joined ids so the
+  // default selection is only re-applied when the set itself changes.
+  const interfaceIds = interfaces.map(([id]) => id).join(",")
   useEffect(() => {
     if (interfacesTouched.current) return
-    setSelectedInterfaces(interfaces.map(([id]) => id))
-  }, [interfaces])
+    setSelectedInterfaces(interfaceIds ? interfaceIds.split(",") : [])
+  }, [interfaceIds])
   const statuses = useMemo(() => {
     const latest = new Map<string, Metric>()
     for (const point of points) {
@@ -310,12 +308,16 @@ export function Graph() {
     }))
   }, [points, metricGroups])
   const capacities = useMemo(() => {
+    // Total and Used are two series of one volume; key the latest-per-series map
+    // by both name and kind, or the newer series silently overwrites the other
+    // and the card reads "0 GB used" or "0 GB total" depending on poll order.
     const latest = new Map<string, Metric>()
     for (const point of points) {
       if (!isTotalBytes(point.metric)) continue
       const labels = point.labels ?? {}
       if (labels.name === undefined) continue
-      const key = `${String(labels.name)}|${point.metric.replace(/(?:Total|Used)Bytes$/, "")}`
+      const kind = point.metric.endsWith("TotalBytes") ? "total" : "used"
+      const key = `${String(labels.name)}|${kind}`
       const current = latest.get(key)
       if (!current || Date.parse(point.ts) > Date.parse(current.ts))
         latest.set(key, point)
@@ -325,54 +327,27 @@ export function Graph() {
       { name: string; total?: number; used?: number }
     >()
     for (const [key, point] of latest) {
-      const name = key.split("|")[0]
-      const entry = volumes.get(key) ?? { name }
+      const [name] = key.split("|")
+      const entry = volumes.get(name) ?? { name }
       if (point.metric.endsWith("TotalBytes")) entry.total = point.value
       else entry.used = point.value
-      volumes.set(key, entry)
+      volumes.set(name, entry)
     }
     return [...volumes.values()].sort((a, b) =>
       (a.total ?? 0) < (b.total ?? 0) ? 1 : -1
     )
   }, [points])
 
-  // Route each point to its owning group; optical is lifted into interfaces.
-  const charts = useMemo(() => {
-    const byGroup = new Map<string, Metric[]>()
-    for (const point of points) {
-      // Byte volumes render as capacity cards, never as trend lines.
-      if (isTotalBytes(point.metric)) continue
-      const group = opticalMetrics.has(point.metric)
-        ? "interfaces"
-        : (metricGroups.get(point.metric) ?? "other")
-      if (group === "memory") continue
-      const bucket = byGroup.get(group)
-      if (bucket) bucket.push(point)
-      else byGroup.set(group, [point])
-    }
-    const out: ChartSpec[] = []
-    const query = onuSearch.trim().toLowerCase()
-    for (const group of chartGroupOrder) {
-      const groupPoints = byGroup.get(group)
-      if (!groupPoints) continue
-      if (group === "interfaces") {
-        out.push(...buildInterfaceCharts(groupPoints, selectedInterfaces))
-      } else if (group === "olt") {
-        const filtered = query
-          ? groupPoints.filter((point) =>
-              String(point.labels?.onu_name ?? "")
-                .toLowerCase()
-                .includes(query)
-            )
-          : groupPoints
-        out.push(...buildOltCharts(filtered))
-      } else {
-        const build = builders[group]
-        if (build) out.push(...build(groupPoints))
-      }
-    }
-    return out
-  }, [points, selectedInterfaces, metricGroups, onuSearch])
+  // Live tile board: one sensor per series, no history rendered on the page.
+  const sensors = useMemo(
+    () =>
+      buildSensors(points, metricGroups, selectedInterfaces, onuSearch),
+    [points, metricGroups, selectedInterfaces, onuSearch]
+  )
+  const sensorGroups = useMemo(
+    () => new Map(available.map((group) => [group.group, group.label])),
+    [available]
+  )
 
   const oltCards = useMemo(() => buildOltCards(points), [points])
   const systemCards = useMemo(
@@ -385,9 +360,26 @@ export function Graph() {
     [points, metricGroups]
   )
   const selectedDevice = devices.find((device) => device.id === targetId)
-  // A status computed from a sample older than the chosen range (floor 10 min)
-  // is shown as stale, not as live state.
-  const staleAfterMs = Math.max(range, 10 * 60 * 1000)
+  // A sample older than two poll intervals is shown as stale, not as live
+  // state. Two missed polls is the PRTG-like line between "late" and "old".
+  const staleAfterMs = Math.max(
+    (selectedDevice?.interval_seconds ?? 300) * 2 * 1000,
+    2 * 60 * 1000
+  )
+  // All state pills are polled together, so they share one freshness line;
+  // the oldest timestamp wins so a stale reading is never hidden by a fresh one.
+  const stateTimestamps = [
+    ...healthStates.map((state) => state.ts),
+    ...(reachablePoint ? [reachablePoint.ts] : []),
+  ]
+  const stateFreshness = stateTimestamps.length
+    ? freshnessLabel(
+        new Date(
+          Math.min(...stateTimestamps.map((ts) => Date.parse(ts)))
+        ).toISOString(),
+        staleAfterMs
+      )
+    : null
 
   const controls = (
     <Card className="p-6">
@@ -423,15 +415,6 @@ export function Graph() {
             </SelectContent>
           </Select>
         </div>
-        <MetricRangeControls
-          intervalSeconds={effectiveBucketSeconds}
-          onRangeChange={(ms) => {
-            rangeRef.current = ms
-            setRange(ms)
-            void load("points")
-          }}
-          rangeMs={range}
-        />
       </div>
       <div className="mt-5">
         {availableGroups.some(({ group }) => group === "olt") && (
@@ -458,6 +441,10 @@ export function Graph() {
               <div className="mt-3 flex flex-wrap gap-2">
                 {interfaces.map(([id, label]) => {
                   const active = selectedInterfaces.includes(id)
+                  const status = statuses.find((item) => item.id === id)
+                  const speed = speeds.find((item) => item.id === id)
+                  // UP/DOWN and link speed live on the chip itself; a second row
+                  // of cards for the same interfaces only repeated them.
                   return (
                     <label
                       className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm transition-colors select-none focus-within:ring-2 focus-within:ring-ring focus-within:outline-none ${active ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted"}`}
@@ -475,73 +462,59 @@ export function Graph() {
                         }}
                       />
                       {label}
+                      {status ? (
+                        <span
+                          className={`inline-flex items-center gap-1.5 text-xs font-medium ${status.up ? "text-success" : "text-destructive"}`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="size-1.5 rounded-full bg-current"
+                          />
+                          {status.up ? "UP" : "DOWN"}
+                        </span>
+                      ) : null}
+                      {speed ? (
+                        <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                          {formatSpeed(speed.speed)}
+                        </span>
+                      ) : null}
                     </label>
                   )
                 })}
               </div>
-              {(statuses.length > 0 || speeds.length > 0) && (
-                <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {interfaces
-                    .filter(
-                      ([id]) =>
-                        statuses.some((item) => item.id === id) ||
-                        speeds.some((item) => item.id === id)
-                    )
-                    .map(([id, label]) => {
-                      const status = statuses.find((item) => item.id === id)
-                      const speed = speeds.find((item) => item.id === id)
-                      return (
-                        <StatCard
-                          badge={status ? (status.up ? "UP" : "DOWN") : "—"}
-                          status={
-                            status ? (status.up ? "success" : "destructive") : undefined
-                          }
-                          hint={
-                            status ? (
-                              <span className="flex items-center gap-1.5">
-                                {speed
-                                  ? `${formatSpeed(speed.speed)}`
-                                  : "Speed —"}
-                                <span aria-hidden="true">·</span>
-                                {freshnessLabel(status.ts, staleAfterMs)}
-                              </span>
-                            ) : undefined
-                          }
-                          key={id}
-                          label={label}
-                          value={speed ? formatSpeed(speed.speed) : "—"}
-                        />
-                      )
-                    })}
-                </div>
-              )}
             </div>
           )}
         {(hasReachable || healthStates.length > 0) && (
-          <div className="mt-4 grid gap-3 border-t pt-4 sm:grid-cols-2 lg:grid-cols-3">
-            {healthStates.map(({ label, value, text, ts }) => {
-              const ok = value === 1
-              // The value already spells the state; a badge beside it would
-              // say it twice.
-              return (
-                <StatCard
-                  badge={text ? undefined : ok ? "OK" : "Fail"}
-                  hint={freshnessLabel(ts, staleAfterMs)}
-                  key={label}
-                  label={label}
-                  status={ok ? "success" : "destructive"}
-                  value={text || (ok ? "ON" : "OFF")}
-                />
-              )
-            })}
-            {hasReachable && (
-              <StatCard
-                badge={reachable ? "UP" : "DOWN"}
-                hint={freshnessLabel(reachablePoint?.ts, staleAfterMs)}
-                label="Terjangkau"
-                status={reachable ? "success" : "destructive"}
-                value={reachable ? "Online" : "Offline"}
-              />
+          <div className="mt-4 border-t pt-4">
+            <StatusPills
+              pills={[
+                ...healthStates.map(({ label, value, text }) => {
+                  const ok = value === 1
+                  return {
+                    key: label,
+                    label,
+                    value: text || (ok ? "ON" : "OFF"),
+                    status: ok ? ("success" as const) : ("destructive" as const),
+                  }
+                }),
+                ...(hasReachable
+                  ? [
+                      {
+                        key: "reachable",
+                        label: "Terjangkau",
+                        value: reachable ? "Online" : "Offline",
+                        status: reachable
+                          ? ("success" as const)
+                          : ("destructive" as const),
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+            {stateFreshness && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                {stateFreshness}
+              </p>
             )}
           </div>
         )}
@@ -566,18 +539,31 @@ export function Graph() {
     </>
   )
 
-  const chartsWidget = !charts.length ? (
-    oltCards.length > 0 || systemCards.length > 0 ? null : error ? null : (
-      <div className="grid gap-6 xl:grid-cols-2">
-        <Card className="flex min-h-[260px] items-center justify-center px-5 text-center text-sm text-muted-foreground sm:min-h-[392px]">
-          {loading
-            ? "Memuat data metrik…"
-            : "Belum ada metrik untuk device ini"}
-        </Card>
-      </div>
-    )
-  ) : (
-    <ChartGrid charts={charts} stats={stats} />
+  // A device whose metrics are all already cards (ICMP latency, OLT scalars…)
+  // has nothing left for the tile board; skip the empty placeholder rather than
+  // claiming there is no data under a full set of cards.
+  const hasCards =
+    systemCards.length > 0 ||
+    oltCards.length > 0 ||
+    capacities.length > 0 ||
+    statuses.length > 0 ||
+    healthStates.length > 0 ||
+    hasReachable
+  const sensorsWidget = sensors.length ? (
+    <SensorGrid
+      labels={sensorGroups}
+      onSelect={setSelectedSensor}
+      sensors={sensors}
+      staleAfterMs={staleAfterMs}
+    />
+  ) : hasCards ? null : (
+    <Card className="flex min-h-[200px] items-center justify-center px-5 text-center text-sm text-muted-foreground">
+      {loading
+        ? "Memuat data metrik…"
+        : error
+          ? null
+          : "Belum ada sensor untuk device ini"}
+    </Card>
   )
 
   const systemWidget =
@@ -585,7 +571,7 @@ export function Graph() {
 
   const oltWidget =
     oltCards.length > 0 ? (
-      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+      <div className={statCardGrid}>
         {oltCards.map((card) => (
           <StatCard key={card.label} label={card.label} value={card.value} />
         ))}
@@ -594,7 +580,7 @@ export function Graph() {
 
   const memoryWidget =
     capacities.length > 0 ? (
-      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+      <div className={statCardGrid}>
         {capacities.map((volume) => {
           const total = volume.total ?? 0
           const used = volume.used ?? 0
@@ -665,7 +651,12 @@ export function Graph() {
       {systemWidget}
       {memoryWidget}
       {oltWidget}
-      {chartsWidget}
+      {sensorsWidget}
+      <SensorDialog
+        onClose={() => setSelectedSensor(null)}
+        sensor={selectedSensor}
+        targetId={targetId}
+      />
     </section>
   )
 }

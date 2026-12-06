@@ -1,0 +1,170 @@
+"use client"
+
+import { useEffect, useMemo, useRef, useState } from "react"
+
+import { fetchMetrics, type SeriesStat } from "@/lib/api"
+import { Alert } from "@/components/ui/alert"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+
+import { ChartGrid, makeChart, type ChartSpec } from "./chart"
+import { MetricRangeControls, RANGE_OPTIONS } from "./metric-range-controls"
+import { type Sensor } from "./sensors"
+
+type Loaded = {
+  key: string
+  spec: ChartSpec | null
+  stats: SeriesStat[]
+  bucketSeconds?: number
+  error: string | null
+}
+
+// SensorDialog is the second half of the PRTG idea: history only exists after
+// a sensor is picked. The dialog owns its own fetch and range so the page can
+// stay on a single live window; the page pauses polling while it is open.
+// The sensor is passed by value from the live grid, so metric and seriesId
+// pin the graph to this line even though the page's points keep refreshing.
+export function SensorDialog({
+  sensor,
+  targetId,
+  onClose,
+}: {
+  sensor: Sensor | null
+  targetId: string
+  onClose: () => void
+}) {
+  const [rangeMs, setRangeMs] = useState<number>(RANGE_OPTIONS[0].value)
+  // One state keyed by the request identity: loading is simply "the stored
+  // result is for a different sensor/range", so the effect never sets state
+  // synchronously and a rapid range click cannot show stale data as current.
+  const [loaded, setLoaded] = useState<Loaded | null>(null)
+  const requestId = useRef(0)
+
+  // Identity of the sensor's lines, stable across the page's polling renders.
+  const sensorKey =
+    sensor?.series.map((line) => `${line.metric}|${line.seriesId}`).join(",") ??
+    ""
+  const requestKey = `${sensorKey}|${rangeMs}`
+
+  useEffect(() => {
+    if (!sensor || !targetId) return
+    const key = `${sensorKey}|${rangeMs}`
+    const id = ++requestId.current
+    const to = new Date()
+    const fail = (message: string) => {
+      if (id === requestId.current)
+        setLoaded({ key, spec: null, stats: [], error: message })
+    }
+    fetchMetrics({
+      targetId,
+      metric: sensor.series.map((line) => line.metric),
+      from: new Date(to.getTime() - rangeMs).toISOString(),
+      to: to.toISOString(),
+    })
+      .then((result) => {
+        if (id !== requestId.current) return
+        const chart = makeChart(result.points)
+        // A long-lived series can be served under one identity per label set;
+        // keep only this tile's lines.
+        const series = chart.series.filter((item) =>
+          sensor.series.some(
+            (line) =>
+              line.metric === item.metric &&
+              (line.seriesId === "" || line.seriesId === item.seriesId)
+          )
+        )
+        // Fallback only when nothing matched: the same metric is polled for
+        // every interface, so appending "all lines of this metric" whenever a
+        // match exists would chart the whole device instead of this sensor.
+        const kept = series.length
+          ? series
+          : chart.series.filter((item) =>
+              sensor.series.some((line) => line.metric === item.metric)
+            )
+        for (const item of kept)
+          if (sensor.strip)
+            item.label = item.label.replace(` · ${sensor.strip}`, "")
+        setLoaded({
+          key,
+          spec: kept.length
+            ? {
+                name: sensor.section
+                  ? `${sensor.label} · ${sensor.section}`
+                  : sensor.label,
+                chart: { data: chart.data, series: kept },
+              }
+            : null,
+          stats: result.stats,
+          bucketSeconds: result.bucketSeconds,
+          error: null,
+        })
+      })
+      .catch((reason: unknown) => {
+        fail(
+          reason instanceof TypeError
+            ? "Tidak dapat terhubung ke server. Periksa koneksi Anda."
+            : reason instanceof Error
+              ? reason.message
+              : "Tidak dapat memuat grafik."
+        )
+      })
+    // sensor is pinned by metric/seriesId; depending on the object would refetch
+    // on every poll that recreates the live grid.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sensorKey, rangeMs, targetId])
+
+  // Anything not matching the current request key is still loading for it.
+  const current = loaded?.key === requestKey ? loaded : null
+  const loading = current === null
+  const charts = useMemo(
+    () => (current?.spec ? [current.spec] : []),
+    [current]
+  )
+
+  return (
+    <Dialog open={sensor !== null} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-4xl">
+        <DialogHeader>
+          <DialogTitle className="text-lg tracking-tight">
+            {sensor
+              ? sensor.section
+                ? `${sensor.label} · ${sensor.section}`
+                : sensor.label
+              : "Grafik sensor"}
+          </DialogTitle>
+          <DialogDescription>
+            Nilai saat ini {sensor?.spokenText ?? "—"} · pilih rentang untuk
+            melihat riwayat.
+          </DialogDescription>
+        </DialogHeader>
+        <MetricRangeControls
+          idPrefix="sensor-dialog"
+          intervalSeconds={current?.bucketSeconds}
+          onRangeChange={setRangeMs}
+          rangeMs={rangeMs}
+        />
+        {loading ? (
+          <div
+            aria-busy="true"
+            className="h-[320px] animate-pulse rounded-lg border border-border bg-card/50"
+          >
+            <span className="sr-only">Memuat grafik…</span>
+          </div>
+        ) : current?.error ? (
+          <Alert variant="destructive">{current.error}</Alert>
+        ) : current?.spec ? (
+          <ChartGrid charts={charts} stats={current.stats} className="xl:grid-cols-1" />
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            Tidak ada data untuk sensor ini pada rentang yang dipilih.
+          </p>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}

@@ -116,6 +116,7 @@ export function axisFor(metric: string): Axis {
 export function unitFor(metric: string, display?: string): string {
   const text = `${metric} ${display ?? ""}`
   if (/fan|rpm/i.test(text)) return "rpm"
+  if (/%|pct/i.test(text)) return "%"
   if (/temp/i.test(text)) return "°C"
   if (/optical|power|dbm|mtxroptical/i.test(text)) return "dBm"
   if (/latency|jitter|rtt/i.test(text)) return "ms"
@@ -334,6 +335,7 @@ export function formatWithUnit(value: number, unit: string) {
   if (unit === "dBm") return `${(-value).toFixed(2)} dBm`
   if (unit === "°C") return `${value.toFixed(1)} °C`
   if (unit === "rpm") return `${formatValue(value, "rpm")} rpm`
+  if (unit === "%") return `${formatValue(value)}%`
   if (unit === "ms") return `${formatValue(value)} ms`
   if (unit === "/s") return `${formatValue(value)}/s`
   if (unit === "bps") return `${formatValue(value)}bps`
@@ -755,8 +757,9 @@ function ChartCard({
           </div>
           </div>
         </div>
-        {chart.series.length > 1 && (
+        {(chart.series.length > 1 || visibleStats.length > 0) && (
           <div className="border-t px-3 py-2.5 sm:px-4">
+            {chart.series.length > 1 && (
             <div className="flex flex-wrap gap-x-5 gap-y-2">
               {chart.series.map((series) => {
                 const color = seriesColor(series.metric)
@@ -794,6 +797,7 @@ function ChartCard({
                 )
               })}
             </div>
+            )}
             {visibleStats.length > 0 && (
               <dl className="mt-2 grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-x-4 border-t pt-2 text-xs">
                 <div className="contents">
@@ -832,6 +836,7 @@ function ChartCard({
                 ))}
               </dl>
             )}
+            {chart.series.length > 1 && (
             <div className="mt-2 flex justify-end gap-3 text-xs">
               <button
                 className="font-medium text-primary underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
@@ -850,6 +855,7 @@ function ChartCard({
                 Sembunyikan semua
               </button>
             </div>
+            )}
           </div>
         )}
       </CardContent>
@@ -860,9 +866,11 @@ function ChartCard({
 export function ChartGrid({
   charts,
   stats,
+  className = "xl:grid-cols-2",
 }: {
   charts: ChartSpec[]
   stats?: SeriesStat[]
+  className?: string
 }) {
   // Fine pointers get hover; touch screens get tap-to-pin so the tooltip stays
   // readable instead of disappearing under the finger.
@@ -873,7 +881,7 @@ export function ChartGrid({
   )
   if (!charts.length) return null
   return (
-    <div className="grid gap-6 xl:grid-cols-2">
+    <div className={`grid gap-6 ${className}`}>
       {charts.map(({ name, chart, stats: chartStats, subtitle }) => (
         <ChartCard
           chart={chart}

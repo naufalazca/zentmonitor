@@ -128,14 +128,20 @@ const statusLabels = {
   good: { text: "Baik", className: "text-success" },
 } as const
 
+const cols = ["", "", "sm:grid-cols-2", "sm:grid-cols-3"] as const
+
+// Latency, jitter and loss are one quality-of-link story, so they share a
+// single card split into columns instead of three separate tiles.
 export function SystemCardGrid({ cards }: { cards: SystemCard[] }) {
   if (!cards.length) return null
   return (
-    <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+    <Card
+      className={`grid divide-y divide-border ${cols[cards.length] ?? ""} sm:divide-x sm:divide-y-0`}
+    >
       {cards.map((card) => {
         const status = card.status ? statusLabels[card.status] : null
         return (
-          <Card className="flex flex-col gap-2 p-4" key={card.key}>
+          <div className="flex flex-col gap-2 p-4" key={card.key}>
             <div className="flex items-center justify-between gap-2">
               <p className="truncate text-xs font-medium text-muted-foreground">
                 {card.label}
@@ -156,9 +162,9 @@ export function SystemCardGrid({ cards }: { cards: SystemCard[] }) {
                 {card.detail}
               </p>
             )}
-          </Card>
+          </div>
         )
       })}
-    </div>
+    </Card>
   )
 }
