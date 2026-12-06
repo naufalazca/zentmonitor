@@ -749,9 +749,11 @@ export type GraphWidgetConfig = {
   metrics?: string[]
   groups?: string[]
   interfaces?: string[]
-  rangeMs: number
+  // Legacy: range used to be a per-widget choice. It is now page-wide and not
+  // saved, so new saves omit it and old rows are ignored.
+  rangeMs?: number
   // Legacy: the bucket used to be a per-widget choice. It is now derived
-  // server-side from rangeMs, so new saves omit it and old rows are ignored.
+  // server-side from the range, so new saves omit it and old rows are ignored.
   bucketSeconds?: number
 }
 

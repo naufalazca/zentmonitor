@@ -24,6 +24,10 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { DashboardGraph, defaultGraphConfig } from "./dashboard-graph"
+import {
+  MetricRangeControls,
+  RANGE_OPTIONS,
+} from "@/components/graph/metric-range-controls"
 
 const labels = {
   stats: "Ringkasan device",
@@ -103,6 +107,15 @@ export function Dashboard() {
   // dashboard a superadmin is arranging for them.
   const [targetUser, setTargetUser] = useState("")
   const [users, setUsers] = useState<User[]>([])
+  // One range for the whole page: every metric widget shows the same window.
+  // Deliberately not persisted and not part of any widget's config, so widgets
+  // never disagree and a saved layout does not carry stale range values.
+  const [rangeMs, setRangeMs] = useState<number>(RANGE_OPTIONS[1].value)
+  // Bucket the backend actually used, reported by whichever widget fetched
+  // last. It is derived from range server-side, so any widget can speak for all.
+  const [intervalSeconds, setIntervalSeconds] = useState<
+    number | undefined
+  >(undefined)
   const fetching = useRef(false)
   const hasDevices = useRef(false)
 
@@ -223,6 +236,8 @@ export function Dashboard() {
               onConfigChange={(config) => {
                 updateWidget(widget.id, { config })
               }}
+              onInterval={setIntervalSeconds}
+              rangeMs={rangeMs}
               template={widget.type as "graph" | "card"}
             />
           )
@@ -241,6 +256,12 @@ export function Dashboard() {
       title="Dashboard"
       toolbar={
         <>
+          <MetricRangeControls
+            idPrefix="dashboard"
+            intervalSeconds={intervalSeconds}
+            onRangeChange={setRangeMs}
+            rangeMs={rangeMs}
+          />
           {isSuperadmin && (
             <Select
               items={userItems}

@@ -26,7 +26,6 @@ import {
 } from "@/components/ui/select"
 
 import { ChartGrid, hiddenMetrics, type ChartSpec } from "../graph/chart"
-import { MetricRangeControls, RANGE_OPTIONS } from "../graph/metric-range-controls"
 import {
   buildSystemCharts,
   buildSystemCards,
@@ -42,7 +41,6 @@ import { buildOtherCharts } from "../graph/other_graph"
 
 export const defaultGraphConfig: GraphWidgetConfig = {
   devices: [],
-  rangeMs: RANGE_OPTIONS[0].value,
 }
 
 const builders: Record<string, (points: Metric[]) => ChartSpec[]> = {
@@ -172,14 +170,22 @@ export function DashboardGraph({
   id,
   editing,
   config,
+  rangeMs,
   onConfigChange,
+  onInterval,
   template = "graph",
 }: {
   devices: Device[]
   id: string
   editing: boolean
   config: GraphWidgetConfig
+  // Page-wide range, owned by Dashboard: every widget on the page shows the
+  // same window, so it is never saved per widget.
+  rangeMs: number
   onConfigChange: (config: GraphWidgetConfig) => void
+  // Reported up so the page's single interval readout reflects the bucket the
+  // backend actually used (the backend owns bucket selection).
+  onInterval?: (seconds: number | undefined) => void
   template?: "graph" | "card"
 }) {
   const [deviceData, setDeviceData] = useState<Record<string, DeviceData>>({})
@@ -188,7 +194,7 @@ export function DashboardGraph({
   // fall back to the committed selection on the entry.
   const [pending, setPending] = useState<Record<string, Pending>>({})
 
-  const { devices: entries, rangeMs } = config
+  const entries = config.devices
   // Saved JSON may omit an entry's arrays; default them once so every consumer
   // below and the fetch effect can call .length/.join safely.
   const configured = (entries ?? [])
@@ -285,10 +291,7 @@ export function DashboardGraph({
         return entry
       })
       if (changed) {
-        onConfigChange({
-          devices: migrated,
-          rangeMs: config.rangeMs,
-        })
+        onConfigChange({ devices: migrated })
         return
       }
 
@@ -412,14 +415,14 @@ export function DashboardGraph({
     (view) => view.effectiveBucketSeconds !== undefined
   )?.effectiveBucketSeconds
 
+  useEffect(() => {
+    onInterval?.(effectiveBucketSeconds)
+  }, [effectiveBucketSeconds, onInterval])
+
   const update = (patch: Partial<GraphWidgetConfig>) => {
     // Only the new shape is written back: dropping any legacy flat fields here
     // is what migrates a saved single-device row on its next save.
-    const next: GraphWidgetConfig = {
-      devices: patch.devices ?? config.devices ?? [],
-      rangeMs: patch.rangeMs ?? config.rangeMs,
-    }
-    onConfigChange(next)
+    onConfigChange({ devices: patch.devices ?? config.devices ?? [] })
   }
 
   const updateDevice = (
@@ -491,10 +494,6 @@ export function DashboardGraph({
     )
   }
 
-  const changeRange = (ms: number) => {
-    update({ rangeMs: ms })
-  }
-
   const addableDevices = devices.filter(
     (item) => !configured.some((entry) => entry.deviceId === item.id)
   )
@@ -549,17 +548,6 @@ export function DashboardGraph({
               Kosongkan
             </Button>
           )}
-        </div>
-      )}
-
-      {!editing && configured.length > 0 && (
-        <div className="mb-3">
-          <MetricRangeControls
-            intervalSeconds={effectiveBucketSeconds}
-            idPrefix={id}
-            onRangeChange={changeRange}
-            rangeMs={rangeMs}
-          />
         </div>
       )}
 
