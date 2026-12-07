@@ -70,7 +70,7 @@ func TestBuildMetricsQueryShape(t *testing.T) {
 		t.Fatal(err)
 	}
 	gotFrom, _ := args[0].(time.Time)
-	wantFrom := to.Add(-maxRange)
+	wantFrom := to.Add(-rawMaxRange)
 	if !gotFrom.Equal(wantFrom) {
 		t.Fatalf("range clamp: got %v want %v\n%s", gotFrom, wantFrom, q)
 	}
@@ -242,8 +242,8 @@ func TestEffectiveBucketClampKeepsWindow(t *testing.T) {
 	if !winTo.Equal(to) {
 		t.Fatalf("clamp must not move to: got %v want %v", winTo, to)
 	}
-	if !from.Equal(to.Add(-maxRange)) {
-		t.Fatalf("clamp must cap from at maxRange: got %v want %v", from, to.Add(-maxRange))
+	if !from.Equal(to.Add(-rawMaxRange)) {
+		t.Fatalf("clamp must cap from at maxRange: got %v want %v", from, to.Add(-rawMaxRange))
 	}
 	if got := f.EffectiveBucketSeconds(); got != 1296 {
 		t.Fatalf("30d effective bucket = %d, want 1296", got)

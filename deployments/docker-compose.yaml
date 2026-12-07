@@ -90,6 +90,9 @@ services:
       # "720h" untuk mengalihkan rentang >= 30 hari ke metrics_5m. Ini juga
       # rollback-nya: kosongkan lagi, restart, tanpa migration.
       METRICS_CAGG_MIN_SPAN: 
+      # Hourly layer (metrics_1h): enables hour-aligned buckets and a
+      # 365d ceiling. Empty = unchanged (30d ceiling, 5m layer only).
+      METRICS_CAGG_HOURLY_MIN_SPAN: ${METRICS_CAGG_HOURLY_MIN_SPAN:-}
       WEB_DIR: /app/web
       # Wajib di-set lewat deployments/.env; gagal cepat bila kosong.
       # AUTH_* hanya dipakai untuk seed superadmin pertama (users table kosong).

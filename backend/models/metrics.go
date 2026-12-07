@@ -129,8 +129,26 @@ const maxPointsPerSeries = 2000
 // shortest graph range; the cap keeps a bad caller from scanning months.
 const (
 	defaultRange = time.Hour
-	maxRange     = 30 * 24 * time.Hour
+	// rawMaxRange is the ceiling when no aggregate layer is enabled: the plan's
+	// step 10 says explicitly not to raise the ceiling until the hourly layer has
+	// proved itself, and an unset flag must reproduce the old behaviour exactly.
+	rawMaxRange = 30 * 24 * time.Hour
+	// caggMaxRange is the ceiling once the hourly layer answers long ranges. A
+	// year at 1h buckets is 8,760 points per series, and the point budget trims
+	// that to 2,000 buckets of ~4.4h, which is a legible line.
+	caggMaxRange = 365 * 24 * time.Hour
 )
+
+// maxRange is the ceiling this install enforces. It follows the hourly flag
+// instead of being a constant so raising the ceiling and having the data to serve
+// it are the same decision — a 365-day range served from raw would be a full
+// history scan behind a graph that used to be capped at 30 days.
+func maxRange() time.Duration {
+	if caggHourlyMinSpan() > 0 {
+		return caggMaxRange
+	}
+	return rawMaxRange
+}
 
 // window defaults and caps the query window. Shared by the query builder and
 // the controller so the advertised effective bucket matches the real bucket.
@@ -143,8 +161,8 @@ func (f MetricFilter) window() (from, to time.Time) {
 	if from.IsZero() {
 		from = to.Add(-defaultRange)
 	}
-	if to.Sub(from) > maxRange {
-		from = to.Add(-maxRange)
+	if limit := maxRange(); to.Sub(from) > limit {
+		from = to.Add(-limit)
 	}
 	return from, to
 }

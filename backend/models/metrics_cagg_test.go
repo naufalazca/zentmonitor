@@ -205,3 +205,24 @@ func TestCaggHourlyOnlyForAlignedBuckets(t *testing.T) {
 		t.Fatal("hourly layer must be off when its flag is unset")
 	}
 }
+
+// TestMaxRangeFollowsTheHourlyFlag guards step 10's ordering rule: the ceiling may
+// only rise when the layer that can serve it is enabled. A 365-day range served
+// from raw would be a full-history scan behind a graph that used to stop at 30.
+func TestMaxRangeFollowsTheHourlyFlag(t *testing.T) {
+	t.Setenv(caggHourlyMinSpanEnv, "")
+	if got := maxRange(); got != rawMaxRange {
+		t.Fatalf("ceiling must stay at %v with no hourly layer, got %v", rawMaxRange, got)
+	}
+	t.Setenv(caggHourlyMinSpanEnv, "24h")
+	if got := maxRange(); got != caggMaxRange {
+		t.Fatalf("ceiling must rise to %v with the hourly layer, got %v", caggMaxRange, got)
+	}
+	// And the clamp actually applies: a 2-year request is cut to the ceiling.
+	far := MetricFilter{From: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC),
+		To: time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)}
+	from, to := far.window()
+	if to.Sub(from) > caggMaxRange {
+		t.Fatalf("window must be clamped to %v, got %v", caggMaxRange, to.Sub(from))
+	}
+}

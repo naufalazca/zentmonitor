@@ -1,4 +1,11 @@
 -- +goose Up
+-- +goose NO TRANSACTION
+--
+-- NO TRANSACTION is mandatory here: CALL refresh_continuous_aggregate(...) refuses
+-- to run inside a transaction block ("SQLSTATE 25001"), and goose wraps a
+-- migration in one by default. Without this the server crash-loops on boot at
+-- ~2s intervals (goose retries forever), taking the dashboard down with it —
+-- observed exactly once, on this migration.
 -- 00019: hourly continuous aggregate, derived from metrics_5m.
 --
 -- Why it exists at all, measured on the live DB (8 targets, 8 days of history,
@@ -148,3 +155,15 @@ END
 $$;
 -- +goose StatementEnd
 
+-- +goose Down
+-- +goose StatementBegin
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM timescaledb_information.continuous_aggregates
+                WHERE view_name = 'metrics_1h') THEN
+        PERFORM remove_continuous_aggregate_policy('metrics_1h', if_exists => true);
+        DROP MATERIALIZED VIEW metrics_1h;
+    END IF;
+END
+$$;
+-- +goose StatementEnd

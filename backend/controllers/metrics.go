@@ -42,16 +42,26 @@ func (s *Server) queryMetrics(w http.ResponseWriter, r *http.Request) {
 		}
 		f.Limit = n
 	}
-	switch b := q.Get("bucket_seconds"); b {
-	case "", "60":
+	// The allowed set is not a whitelist of three values any more: the hourly
+	// layer can only answer bucket widths that divide an hour, so a long range
+	// needs 3600/7200/10800 to be requestable at all. Anything else stays a 400
+	// rather than being silently clamped, because a client that asks for 7s and
+	// gets 300s is being lied to about its own request.
+	if b := q.Get("bucket_seconds"); b != "" {
+		n, err := strconv.Atoi(b)
+		if err != nil || n <= 0 {
+			writeError(w, http.StatusBadRequest, "invalid bucket_seconds")
+			return
+		}
+		switch n {
+		case 60, 300, 600, 3600, 7200, 10800:
+			f.BucketSeconds = n
+		default:
+			writeError(w, http.StatusBadRequest, "invalid bucket_seconds")
+			return
+		}
+	} else {
 		f.BucketSeconds = 60
-	case "300":
-		f.BucketSeconds = 300
-	case "600":
-		f.BucketSeconds = 600
-	default:
-		writeError(w, http.StatusBadRequest, "invalid bucket_seconds")
-		return
 	}
 	list, err := s.Metrics.Query(r.Context(), f)
 	if err != nil {
