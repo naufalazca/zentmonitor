@@ -8,6 +8,7 @@ import { fetchMonitoring, type MonitoringResponse } from "@/lib/api"
 import { StatusBadge } from "@/components/status-badge"
 import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { LoadingText } from "@/components/ui/spinner"
 
 function num(value: unknown, digits = 0): string {
   return typeof value === "number" && Number.isFinite(value)
@@ -215,7 +216,10 @@ export function Monitoring() {
           {data ? (
             <HealthBadge ok={overallOk} label={data.status} />
           ) : (
-            <span className="text-sm text-muted-foreground">Memuat…</span>
+            <LoadingText
+              className="text-sm text-muted-foreground"
+              label="Memuat…"
+            />
           )}
           {updatedAt && (
             <span className="text-xs text-muted-foreground">

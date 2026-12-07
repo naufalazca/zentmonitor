@@ -6,6 +6,7 @@ import { ArrowDown, ArrowUp, Pencil, Plus, Trash2, X } from "lucide-react"
 import { fetchPageLayout, savePageLayout, type PageWidget } from "@/lib/api"
 import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { LoadingState } from "@/components/ui/spinner"
 
 // Per-page write token: a late PUT response from an older change must not
 // overwrite the newer layout. Module scope keeps it out of render state, and one
@@ -251,7 +252,9 @@ export function WidgetBoard({
         </div>
       )}
 
-      {shown.length === 0 ? (
+      {loading ? (
+        <LoadingState label="Memuat tata letak…" />
+      ) : shown.length === 0 ? (
         <div className="rounded-xl bg-card border border-border px-6 py-12 text-center">
           <p className="text-sm text-muted-foreground">
             Belum ada widget. Tambahkan widget untuk memulai.

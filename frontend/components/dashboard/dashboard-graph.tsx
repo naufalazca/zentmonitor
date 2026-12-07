@@ -17,6 +17,7 @@ import {
 import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
+import { LoadingText } from "@/components/ui/spinner"
 import {
   Select,
   SelectContent,
@@ -619,9 +620,10 @@ export function DashboardGraph({
           ) : template === "card" ? (
             allCards.length === 0 ? (
               anyLoading ? (
-                <p className="text-sm text-muted-foreground">
-                  Memuat data metrik…
-                </p>
+                <LoadingText
+                  className="text-sm text-muted-foreground"
+                  label="Memuat data metrik…"
+                />
               ) : downOnly ? (
                 <p className="flex items-center gap-2 text-sm font-medium text-destructive">
                   <span
@@ -639,7 +641,10 @@ export function DashboardGraph({
               <MetricCardGrid cards={allCards} />
             )
           ) : anyLoading && !anyChart ? (
-            <p className="text-sm text-muted-foreground">Memuat data metrik…</p>
+            <LoadingText
+              className="text-sm text-muted-foreground"
+              label="Memuat data metrik…"
+            />
           ) : !anyChart ? (
             downOnly ? (
               <p className="flex items-center gap-2 text-sm font-medium text-destructive">
@@ -752,7 +757,11 @@ export function DashboardGraph({
 
                 {!options.length ? (
                   <p className="mt-3 text-sm text-muted-foreground">
-                    {loading ? "Memuat metrik…" : "Tidak ada metrik untuk device ini."}
+                    {loading ? (
+              <LoadingText label="Memuat metrik…" />
+            ) : (
+              "Tidak ada metrik untuk device ini."
+            )}
                   </p>
                 ) : !entry.metrics.length ? (
                   <div className="mt-3">

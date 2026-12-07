@@ -7,6 +7,7 @@ import { PageHeader, PageLayout } from "@/components/base/page-layout"
 import { Alert } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { LoadingState } from "@/components/ui/spinner"
 import { UserFormDialog } from "@/components/users/user-form-dialog"
 import { useSession } from "@/hooks/use-session"
 import {
@@ -103,9 +104,7 @@ function UsersContent() {
         {error ? <Alert variant="destructive">{error}</Alert> : null}
 
         {loading ? (
-          <div className="animate-pulse rounded-xl bg-card border border-border p-6 text-center text-sm text-muted-foreground shadow-sm">
-            Memuat pengguna…
-          </div>
+          <LoadingState label="Memuat pengguna…" />
         ) : users.length === 0 ? (
           <div className="rounded-xl bg-card border border-dashed p-12 text-center shadow-sm">
             <p className="font-medium">Belum ada pengguna</p>

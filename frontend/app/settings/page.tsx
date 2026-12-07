@@ -7,6 +7,7 @@ import { AuthGuard } from "@/components/base/auth-guard"
 import { PageHeader, PageLayout } from "@/components/base/page-layout"
 import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { LoadingText } from "@/components/ui/spinner"
 import { useSession } from "@/hooks/use-session"
 import {
   companyLogoUrl,
@@ -89,7 +90,7 @@ function SettingsContent() {
           <div className="min-w-0">
             <p className="text-xs text-muted-foreground">Nama perusahaan</p>
             <p className="text-lg font-semibold">
-              {company?.name ?? (loading ? "Memuat…" : "-")}
+              {company?.name ?? (loading ? <LoadingText label="Memuat…" /> : "-")}
             </p>
           </div>
         </div>

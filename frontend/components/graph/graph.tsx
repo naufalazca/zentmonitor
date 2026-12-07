@@ -13,6 +13,7 @@ import {
 } from "@/lib/api"
 import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { LoadingText } from "@/components/ui/spinner"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   Select,
@@ -562,11 +563,11 @@ export function Graph() {
     />
   ) : hasCards ? null : (
     <Card className="flex min-h-[200px] items-center justify-center px-5 text-center text-sm text-muted-foreground">
-      {loading
-        ? "Memuat data sensor…"
-        : error
-          ? null
-          : "Belum ada sensor untuk device ini"}
+      {loading ? (
+        <LoadingText label="Memuat data sensor…" />
+      ) : error ? null : (
+        "Belum ada sensor untuk device ini"
+      )}
     </Card>
   )
 

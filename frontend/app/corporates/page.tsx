@@ -8,6 +8,7 @@ import { Alert } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { LoadingState } from "@/components/ui/spinner"
 import { useSession } from "@/hooks/use-session"
 import {
   createCorporate,
@@ -150,9 +151,7 @@ function CorporatesContent() {
       </div>
 
       {loading ? (
-        <div className="animate-pulse rounded-xl bg-card border border-border p-6 text-center text-sm text-muted-foreground shadow-sm">
-          Memuat korporat…
-        </div>
+        <LoadingState label="Memuat korporat…" />
       ) : corporates.length === 0 ? (
         <div className="rounded-xl bg-card border border-dashed p-12 text-center shadow-sm">
           <p className="font-medium">Belum ada korporat</p>

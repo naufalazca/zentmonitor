@@ -18,6 +18,7 @@ import {
   type MonitoringResponse,
 } from "@/lib/api"
 import { StatusBadge } from "@/components/status-badge"
+import { LoadingState, LoadingText } from "@/components/ui/spinner"
 import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 
@@ -157,7 +158,7 @@ export function DeviceTable({
                   className="px-6 py-12 text-center text-muted-foreground"
                   colSpan={7}
                 >
-                  Memuat device…
+                  <LoadingText label="Memuat device…" />
                 </td>
               </tr>
             ) : devices.length === 0 ? (
@@ -293,7 +294,7 @@ export function HealthWidget() {
         {error ? (
           <Alert variant="destructive">{error}</Alert>
         ) : !health ? (
-          <p className="text-sm text-muted-foreground">Memuat health…</p>
+          <LoadingState label="Memuat health…" />
         ) : (
           <>
             <HealthRow

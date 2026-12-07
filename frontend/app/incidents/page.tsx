@@ -20,6 +20,7 @@ import {
   toLocalInput,
 } from "@/components/incidents/incident-form"
 import { Input } from "@/components/ui/input"
+import { LoadingState } from "@/components/ui/spinner"
 import { useSession } from "@/hooks/use-session"
 import {
   browserTimeZone,
@@ -256,9 +257,7 @@ function IncidentsContent() {
       ) : null}
 
       {loading ? (
-        <div className="rounded-xl border border-border bg-card p-6 text-center text-sm text-muted-foreground">
-          Memuat insiden…
-        </div>
+        <LoadingState label="Memuat insiden…" />
       ) : rows.length === 0 ? (
         <div className="rounded-xl border border-border bg-card p-8 text-center">
           <p className="font-medium">Tidak ada gangguan terdeteksi</p>
