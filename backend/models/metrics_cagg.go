@@ -86,6 +86,57 @@ func caggBucket(span time.Duration, requested int) int64 {
 	return ((b + caggBucketSeconds - 1) / caggBucketSeconds) * caggBucketSeconds
 }
 
+// caggHourlyBucketSeconds is the resolution of metrics_1h.
+const caggHourlyBucketSeconds int64 = 3600
+
+// caggHourlyMinSpanEnv turns the hourly layer on. Independent of the 5m flag so
+// the hourly layer can be enabled, measured and disabled on its own — the plan's
+// step 9 is "build it and repeat the cycle", not "swap everything at once".
+const caggHourlyMinSpanEnv = "METRICS_CAGG_HOURLY_MIN_SPAN"
+
+// caggHourlyMinSpan reads the flag on every call, same reasoning as caggMinSpan.
+func caggHourlyMinSpan() time.Duration {
+	v := strings.TrimSpace(os.Getenv(caggHourlyMinSpanEnv))
+	if v == "" {
+		return 0
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d <= 0 {
+		return 0
+	}
+	return d
+}
+
+// caggSource picks the relation that should answer this request.
+type caggSource int
+
+const (
+	sourceRaw caggSource = iota
+	source5m
+	source1h
+)
+
+// pickCaggSource is the whole router: one decision, three outcomes.
+//
+// The hourly layer only answers when the requested bucket is a multiple of an
+// hour. That is not a style choice — a 1500 s bucket (the 30-day default) straddles
+// hour boundaries 96 times a day, and reading the hour-aligned layer with it
+// produced 2224 wrong values out of 4554 compared. When the requested bucket is not
+// hour-aligned the 5m layer answers instead, which is always exact.
+func pickCaggSource(f MetricFilter) (caggSource, int64) {
+	from, to := f.window()
+	span := to.Sub(from)
+	if h := caggHourlyMinSpan(); h > 0 && span >= h {
+		if b := caggBucket(span, f.BucketSeconds); b%caggHourlyBucketSeconds == 0 {
+			return source1h, b
+		}
+	}
+	if caggEligible(f) {
+		return source5m, caggBucket(span, f.BucketSeconds)
+	}
+	return sourceRaw, 0
+}
+
 // caggStatsSplit decides how a stats request is divided between the two paths.
 //
 // ok=false means "run raw for everything": the caller asked only for cumulative
@@ -156,6 +207,11 @@ func caggBucketKey(bucketArg string) string {
 // window ending at 12:00 reported a final point at 12:04:57 — five minutes of data
 // from the future. Everything strictly before the boundary comes from the cagg.
 func buildCaggMetricsQuery(f MetricFilter) (string, []any, error) {
+	return buildCaggMetricsQueryOn("metrics_5m", f)
+}
+
+// buildCaggMetricsQueryOn is buildCaggMetricsQuery against either layer.
+func buildCaggMetricsQueryOn(table string, f MetricFilter) (string, []any, error) {
 	if f.Limit <= 0 || f.Limit > 20000 {
 		f.Limit = 5000
 	}
@@ -193,7 +249,7 @@ func buildCaggMetricsQuery(f MetricFilter) (string, []any, error) {
 				) AS rn
 			FROM (
 				SELECT target_id, metric, series_id, last_v, labels_txt, last_ts, bucket
-				FROM metrics_5m
+				FROM %[8]s
 				WHERE %[1]s AND bucket < %[3]s
 				UNION ALL
 				SELECT target_id, metric, %[6]s AS series_id,
@@ -210,7 +266,7 @@ func buildCaggMetricsQuery(f MetricFilter) (string, []any, error) {
 		) t
 		WHERE rn <= %[4]s
 		ORDER BY ts DESC`,
-		where, bucketArg, cutArg, limitArg, rawWhere, seriesIdentityExpr(), cutArg)
+		where, bucketArg, cutArg, limitArg, rawWhere, seriesIdentityExpr(), cutArg, table)
 	return query, args, nil
 }
 
@@ -220,6 +276,14 @@ func buildCaggMetricsQuery(f MetricFilter) (string, []any, error) {
 // boundary rule must match the point query exactly — otherwise the card counts a
 // bucket the chart never drew (measured: count 937 on a 936-bucket line).
 func buildCaggStatsQuery(f MetricFilter) (string, []any, error) {
+	return buildCaggStatsQueryOn("metrics_5m", f)
+}
+
+// buildCaggStatsQueryOn is the same query against either aggregate layer. The
+// columns are identical by construction (00019 rolls 5m up into 1h with the same
+// names and the same last_v/last_ts semantics), so the only thing that changes is
+// the relation name.
+func buildCaggStatsQueryOn(table string, f MetricFilter) (string, []any, error) {
 	where, args, err := buildMetricsWhereOn(f, "bucket")
 	if err != nil {
 		return "", nil, err
@@ -247,7 +311,7 @@ func buildCaggStatsQuery(f MetricFilter) (string, []any, error) {
 				(array_agg(last_v ORDER BY bucket DESC))[1] AS v
 			FROM (
 				SELECT target_id, metric, series_id, last_v, bucket
-				FROM metrics_5m
+				FROM %[6]s
 				WHERE %[1]s AND bucket < %[3]s
 					AND metric NOT IN ('ifInErrors','ifOutErrors')
 				UNION ALL
@@ -262,6 +326,6 @@ func buildCaggStatsQuery(f MetricFilter) (string, []any, error) {
 			GROUP BY metric, series_id,
 				(trunc(extract(epoch FROM bucket))::bigint / GREATEST(%[2]s::bigint, 1))
 		) b
-		GROUP BY metric, series_id`, where, bucketArg, cutArg, rawWhere, seriesIdentityExpr())
+		GROUP BY metric, series_id`, where, bucketArg, cutArg, rawWhere, seriesIdentityExpr(), table)
 	return query, args, nil
 }

@@ -170,3 +170,38 @@ func TestDeleteInterfacePurgesCagg(t *testing.T) {
 		t.Fatalf("the aggregate has no labels column — it stores labels_txt:\n%s", deleteCaggSeriesSQL)
 	}
 }
+
+// TestCaggHourlyOnlyForAlignedBuckets is the guard for the constraint that made
+// the hourly layer safe to exist: a bucket that does not divide an hour evenly
+// must never be read from metrics_1h. Measured before this guard existed: 2224
+// wrong values out of 4554 compared at bucket 1500.
+func TestCaggHourlyOnlyForAlignedBuckets(t *testing.T) {
+	base := MetricFilter{TargetID: "t", From: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+		To: time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)}
+
+	t.Setenv(caggHourlyMinSpanEnv, "24h")
+	t.Setenv(caggMinSpanEnv, "24h")
+
+	// 7 days at the default bucket: autoBucketFor gives 360s, caggBucket rounds to
+	// 600, which does not divide an hour -> the 5m layer must answer.
+	if src, b := pickCaggSource(base); src != source5m {
+		t.Fatalf("unaligned bucket %ds must stay on the 5m layer, got src=%v", b, src)
+	}
+
+	// Force an hour-aligned bucket: the hourly layer takes over.
+	aligned := base
+	aligned.BucketSeconds = 3600
+	src, b := pickCaggSource(aligned)
+	if src != source1h {
+		t.Fatalf("bucket 3600 must use the hourly layer, got src=%v b=%d", src, b)
+	}
+	if b%caggHourlyBucketSeconds != 0 {
+		t.Fatalf("hourly bucket must be a multiple of %d, got %d", caggHourlyBucketSeconds, b)
+	}
+
+	// With the flag unset the hourly layer is off no matter how aligned the bucket.
+	t.Setenv(caggHourlyMinSpanEnv, "")
+	if src, _ := pickCaggSource(aligned); src == source1h {
+		t.Fatal("hourly layer must be off when its flag is unset")
+	}
+}

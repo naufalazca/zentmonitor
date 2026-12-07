@@ -154,8 +154,8 @@ func (f MetricFilter) window() (from, to time.Time) {
 // pretending a finer bucket than the point budget allows.
 func (f MetricFilter) EffectiveBucketSeconds() int64 {
 	from, to := f.window()
-	if caggEligible(f) {
-		return caggBucket(to.Sub(from), f.BucketSeconds)
+	if src, b := pickCaggSource(f); src != sourceRaw {
+		return b
 	}
 	return effectiveBucket(from, to, f.BucketSeconds)
 }
@@ -995,7 +995,10 @@ func buildMetricsWhereOn(f MetricFilter, timeColumn string) (string, []any, erro
 // takes over when METRICS_CAGG_MIN_SPAN is set AND the window is at least that
 // long, so an unset flag reproduces the pre-cagg behaviour byte for byte.
 func buildMetricsQuery(f MetricFilter) (string, []any, error) {
-	if caggEligible(f) {
+	switch src, _ := pickCaggSource(f); src {
+	case source1h:
+		return buildCaggMetricsQueryOn("metrics_1h", f)
+	case source5m:
 		return buildCaggMetricsQuery(f)
 	}
 	return buildRawMetricsQuery(f)
@@ -1086,9 +1089,16 @@ type SeriesStats struct {
 // rate is derived with LAG (each sample's delta over the previous one) to match
 // how the chart plots them; every other metric is already a rate or a gauge.
 func (s *DB) QueryStats(ctx context.Context, f MetricFilter) ([]SeriesStats, error) {
-	if caggEligible(f) {
+	src, _ := pickCaggSource(f)
+	if src != sourceRaw {
+		buildStats := buildCaggStatsQuery
+		if src == source1h {
+			buildStats = func(mf MetricFilter) (string, []any, error) {
+				return buildCaggStatsQueryOn("metrics_1h", mf)
+			}
+		}
 		if rest, counters, ok := caggStatsSplit(f); ok {
-			out, err := s.queryStats(ctx, buildCaggStatsQuery, rest)
+			out, err := s.queryStats(ctx, buildStats, rest)
 			if err != nil {
 				return nil, err
 			}
