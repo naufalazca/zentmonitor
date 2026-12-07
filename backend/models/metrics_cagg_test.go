@@ -1,0 +1,154 @@
+package models
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+// Default (env unset) must be byte-identical to today's raw path: the router is
+// installed but advertises nothing. This is the guard that keeps step 5 a no-op.
+func TestCaggRouterDisabledByDefault(t *testing.T) {
+	t.Setenv("METRICS_CAGG_MIN_SPAN", "")
+
+	from := time.Unix(1000, 0).UTC()
+	to := from.Add(30 * 24 * time.Hour)
+	q, args, err := buildMetricsQuery(MetricFilter{
+		TargetID: "f8bbf7d4-1e38-4739-943d-908fccd29602",
+		From:     from,
+		To:       to,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(q, "metrics_5m") {
+		t.Fatalf("disabled router must not touch the cagg:\n%s", q)
+	}
+	if len(args) != 5 { // target, from, to, bucket, limit
+		t.Fatalf("arg count changed: %#v", args)
+	}
+	if got := (MetricFilter{From: from, To: to}).EffectiveBucketSeconds(); got%300 != 0 {
+		// sanity only: the raw path's own bucket is unchanged by this feature
+		t.Logf("raw bucket %ds (unchanged by router)", got)
+	}
+}
+
+// Enabled: a long range is served from the cagg, and the advertised bucket must
+// equal the bucket the SQL actually uses — and be a multiple of the cagg bucket,
+// or a 5m aggregate row would straddle two requested buckets.
+func TestCaggRouterLongRange(t *testing.T) {
+	t.Setenv("METRICS_CAGG_MIN_SPAN", "168h")
+
+	to := time.Unix(1800000000, 0).UTC()
+	from := to.Add(-30 * 24 * time.Hour)
+	f := MetricFilter{TargetID: "f8bbf7d4-1e38-4739-943d-908fccd29602", From: from, To: to}
+
+	q, _, err := buildMetricsQuery(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(q, "metrics_5m") {
+		t.Fatalf("30d range must be served from the cagg:\n%s", q)
+	}
+	if !strings.Contains(q, "FROM metrics_5m") {
+		t.Fatalf("cagg query lost its source:\n%s", q)
+	}
+	if !strings.Contains(q, "UNION ALL") {
+		t.Fatalf("the boundary bucket must be unioned from raw:\n%s", q)
+	}
+	b := f.EffectiveBucketSeconds()
+	if b%300 != 0 {
+		t.Fatalf("cagg bucket must be a multiple of 300s, got %d", b)
+	}
+	if !strings.Contains(q, "GREATEST($4::bigint, 1)") {
+		t.Fatalf("bucket must be the 4th argument (target, from, to, bucket, cut, limit):\n%s", q)
+	}
+	// the partial bucket at `to` must be clamped by raw, or the last point lands
+	// in the future (measured: a 12:00 window reported a point at 12:04:57)
+	if !strings.Contains(q, "FROM metrics\n") {
+		t.Fatalf("the boundary bucket must be read from raw:\n%s", q)
+	}
+	if !strings.Contains(q, "ts >= $5") {
+		t.Fatalf("raw boundary branch must start at the cut, not at the window start:\n%s", q)
+	}
+}
+
+// A short range must stay on raw even when the router is on: the cagg is not
+// materialized that close to now, and raw is fast there anyway.
+func TestCaggRouterShortRangeStaysRaw(t *testing.T) {
+	t.Setenv("METRICS_CAGG_MIN_SPAN", "168h")
+
+	to := time.Unix(1800000000, 0).UTC()
+	f := MetricFilter{From: to.Add(-2 * time.Hour), To: to}
+	q, _, err := buildMetricsQuery(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(q, "metrics_5m") {
+		t.Fatalf("2h range must stay on raw:\n%s", q)
+	}
+}
+
+// Stats for the two cumulative error counters need a per-sample lag(), which a
+// continuous aggregate cannot express. A mixed filter must be SPLIT: the counters
+// go to raw, everything else to the cagg, and the card still shows every series.
+func TestCaggStatsSplitsCountersFromCagg(t *testing.T) {
+	t.Setenv("METRICS_CAGG_MIN_SPAN", "168h")
+
+	to := time.Unix(1800000000, 0).UTC()
+	base := MetricFilter{From: to.Add(-30 * 24 * time.Hour), To: to}
+
+	// counter-only: no cagg gain available, so it must not pretend otherwise
+	only := base
+	only.Metric = "ifInErrors"
+	if _, _, ok := caggStatsSplit(only); ok {
+		t.Fatal("counter-only stats must not claim a cagg path")
+	}
+	if !statsNeedsRaw(only) {
+		t.Fatal("counter stats must be flagged as needing raw")
+	}
+
+	// mixed: split into a cagg subset and a raw subset
+	mixed := base
+	mixed.Metric = "ifInOctets,ifInErrors,hrProcessorLoad"
+	rest, counters, ok := caggStatsSplit(mixed)
+	if !ok {
+		t.Fatal("mixed filter must be splittable")
+	}
+	if rest.Metric != "ifInOctets,hrProcessorLoad" {
+		t.Fatalf("cagg subset wrong: %q", rest.Metric)
+	}
+	if counters == nil || counters.Metric != "ifInErrors" {
+		t.Fatalf("counter subset wrong: %#v", counters)
+	}
+	if q, _, err := buildCaggStatsQuery(rest); err != nil {
+		t.Fatal(err)
+	} else if !strings.Contains(q, "metrics_5m") {
+		t.Fatalf("cagg stats must read the aggregate:\n%s", q)
+	}
+	if q, _, err := buildStatsQuery(*counters); err != nil {
+		t.Fatal(err)
+	} else if !strings.Contains(q, "lag(value)") {
+		t.Fatalf("counter stats must still derive the rate with lag():\n%s", q)
+	}
+
+	// no metric filter = every metric, which includes the counters: the cagg
+	// branch answers the rest and only the two counters go to raw
+	all := base
+	all.Metric = ""
+	restAll, countersAll, ok := caggStatsSplit(all)
+	if !ok {
+		t.Fatal("unfiltered stats should still use the cagg for non-counters")
+	}
+	if restAll.Metric != "" {
+		t.Fatalf("cagg subset must stay unfiltered, got %q", restAll.Metric)
+	}
+	if countersAll == nil || countersAll.Metric != "ifInErrors,ifOutErrors" {
+		t.Fatalf("counter subset wrong: %#v", countersAll)
+	}
+	if q, _, err := buildCaggStatsQuery(restAll); err != nil {
+		t.Fatal(err)
+	} else if !strings.Contains(q, "metric NOT IN ('ifInErrors','ifOutErrors')") {
+		t.Fatalf("cagg stats must exclude the counters itself:\n%s", q)
+	}
+}

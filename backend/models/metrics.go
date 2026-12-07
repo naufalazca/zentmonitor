@@ -120,6 +120,9 @@ func (f MetricFilter) window() (from, to time.Time) {
 // pretending a finer bucket than the point budget allows.
 func (f MetricFilter) EffectiveBucketSeconds() int64 {
 	from, to := f.window()
+	if caggEligible(f) {
+		return caggBucket(to.Sub(from), f.BucketSeconds)
+	}
 	return effectiveBucket(from, to, f.BucketSeconds)
 }
 
@@ -921,6 +924,14 @@ func (s *DB) QueryMetrics(ctx context.Context, f MetricFilter) ([]Metric, error)
 // the point query and the stats query. $1..$n are bound through add so both
 // callers continue argument numbering after it.
 func buildMetricsWhere(f MetricFilter) (string, []any, error) {
+	return buildMetricsWhereOn(f, "ts")
+}
+
+// buildMetricsWhereOn is buildMetricsWhere with a configurable time column:
+// "ts" for the raw hypertable, "bucket" for the 5m continuous aggregate. Keeping
+// one builder is what makes the two paths comparable — a divergence here is the
+// exact bug class where the aggregate answers a different question than raw.
+func buildMetricsWhereOn(f MetricFilter, timeColumn string) (string, []any, error) {
 	target, err := nullableUUID(f.TargetID)
 	if err != nil {
 		return "", nil, err
@@ -942,11 +953,21 @@ func buildMetricsWhere(f MetricFilter) (string, []any, error) {
 	if names := metricNames(f.Metric); len(names) > 0 {
 		where = append(where, "metric = ANY("+add(names)+"::text[])")
 	}
-	where = append(where, "ts >= "+add(from)+"::timestamptz", "ts <= "+add(to)+"::timestamptz")
+	where = append(where, timeColumn+" >= "+add(from)+"::timestamptz", timeColumn+" <= "+add(to)+"::timestamptz")
 	return strings.Join(where, " AND "), args, nil
 }
 
+// buildMetricsQuery picks the relation. Raw stays the default: the router only
+// takes over when METRICS_CAGG_MIN_SPAN is set AND the window is at least that
+// long, so an unset flag reproduces the pre-cagg behaviour byte for byte.
 func buildMetricsQuery(f MetricFilter) (string, []any, error) {
+	if caggEligible(f) {
+		return buildCaggMetricsQuery(f)
+	}
+	return buildRawMetricsQuery(f)
+}
+
+func buildRawMetricsQuery(f MetricFilter) (string, []any, error) {
 	if f.Limit <= 0 || f.Limit > 20000 {
 		f.Limit = 5000
 	}
@@ -1031,7 +1052,29 @@ type SeriesStats struct {
 // rate is derived with LAG (each sample's delta over the previous one) to match
 // how the chart plots them; every other metric is already a rate or a gauge.
 func (s *DB) QueryStats(ctx context.Context, f MetricFilter) ([]SeriesStats, error) {
-	query, args, err := buildStatsQuery(f)
+	if caggEligible(f) {
+		if rest, counters, ok := caggStatsSplit(f); ok {
+			out, err := s.queryStats(ctx, buildCaggStatsQuery, rest)
+			if err != nil {
+				return nil, err
+			}
+			if counters != nil {
+				tail, err := s.queryStats(ctx, buildStatsQuery, *counters)
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, tail...)
+			}
+			return out, nil
+		}
+		// Every metric, or counters only: the lag() rate forces raw. One query.
+	}
+	return s.queryStats(ctx, buildStatsQuery, f)
+}
+
+// queryStats runs one stats query shape and scans the rows.
+func (s *DB) queryStats(ctx context.Context, build func(MetricFilter) (string, []any, error), f MetricFilter) ([]SeriesStats, error) {
+	query, args, err := build(f)
 	if err != nil {
 		return nil, err
 	}
