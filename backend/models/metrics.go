@@ -123,6 +123,10 @@ func (f MetricFilter) EffectiveBucketSeconds() int64 {
 	return effectiveBucket(from, to, f.BucketSeconds)
 }
 
+// Window exposes the defaulted/capped range so a report can print the same
+// span the query actually ran over.
+func (f MetricFilter) Window() (time.Time, time.Time) { return f.window() }
+
 // effectiveBucket never returns more than maxPointsPerSeries points/range.
 // A request without bucket_seconds gets the automatic bucket (see
 // autoBucketFor); an explicit one is honoured but never allowed below the
@@ -1045,6 +1049,106 @@ func (s *DB) QueryStats(ctx context.Context, f MetricFilter) ([]SeriesStats, err
 		out = append(out, st)
 	}
 	return out, rows.Err()
+}
+
+// TrafficUsage is one interface's integrated traffic over a query window.
+type TrafficUsage struct {
+	IfIndex       string
+	Name          string
+	DownloadBytes float64
+	UploadBytes   float64
+}
+
+// TrafficUsage integrates the stored bps samples of ifInOctets/ifOutOctets into
+// a byte total per interface. Each sample is the mean rate over the interval
+// since the previous poll (the poller derives it from the counter delta and
+// stamps it at poll start), so bytes = rate × (ts − prev_ts) / 8, summed per
+// series. That makes the integral exact at every polling cadence and counts a
+// poll gap as zero traffic instead of inventing a rate for it. The first sample
+// in the window has no preceding timestamp inside it and contributes nothing.
+// interfaces, when non-empty, limits the result to those ifIndex values.
+func (s *DB) TrafficUsage(ctx context.Context, f MetricFilter, interfaces []string) ([]TrafficUsage, error) {
+	from, to := f.window()
+	args := []any{}
+	add := func(v any) string {
+		args = append(args, v)
+		return fmt.Sprintf("$%d", len(args))
+	}
+	where := []string{"metric IN ('ifInOctets','ifOutOctets')", "labels ? 'ifIndex'"}
+	if f.TargetID != "" {
+		target, err := nullableUUID(f.TargetID)
+		if err != nil {
+			return nil, err
+		}
+		where = append(where, "target_id = "+add(target)+"::uuid")
+	}
+	if f.CorporateID != "" {
+		where = append(where, "target_id IN (SELECT id FROM targets WHERE corporate_id = "+add(f.CorporateID)+"::uuid)")
+	}
+	// One lookback step so the first in-window sample still has the previous
+	// timestamp to integrate from; that sample's bytes cover the interval before
+	// the window edge and are excluded below. Without it every export loses up
+	// to one poll interval of traffic at the start.
+	const lookback = 10 * time.Minute
+	where = append(where,
+		"ts >= "+add(from.Add(-lookback))+"::timestamptz",
+		"ts <= "+add(to)+"::timestamptz")
+	if len(interfaces) > 0 {
+		where = append(where, "labels->>'ifIndex' = ANY("+add(interfaces)+"::text[])")
+	}
+
+	query := fmt.Sprintf(`
+		WITH s AS (
+			SELECT metric, labels->>'ifIndex' AS if_index, labels->>'name' AS name, ts,
+				value * GREATEST(extract(epoch FROM ts - lag(ts) OVER w), 0) / 8 AS bytes
+			FROM metrics
+			WHERE %s
+			WINDOW w AS (PARTITION BY target_id, metric, labels->>'ifIndex' ORDER BY ts)
+		)
+		SELECT if_index, coalesce(max(name), ''), metric,
+			coalesce(sum(CASE WHEN ts >= %s::timestamptz THEN bytes ELSE 0 END), 0)
+		FROM s
+		GROUP BY if_index, metric`, strings.Join(where, " AND "), add(from))
+
+	rows, err := s.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	byIndex := make(map[string]*TrafficUsage)
+	order := make([]string, 0)
+	for rows.Next() {
+		var (
+			index, name, metric string
+			bytes               float64
+		)
+		if err := rows.Scan(&index, &name, &metric, &bytes); err != nil {
+			return nil, err
+		}
+		usage := byIndex[index]
+		if usage == nil {
+			usage = &TrafficUsage{IfIndex: index, Name: name}
+			byIndex[index] = usage
+			order = append(order, index)
+		}
+		if name != "" {
+			usage.Name = name
+		}
+		if metric == "ifInOctets" {
+			usage.DownloadBytes = bytes
+		} else {
+			usage.UploadBytes = bytes
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	out := make([]TrafficUsage, 0, len(order))
+	for _, index := range order {
+		out = append(out, *byIndex[index])
+	}
+	return out, nil
 }
 
 // buildStatsQuery is split out from QueryStats so its SQL shape can be tested

@@ -1,9 +1,15 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
+import { FileDown } from "lucide-react"
 
-import { fetchMetrics, type SeriesStat } from "@/lib/api"
+import {
+  downloadTrafficPdf,
+  fetchMetrics,
+  type SeriesStat,
+} from "@/lib/api"
 import { Alert } from "@/components/ui/alert"
+import { Button } from "@/components/ui/button"
 import {
   Dialog,
   DialogContent,
@@ -126,6 +132,46 @@ export function SensorDialog({
     [current]
   )
 
+  // A traffic sensor's lines carry the ifIndex in seriesId, so the export can
+  // hand the PDF exactly the interfaces this dialog is charting.
+  const trafficInterfaces = useMemo(
+    () => [
+      ...new Set(
+        (sensor?.series ?? [])
+          .filter((line) => /^if(In|Out)Octets$/.test(line.metric))
+          .map((line) => line.seriesId)
+          .filter(Boolean)
+      ),
+    ],
+    [sensor]
+  )
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
+
+  const exportTraffic = async () => {
+    setExporting(true)
+    setExportError(null)
+    const to = new Date()
+    try {
+      await downloadTrafficPdf({
+        targetId,
+        from: new Date(to.getTime() - rangeMs).toISOString(),
+        to: to.toISOString(),
+        interfaces: trafficInterfaces,
+      })
+    } catch (reason) {
+      setExportError(
+        reason instanceof TypeError
+          ? "Tidak dapat terhubung ke server. Periksa koneksi Anda."
+          : reason instanceof Error
+            ? reason.message
+            : "Tidak dapat membuat laporan."
+      )
+    } finally {
+      setExporting(false)
+    }
+  }
+
   return (
     <Dialog open={sensor !== null} onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-4xl">
@@ -142,12 +188,26 @@ export function SensorDialog({
             melihat riwayat.
           </DialogDescription>
         </DialogHeader>
-        <MetricRangeControls
-          idPrefix="sensor-dialog"
-          intervalSeconds={current?.bucketSeconds}
-          onRangeChange={setRangeMs}
-          rangeMs={rangeMs}
-        />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <MetricRangeControls
+            idPrefix="sensor-dialog"
+            intervalSeconds={current?.bucketSeconds}
+            onRangeChange={setRangeMs}
+            rangeMs={rangeMs}
+          />
+          {trafficInterfaces.length > 0 && (
+            <Button
+              className="min-h-11"
+              disabled={exporting || loading || !targetId}
+              onClick={() => void exportTraffic()}
+              variant="outline"
+            >
+              <FileDown aria-hidden="true" />
+              {exporting ? "Membuat PDF…" : "Export trafik"}
+            </Button>
+          )}
+        </div>
+        {exportError && <Alert variant="destructive">{exportError}</Alert>}
         {loading ? (
           <div
             aria-busy="true"

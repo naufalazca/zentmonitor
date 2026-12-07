@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -164,34 +163,7 @@ func buildIncidentPDF(rep pdfReport) ([]byte, error) {
 	pdf.AddPage()
 
 	// --- Brand header: logo + publisher name ---
-	y := 16.0
-	logoH := 14.0
-	textX := left
-	if st, err := os.Stat(rep.LogoPath); err == nil && !st.IsDir() {
-		if info := pdf.RegisterImage(rep.LogoPath, ""); info != nil && info.Height() > 0 {
-			h := logoH
-			w := h * info.Width() / info.Height()
-			if w > 42 {
-				w = 42
-				h = w * info.Height() / info.Width()
-			}
-			pdf.Image(rep.LogoPath, left, y, w, h, false, "", 0, "")
-			textX = left + w + 5
-		}
-	}
-	pdf.SetXY(textX, y)
-	pdf.SetFont("Helvetica", "B", 16)
-	pdf.SetTextColor(navyR, navyG, navyB)
-	pdf.CellFormat(right-textX, 7, safeText(pdf, rep.Company), "", 2, "L", false, 0, "")
-	pdf.SetX(textX)
-	pdf.SetFont("Helvetica", "", 8.5)
-	pdf.SetTextColor(greyR, greyG, greyB)
-	pdf.CellFormat(right-textX, 5, safeText(pdf, "Laporan Gangguan - Reason For Outage"), "", 2, "L", false, 0, "")
-
-	headerBottom := y + logoH
-	if b := pdf.GetY(); b > headerBottom {
-		headerBottom = b
-	}
+	headerBottom := pdfBrandHeader(pdf, rep.Company, "Laporan Gangguan - Reason For Outage", rep.LogoPath)
 
 	// Accent rule under the header.
 	yy := headerBottom + 4
@@ -438,22 +410,7 @@ func safeText(pdf *gofpdf.Fpdf, s string) string {
 // pdfFilename dates the file by the zone the report prints in, so a late-evening
 // incident does not land in a file named after yesterday.
 func pdfFilename(target string, start time.Time, loc *time.Location) string {
-	keep := make([]rune, 0, len(target))
-	for _, r := range target {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
-			keep = append(keep, r)
-		case r == '-' || r == '_':
-			keep = append(keep, r)
-		default:
-			keep = append(keep, '-')
-		}
-	}
-	slug := string(keep)
-	if slug == "" {
-		slug = "device"
-	}
-	return "rfo-" + slug + "-" + start.In(loc).Format("20060102") + ".pdf"
+	return "rfo-" + slugName(target) + "-" + start.In(loc).Format("20060102") + ".pdf"
 }
 
 // formatDuration mirrors the UI's wording so the PDF reads the same as the

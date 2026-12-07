@@ -171,6 +171,7 @@ DB tidak diekspos publik; untuk admin/psql akses lewat `127.0.0.1:5433`
 | GET | `/api/metrics/latest?target_id=` | latest value per metric |
 | GET | `/api/metrics/available?target_id=` | metrics grouped for the sensor board (system/cpu/memory/interfaces/health/olt/other) |
 | GET | `/api/metrics/availability?from=&to=&tz=` | per-device uptime breakdown (max 32 days, clamped to now; `tz` IANA zone for day buckets) |
+| GET | `/api/metrics/traffic.pdf?target_id=&from=&to=&interfaces=&tz=` | traffic usage PDF (download/upload bytes per interface over the window; `interfaces` is a CSV of ifIndex values, empty = all) |
 | GET | `/api/monitoring` | server/database/poller health snapshot (always 200; superadmin only) |
 | GET/POST | `/api/olt-credentials` | list / create OLT credentials (superadmin, manager) |
 | GET/PUT/DELETE | `/api/olt-credentials/{id}` | read / update / delete (delete: superadmin) |

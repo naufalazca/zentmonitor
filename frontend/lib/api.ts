@@ -466,14 +466,40 @@ export async function downloadIncidentPdf(id: string): Promise<void> {
     "GET",
     `/api/incidents/${encodeURIComponent(id)}/pdf${query}`
   )
+  await saveBlob(response, `rfo-${id}.pdf`)
+}
+
+// downloadTrafficPdf exports interface usage over a range. The byte totals are
+// integrated server-side from the stored bps samples, so the browser sends only
+// the device, the window and the interfaces it has selected.
+export async function downloadTrafficPdf(params: {
+  targetId: string
+  from: string
+  to: string
+  interfaces: string[]
+}): Promise<void> {
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone ?? ""
+  const query = new URLSearchParams({
+    target_id: params.targetId,
+    from: params.from,
+    to: params.to,
+  })
+  if (params.interfaces.length) query.set("interfaces", params.interfaces.join(","))
+  if (tz) query.set("tz", tz)
+  const response = await sendRaw("GET", `/api/metrics/traffic.pdf?${query}`)
+  await saveBlob(response, "traffic.pdf")
+}
+
+// saveBlob reads the filename the server chose and saves the body from an
+// object URL; shared by every PDF download.
+async function saveBlob(response: Response, fallback: string): Promise<void> {
   const blob = await response.blob()
   const disposition = response.headers.get("Content-Disposition") ?? ""
   const match = /filename="?([^"]+)"?/.exec(disposition)
-  const filename = match?.[1] ?? `rfo-${id}.pdf`
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement("a")
   anchor.href = url
-  anchor.download = filename
+  anchor.download = match?.[1] ?? fallback
   document.body.appendChild(anchor)
   anchor.click()
   anchor.remove()

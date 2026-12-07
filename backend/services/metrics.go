@@ -107,6 +107,13 @@ func (s *MetricService) AvailabilityAt(ctx context.Context, corporateID, targetI
 	return s.db.TargetAvailability(ctx, corporateID, targetID, from, to)
 }
 
+// TrafficUsage integrates interface traffic rates into byte totals over the
+// filter's window, limited to the given ifIndex values (all interfaces when
+// empty).
+func (s *MetricService) TrafficUsage(ctx context.Context, f models.MetricFilter, interfaces []string) ([]models.TrafficUsage, error) {
+	return s.db.TrafficUsage(ctx, f, interfaces)
+}
+
 // Stats returns per-series min/avg/max over the same filter as Query. It is a
 // separate call so the point query stays as cheap as before and stats failures
 // don't blank the chart.

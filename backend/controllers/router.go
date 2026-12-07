@@ -101,6 +101,10 @@ func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 					r.Get("/latest", s.latestMetrics)
 					r.Get("/available", s.availableMetrics)
 					r.Get("/availability", s.availabilityMetrics)
+					// Traffic usage report. Any authenticated role may read the
+					// sensor page, so the export is open to them too; corporate
+					// scoping is enforced inside the handler.
+					r.Get("/traffic.pdf", s.trafficPDF)
 				})
 
 				// Incidents (including RFO reports) are manager/superadmin only.
@@ -219,7 +223,13 @@ func corsDev(next http.Handler) http.Handler {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		// Without this the browser hides Content-Disposition from JS on a
+		// cross-origin response, so every download fell back to its placeholder
+		// filename instead of the one the server chose.
+		w.Header().Set("Access-Control-Expose-Headers", "Content-Disposition, X-Effective-Bucket-Seconds")
 		if r.Method == http.MethodOptions {
+			// Preflight needs the same exposed-header list or the real response's
+			// headers stay filtered.
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
