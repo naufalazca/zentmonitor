@@ -7,6 +7,24 @@ import (
 	"time"
 )
 
+// deleteCaggSeriesSQL removes the aggregate rows of one target's series.
+//
+// The materialization is a table, not a view: deleting raw rows does not touch
+// it. Without this, removing an interface from a target left its aggregate rows
+// behind for good, and a long-range chart kept drawing a port that no longer
+// exists. Measured on the live DB after an interface removal: 449 orphan rows
+// across 7 metrics x 35 ifIndexes, invisible because the refresh window (1 day)
+// only rewrites the recent part and the orphans were older than that.
+//
+// series_id IS the ifIndex for interface metrics (see seriesIdentityExpr), so the
+// same id list deletes both layers. The table name comes from the catalogue at
+// call time because a cagg's materialization hypertable is named by TimescaleDB
+// and changes when the view is recreated (it moved from _materialized_hypertable_14
+// to _15 when 00018 rebuilt the view).
+const deleteCaggSeriesSQL = `
+	DELETE FROM %s
+	WHERE target_id = $1 AND series_id = ANY($2)`
+
 // caggBucketSeconds is the resolution of metrics_5m. Every bucket requested from
 // the cagg must be a multiple of it, otherwise one aggregate row would be split
 // across two requested buckets and the point count would silently double. The

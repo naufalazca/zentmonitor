@@ -152,3 +152,21 @@ func TestCaggStatsSplitsCountersFromCagg(t *testing.T) {
 		t.Fatalf("cagg stats must exclude the counters itself:\n%s", q)
 	}
 }
+
+// TestDeleteInterfacePurgesCagg guards the bug found while backfilling: purging
+// only the raw table left aggregate rows of a removed interface in place, so a
+// long-range chart kept drawing a port that no longer existed on the device.
+func TestDeleteInterfacePurgesCagg(t *testing.T) {
+	// The delete must target the materialization table, keyed by series_id, and
+	// must name the table through a format placeholder (it is resolved from the
+	// catalogue at call time, not hardcoded).
+	if !strings.Contains(deleteCaggSeriesSQL, "DELETE FROM %s") {
+		t.Fatalf("materialization name must be a format argument:\n%s", deleteCaggSeriesSQL)
+	}
+	if !strings.Contains(deleteCaggSeriesSQL, "series_id = ANY($2)") {
+		t.Fatalf("interfaces are keyed by series_id, not labels:\n%s", deleteCaggSeriesSQL)
+	}
+	if strings.Contains(deleteCaggSeriesSQL, "labels->>") {
+		t.Fatalf("the aggregate has no labels column — it stores labels_txt:\n%s", deleteCaggSeriesSQL)
+	}
+}

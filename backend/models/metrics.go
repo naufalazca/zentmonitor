@@ -59,6 +59,12 @@ func (s *DB) InsertMetrics(ctx context.Context, metrics []Metric) error {
 
 // DeleteInterfaceMetrics removes every metric row of a target whose labels
 // carry one of the given ifIndexes. Returns the number of rows deleted.
+//
+// The continuous aggregate is purged too. Its materialization is a real table, so
+// deleting raw rows leaves the aggregate untouched and a long-range chart keeps
+// drawing an interface that was removed from the device. The refresh window is
+// only one day wide, so an orphan older than that is never rewritten away — it
+// just sits there, wrong, with no error anywhere.
 func (s *DB) DeleteInterfaceMetrics(ctx context.Context, targetID string, ifIndexes []string) (int64, error) {
 	if len(ifIndexes) == 0 {
 		return 0, nil
@@ -69,7 +75,35 @@ func (s *DB) DeleteInterfaceMetrics(ctx context.Context, targetID string, ifInde
 	if err != nil {
 		return 0, err
 	}
+	if err := s.deleteCaggSeries(ctx, targetID, ifIndexes); err != nil {
+		// The raw rows are already gone; reporting the failure is enough, and the
+		// caller already logs and warns. Never undo the raw delete for this.
+		return tag.RowsAffected(), err
+	}
 	return tag.RowsAffected(), nil
+}
+
+// deleteCaggSeries purges the aggregate rows of the given series ids.
+//
+// A no-op on plain Postgres and on any install without the aggregate: the lookup
+// returns no table, so the delete is skipped instead of failing every interface
+// removal.
+func (s *DB) deleteCaggSeries(ctx context.Context, targetID string, seriesIDs []string) error {
+	var mat string
+	err := s.pool.QueryRow(ctx,
+		`SELECT materialization_hypertable_schema || '.' || materialization_hypertable_name
+		   FROM timescaledb_information.continuous_aggregates
+		  WHERE view_name = 'metrics_5m'`).Scan(&mat)
+	if err != nil {
+		// Undefined table (plain Postgres) or no such view: nothing to purge.
+		return nil
+	}
+	ident := pgx.Identifier{}
+	for _, part := range strings.SplitN(mat, ".", 2) {
+		ident = append(ident, part)
+	}
+	_, err = s.pool.Exec(ctx, fmt.Sprintf(deleteCaggSeriesSQL, ident.Sanitize()), targetID, seriesIDs)
+	return err
 }
 
 type MetricFilter struct {
