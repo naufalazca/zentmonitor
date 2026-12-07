@@ -25,7 +25,12 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 
-import { ChartGrid, hiddenMetrics, type ChartSpec } from "../graph/chart"
+import {
+  ChartGrid,
+  downSpans,
+  hiddenMetrics,
+  type ChartSpec,
+} from "../graph/chart"
 import {
   buildSystemCharts,
   buildSystemCards,
@@ -111,6 +116,48 @@ function chartsFor(
     }
     return buildOtherCharts(values)
   })
+}
+
+// Same contract as SensorDialog: icmp.up is fetched but never plotted as a
+// line. Copying its timestamps into every chart lets ChartCard tell a full
+// outage ("Perangkat down sepanjang rentang ini") from "no data", while
+// downSpans gives each chart the red bands the sensor dialog already draws.
+// Value-less rows only, or an icmp series key would collide with a real one.
+function withOutages(specs: ChartSpec[], points: Metric[]): ChartSpec[] {
+  const down = downSpans(points, Date.now())
+  if (!down.length) return specs
+  const stamps = points
+    .filter((point) => point.metric === "icmp.up")
+    .map((point) => ({ timestamp: Date.parse(point.ts) }))
+    .filter((row) => Number.isFinite(row.timestamp))
+  return specs.map((spec) => {
+    const seen = new Set(spec.chart.data.map((row) => row.timestamp))
+    return {
+      ...spec,
+      chart: {
+        ...spec.chart,
+        data: [
+          ...spec.chart.data,
+          ...stamps.filter((row) => !seen.has(row.timestamp)),
+        ].sort((a, b) => Number(a.timestamp) - Number(b.timestamp)),
+      },
+      down,
+    }
+  })
+}
+
+// Latest icmp.up sample says whether the device is reachable right now. With
+// no chartable points at all, this is the difference between "nothing was ever
+// collected" and "the device is down" — the outage the operator is looking for.
+function isDown(points: Metric[]) {
+  let latest: Metric | undefined
+  for (const point of points)
+    if (
+      point.metric === "icmp.up" &&
+      (!latest || Date.parse(point.ts) > Date.parse(latest.ts))
+    )
+      latest = point
+  return latest?.value === 0
 }
 
 function systemCardsFor(
@@ -312,9 +359,11 @@ export function DashboardGraph({
             }
             return
           }
-          const names = entry.metrics.filter(
-            (name) => !hiddenMetrics.has(name)
-          )
+          // icmp.up rides along even though it is hidden everywhere else: it is
+          // the only series written while the device is down, so it is the only
+          // honest source for the red outage bands (see sensors.tsx).
+          const names = entry.metrics.filter((name) => !hiddenMetrics.has(name))
+          if (names.length) names.push("icmp.up")
           if (!names.length) {
             updates[entry.deviceId] = {
               groups,
@@ -385,11 +434,10 @@ export function DashboardGraph({
         effectiveBucketSeconds: data.effectiveBucketSeconds,
         stats: data.stats,
         ready: entry.metrics.length > 0,
-        charts: chartsFor(
-          data.points,
-          groupByMetric,
-          entry.metrics,
-          entry.interfaces
+        down: isDown(data.points),
+        charts: withOutages(
+          chartsFor(data.points, groupByMetric, entry.metrics, entry.interfaces),
+          data.points
         ),
         systemCards: systemCardsFor(
           data.points,
@@ -524,6 +572,10 @@ export function DashboardGraph({
   const anyChart = allCharts.length > 0 || allSystemCards.length > 0
   const anyLoading = views.some((view) => view.loading)
   const deviceErrors = views.filter((view) => view.error)
+  // Nothing to chart AND the last ping failed: that is an outage, not an empty
+  // bundle. Mirrors the sensor page's Reachability tile instead of leaving the
+  // widget blank exactly when the operator needs to see it.
+  const downOnly = !anyChart && views.some((view) => view.down)
 
   return (
     <section className="rounded-xl border border-border bg-card p-6">
@@ -570,6 +622,14 @@ export function DashboardGraph({
                 <p className="text-sm text-muted-foreground">
                   Memuat data metrik…
                 </p>
+              ) : downOnly ? (
+                <p className="flex items-center gap-2 text-sm font-medium text-destructive">
+                  <span
+                    aria-hidden="true"
+                    className="size-2 shrink-0 rounded-full bg-destructive"
+                  />
+                  Device down sepanjang rentang ini.
+                </p>
               ) : (
                 <p className="text-sm text-muted-foreground">
                   Belum ada data untuk bundle ini.
@@ -581,9 +641,20 @@ export function DashboardGraph({
           ) : anyLoading && !anyChart ? (
             <p className="text-sm text-muted-foreground">Memuat data metrik…</p>
           ) : !anyChart ? (
-            <p className="text-sm text-muted-foreground">
-              Belum ada data grafik.
-            </p>
+            downOnly ? (
+              <p className="flex items-center gap-2 text-sm font-medium text-destructive">
+                <span
+                  aria-hidden="true"
+                  className="size-2 shrink-0 rounded-full bg-destructive"
+                />
+                Device down sepanjang rentang ini — tidak ada sampel yang
+                dikirim.
+              </p>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Belum ada data grafik.
+              </p>
+            )
           ) : (
             <div className="grid gap-6">
               <SystemCardGrid cards={allSystemCards} />
