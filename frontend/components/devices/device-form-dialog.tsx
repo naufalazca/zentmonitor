@@ -681,19 +681,16 @@ export function DeviceFormDialog({
             ) : null}
             <div className="grid grid-cols-2 gap-3">
               <div className="grid gap-2">
-                <Label htmlFor="device-interval">Interval (detik)</Label>
+                <Label htmlFor="device-interval">Interval</Label>
                 <Input
                   id="device-interval"
-                  type="number"
-                  min="1"
-                  value={form.interval_seconds}
-                  onChange={(event) =>
-                    setForm({
-                      ...form,
-                      interval_seconds: Number(event.target.value),
-                    })
-                  }
+                  disabled
+                  readOnly
+                  value={`${form.interval_seconds} detik`}
                 />
+                <p className="text-xs text-muted-foreground">
+                  Seragam, tidak bisa diubah.
+                </p>
               </div>
               <div className="grid gap-2">
                 <Label htmlFor="device-timeout">Timeout (detik)</Label>

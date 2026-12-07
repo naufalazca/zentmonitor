@@ -230,7 +230,7 @@ func autoBucketFor(span time.Duration) int64 {
 // heuristic: if the cadence changed, a gap may be misclassified. Callers must
 // treat unknown as "not observed", never as up or down.
 const (
-	defaultAvailabilityInterval = 300 * time.Second
+	defaultAvailabilityInterval = PollIntervalSeconds * time.Second
 	availabilityGapFactor       = 2
 )
 

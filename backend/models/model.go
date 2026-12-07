@@ -13,6 +13,12 @@ const (
 	KindScript Kind = "script"
 )
 
+// PollIntervalSeconds is the poll cadence for every icmp/snmp target. It is a
+// constant, not a per-target setting: the graph bucket for a 1-hour range is
+// 60s, so a coarser target renders as a hole-filled chart, and
+// availabilityInterval can only judge gaps from a value that never varies.
+const PollIntervalSeconds = 60
+
 func (k Kind) Valid() bool {
 	switch k {
 	case KindICMP, KindSNMP, KindScript:

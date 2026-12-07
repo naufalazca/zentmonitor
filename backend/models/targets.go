@@ -63,7 +63,7 @@ func (s *DB) CreateTarget(ctx context.Context, t Target) (Target, error) {
 	row := s.pool.QueryRow(ctx, `
 		INSERT INTO targets (name, kind, config, interval_seconds, timeout_seconds, enabled, corporate_id, ip_asn, as_name, as_domain, country_code, country)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-		RETURNING `+targetCols,
+		RETURNING `+targetCols+`, (SELECT c.host FROM olt_credentials c WHERE c.id::text = targets.config->>'credential_id')`,
 		t.Name, t.Kind, []byte(t.Config), t.IntervalSeconds, t.TimeoutSeconds, t.Enabled, t.CorporateID,
 		t.IPASN, t.ASName, t.ASDomain, t.CountryCode, t.Country)
 	return scanTarget(row)
@@ -75,7 +75,7 @@ func (s *DB) UpdateTarget(ctx context.Context, t Target) (Target, error) {
 		SET name=$1, kind=$2, config=$3, interval_seconds=$4, timeout_seconds=$5, enabled=$6, corporate_id=$7,
 		    ip_asn=$8, as_name=$9, as_domain=$10, country_code=$11, country=$12
 		WHERE id=$13
-		RETURNING `+targetCols,
+		RETURNING `+targetCols+`, (SELECT c.host FROM olt_credentials c WHERE c.id::text = targets.config->>'credential_id')`,
 		t.Name, t.Kind, []byte(t.Config), t.IntervalSeconds, t.TimeoutSeconds, t.Enabled, t.CorporateID,
 		t.IPASN, t.ASName, t.ASDomain, t.CountryCode, t.Country, t.ID)
 	out, err := scanTarget(row)

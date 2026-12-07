@@ -368,7 +368,7 @@ export function Graph() {
   // A sample older than two poll intervals is shown as stale, not as live
   // state. Two missed polls is the PRTG-like line between "late" and "old".
   const staleAfterMs = Math.max(
-    (selectedDevice?.interval_seconds ?? 300) * 2 * 1000,
+    (selectedDevice?.interval_seconds ?? 60) * 2 * 1000,
     2 * 60 * 1000
   )
   // All state pills are polled together, so they share one freshness line;

@@ -15,9 +15,8 @@ import (
 
 // defaultIntervalSeconds is the poll cadence for targets that carry no explicit
 // interval. It matches the targets.interval_seconds column default (migration
-// 00013): 5 minutes. Availability is derived from icmp.up samples, so a coarse
-// cadence still shows outages without 5x the write volume.
-const defaultIntervalSeconds = 300
+// 00020) and models.PollIntervalSeconds: one minute for every device.
+const defaultIntervalSeconds = models.PollIntervalSeconds
 
 // Store is the slice of persistence the engine needs.
 type Store interface {

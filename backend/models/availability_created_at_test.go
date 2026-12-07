@@ -49,7 +49,7 @@ func TestTargetAvailabilityKeepsFullRangeForOldDevice(t *testing.T) {
 	to := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
 	tgt := Target{ID: "t2", Name: "OLD", Kind: KindICMP, CreatedAt: from.AddDate(0, 0, -10)}
 	var samples []upSample
-	for ts := from; ts.Before(to); ts = ts.Add(300 * time.Second) {
+	for ts := from; ts.Before(to); ts = ts.Add(PollIntervalSeconds * time.Second) {
 		samples = append(samples, upSample{ts: ts, up: true})
 	}
 	got := targetAvailability(tgt, samples, from, to, int64(to.Sub(from)/time.Second))
