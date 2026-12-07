@@ -165,6 +165,28 @@ function combinedSensor(
   }
 }
 
+// pingSensor is the one tile a down device still has: SNMP enrichment is gated
+// on icmp.up=1 (poller/device.go), so an outage leaves only icmp.* rows. Without
+// this tile the board goes empty during exactly the outage the operator wants to
+// inspect, and there is nothing left to tap. PRTG ships a Ping sensor for the
+// same reason. icmp.up is a real 0/1 state, so plotting it needs no interpretation.
+function pingSensor(points: Metric[]): Sensor | null {
+  const icmp = points.filter((point) => point.metric === "icmp.up")
+  if (!icmp.length) return null
+  const latest = icmp.reduce((a, b) => (Date.parse(b.ts) > Date.parse(a.ts) ? b : a))
+  const up = latest.value === 1
+  const text = up ? "Online" : "Offline"
+  return {
+    key: "icmp.up",
+    group: "system",
+    label: "Reachability",
+    valueLines: [{ text }],
+    spokenText: text,
+    series: [{ metric: "icmp.up", seriesId: "" }],
+    ts: latest.ts,
+  }
+}
+
 // buildSensors follows the chart builders' grouping (see graph.tsx) but keeps
 // only the last finite sample per series: the tile is "sekarang", history is
 // fetched on demand. Interface points are bucketed per interface per category
@@ -233,7 +255,10 @@ export function buildSensors(
       return sensor ? [sensor] : []
     })
 
-  const sensors: Sensor[] = []
+  // Prepended, not appended: it is the tile that still exists when everything
+  // else is gone, so it anchors the board during an outage.
+  const ping = pingSensor(points)
+  const sensors: Sensor[] = ping ? [ping] : []
   for (const group of sensorGroupOrder) {
     if (group === "interfaces") {
       sensors.push(...interfaceSensors)

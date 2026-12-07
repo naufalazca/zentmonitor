@@ -6,6 +6,7 @@ import {
   Label,
   Line,
   LineChart,
+  ReferenceArea,
   ReferenceDot,
   ResponsiveContainer,
   Tooltip,
@@ -62,7 +63,14 @@ export type ChartSpec = {
   chart: Chart
   stats?: SeriesStat[]
   subtitle?: string
+  // Spans where the device answered no ping, in epoch ms. A missing sample is
+  // NOT a zero: plotted as 0 the gap reads as "idle link", and for an inverted
+  // dBm series (0 plotted at the top) a dead SFP would read as a perfect
+  // signal. The line stops at the gap and the band names the outage instead.
+  down?: DownSpan[]
 }
+
+export type DownSpan = { from: number; to: number }
 
 // ifIn* is traffic received by the device (download); ifOut* is sent (upload).
 // Mirrors backend metric_display so labels stay right even without `display`.
@@ -206,6 +214,41 @@ export function makeChart(metrics: Metric[]): Chart {
     row[series.key] = series.unit === "dBm" ? -point.value : point.value
   }
   return { data: [...data.values()], series: [...keys.values()] }
+}
+
+// downSpans turns icmp.up=0 samples into spans. Only the state series is used:
+// every other metric simply has no row while the device is down (the poller
+// gates SNMP on a successful ping), so a gap alone cannot prove an outage — a
+// slow poll or a dropped SNMP packet looks identical. icmp.up is written on
+// every round whether or not the host answers, so it is the only honest source.
+export function downSpans(points: Metric[], until?: number): DownSpan[] {
+  const samples = points
+    .filter((point) => point.metric === "icmp.up")
+    .map((point) => ({ ts: Date.parse(point.ts), down: point.value === 0 }))
+    .filter((sample) => Number.isFinite(sample.ts))
+    .sort((a, b) => a.ts - b.ts)
+  // A still-ongoing outage has no "next sample came back up". Extend it to the
+  // end of the queried range, otherwise the band collapses to a zero-width tick
+  // at exactly the moment the operator is looking at.
+  const rangeEnd = samples.reduce(
+    (max, sample) => (sample.ts > max ? sample.ts : max),
+    until !== undefined && Number.isFinite(until)
+      ? until
+      : samples.length
+        ? samples[samples.length - 1].ts
+        : 0
+  )
+  const spans: DownSpan[] = []
+  for (let i = 0; i < samples.length; i++) {
+    if (!samples[i].down) continue
+    // Extend to the next sample that came back up, so the band covers the
+    // whole interval rather than collapsing to a zero-width tick.
+    const next = samples[i + 1]?.ts ?? rangeEnd
+    const last = spans[spans.length - 1]
+    if (last && samples[i].ts <= last.to) last.to = Math.max(last.to, next)
+    else spans.push({ from: samples[i].ts, to: next })
+  }
+  return spans
 }
 
 function formatTime(value: number) {
@@ -439,12 +482,14 @@ function ChartCard({
   chart,
   stats,
   hover,
+  down,
 }: {
   name: string
   subtitle?: string
   chart: Chart
   stats?: SeriesStat[]
   hover: boolean
+  down?: DownSpan[]
 }) {
   // Lines for related metrics sit almost on top of each other, so let anyone
   // tab or tap a legend entry to hide the rest and read one series at a time.
@@ -471,6 +516,18 @@ function ChartCard({
   const hasData = chart.data.some((row) =>
     chart.series.some((series) => Number.isFinite(row[series.key]))
   )
+  // Every sample in the range is an outage: say so instead of "Tidak ada data",
+  // which reads as "this metric was never collected". chart.data still holds the
+  // icmp.up timestamps even though that series is filtered out of `keep`, so
+  // `first`/`last` are the observed range and one span must cover all of it.
+  const fullyDown =
+    !hasData &&
+    down !== undefined &&
+    down.length > 0 &&
+    first !== undefined &&
+    last !== undefined &&
+    down[0].from <= first &&
+    down[down.length - 1].to >= last
   const rateUnit =
     chart.series.find((series) => series.axis === "rate" && series.unit)
       ?.unit ?? ""
@@ -609,7 +666,17 @@ function ChartCard({
                   />
                   <circle cx="48" cy="16" fill="var(--destructive)" r="4" />
                 </svg>
-                Tidak ada data
+                {fullyDown ? (
+                  <>
+                    Perangkat down sepanjang rentang ini
+                    <span className="text-xs">
+                      Tidak ada sampel yang dikirim — nilai 0 tidak digambar
+                      karena akan terbaca sebagai link idle.
+                    </span>
+                  </>
+                ) : (
+                  "Tidak ada data"
+                )}
               </div>
             ) : (
               <ResponsiveContainer height="100%" width="100%">
@@ -618,6 +685,23 @@ function ChartCard({
                   margin={{ top: 34, right: 16, left: 0, bottom: 4 }}
                 >
                   <CartesianGrid stroke="var(--border)" vertical />
+                  {/* Outage bands sit under the lines: a shaded span reads as
+                      "device did not answer" at a glance, where a zero line
+                      would read as real traffic. Top of the plot so the band
+                      never hides a series behind it. */}
+                  {down?.map((span) => (
+                    <ReferenceArea
+                      fill="var(--destructive)"
+                      fillOpacity={0.08}
+                      ifOverflow="hidden"
+                      key={`down-${span.from}`}
+                      stroke="var(--destructive)"
+                      strokeOpacity={0.25}
+                      x1={span.from}
+                      x2={span.to}
+                      yAxisId="rate"
+                    />
+                  ))}
                   <XAxis
                     dataKey="timestamp"
                     domain={["dataMin", "dataMax"]}
@@ -882,9 +966,10 @@ export function ChartGrid({
   if (!charts.length) return null
   return (
     <div className={`grid gap-6 ${className}`}>
-      {charts.map(({ name, chart, stats: chartStats, subtitle }) => (
+      {charts.map(({ name, chart, stats: chartStats, subtitle, down }) => (
         <ChartCard
           chart={chart}
+          down={down}
           hover={hover}
           key={name}
           name={name}

@@ -18,7 +18,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 
-import { ChartGrid, makeChart, type ChartSpec } from "./chart"
+import { ChartGrid, downSpans, makeChart, type ChartSpec } from "./chart"
 import { MetricRangeControls, RANGE_OPTIONS } from "./metric-range-controls"
 import { type Sensor } from "./sensors"
 
@@ -66,9 +66,17 @@ export function SensorDialog({
       if (id === requestId.current)
         setLoaded({ key, spec: null, stats: [], error: message })
     }
+    // icmp.up rides along in the same request: it is ~8ms of server work and the
+    // only honest source for "the device was down here" (every other metric is
+    // simply absent during an outage). The series filter below drops it again
+    // unless this sensor IS the reachability tile.
+    const wanted = new Set([
+      ...sensor.series.map((line) => line.metric),
+      "icmp.up",
+    ])
     fetchMetrics({
       targetId,
-      metric: sensor.series.map((line) => line.metric),
+      metric: [...wanted],
       from: new Date(to.getTime() - rangeMs).toISOString(),
       to: to.toISOString(),
     })
@@ -103,6 +111,7 @@ export function SensorDialog({
                   ? `${sensor.label} · ${sensor.section}`
                   : sensor.label,
                 chart: { data: chart.data, series: kept },
+                down: downSpans(result.points, to.getTime()),
               }
             : null,
           stats: result.stats,

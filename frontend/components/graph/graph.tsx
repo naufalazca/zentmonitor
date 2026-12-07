@@ -52,7 +52,11 @@ function metricNames(groups: MetricGroup[]): string[] {
   return groups.flatMap((group) =>
     group.metrics
       .map((metric) => metric.name)
-      .filter((metric) => !hiddenMetrics.has(metric))
+      // icmp.up is hidden housekeeping everywhere else, but this page needs it:
+      // it is the only series that still exists during an outage (SNMP is gated
+      // behind a successful ping), and the only honest source for the outage
+      // bands and the "Terjangkau" pill.
+      .filter((metric) => metric === "icmp.up" || !hiddenMetrics.has(metric))
   )
 }
 

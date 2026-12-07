@@ -1295,6 +1295,55 @@ func (s *DB) LatestMetricsScoped(ctx context.Context, targetID, corporateID stri
 	return dedupeInterfaceSeries(ms), nil
 }
 
+// LatestMetricsCatalog lists the newest sample per series for ONE target,
+// without a time window.
+//
+// LatestMetricsScoped answers "what is this device reporting right now", so a
+// silent target correctly disappears. The sensor board needs the opposite: the
+// set of series the device HAS, even when it stopped reporting. Anchored on
+// now()-15m, an outage longer than the window emptied /api/metrics/available
+// and the whole tile board vanished — exactly when its history was worth
+// opening.
+//
+// No window at all, because DISTINCT ON (metric) is served directly by
+// (target_id, metric, ts) — adding a bound only forces a scan of the recent
+// chunk. Measured per target: 2-3ms live window, 4-12ms unbounded (worst case
+// UPSTREAM, 142k rows/day), 2.4ms for a target silent 7 days.
+func (s *DB) LatestMetricsCatalog(ctx context.Context, targetID, corporateID string) ([]Metric, error) {
+	target, err := nullableUUID(targetID)
+	if err != nil {
+		return nil, err
+	}
+	if target == nil {
+		return nil, nil
+	}
+	args := []any{target}
+	scope := ""
+	if corporateID != "" {
+		// Same shape as LatestMetricsScoped: the corporate filter is a
+		// predicate, so a client cannot read another corporate's series by
+		// guessing a target id.
+		scope = "AND target_id IN (SELECT id FROM targets WHERE corporate_id = $2::uuid)"
+		args = append(args, corporateID)
+	}
+	query := fmt.Sprintf(`
+		SELECT DISTINCT ON (target_id, metric, labels) target_id, metric, value, labels, ts
+		FROM metrics
+		WHERE target_id = $1::uuid
+		  %s
+		ORDER BY target_id, metric, labels, ts DESC`, scope)
+	rows, err := s.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ms, err := scanMetrics(rows)
+	if err != nil {
+		return nil, err
+	}
+	return dedupeInterfaceSeries(ms), nil
+}
+
 // dedupeInterfaceSeries collapses interface metrics that differ only by the
 // "name" label. Adding the interface name label changes the label set, so the
 // DISTINCT ON (metric, labels) query above can return both an old (nameless)

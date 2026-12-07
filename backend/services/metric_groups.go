@@ -74,8 +74,12 @@ func groupMetrics(list []models.Metric) []MetricGroup {
 	return out
 }
 
+// Available is the sensor catalog: which metrics this target HAS, not which
+// ones it reported in the last 15 minutes. A device that is down (or silent for
+// a week) must still list its sensors, otherwise the board disappears exactly
+// when its history is what the operator needs.
 func (s *MetricService) Available(ctx context.Context, targetID, corporateID string) ([]MetricGroup, error) {
-	list, err := s.db.LatestMetricsScoped(ctx, targetID, corporateID)
+	list, err := s.db.LatestMetricsCatalog(ctx, targetID, corporateID)
 	if err != nil {
 		return nil, err
 	}
