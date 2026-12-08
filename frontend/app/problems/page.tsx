@@ -191,7 +191,9 @@ function ProblemsContent() {
 
   const [source, setSource] = useState<ProblemSource | "">("")
   const [severity, setSeverity] = useState<ProblemSeverity | "">("")
-  const [status, setStatus] = useState<ProblemStatusFilter>("open")
+  // Every status by default: a resolved problem is still part of the log, and
+  // an "open"-only default made a fixed issue look like it had vanished.
+  const [status, setStatus] = useState<ProblemStatusFilter>("all")
   const [offset, setOffset] = useState(0)
   const [page, setPage] = useState<ProblemPage | null>(null)
   const [loading, setLoading] = useState(true)

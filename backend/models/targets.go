@@ -86,6 +86,14 @@ func (s *DB) UpdateTarget(ctx context.Context, t Target) (Target, error) {
 }
 
 func (s *DB) DeleteTarget(ctx context.Context, id string) error {
+	// Close its open problems first: the FK now nulls target_id instead of
+	// deleting the rows, and ResolveTargetProblems can never match a NULL
+	// target_id, so an open row would stay "Terbuka" forever.
+	if _, err := s.pool.Exec(ctx, `
+		UPDATE problems SET resolved_at = now()
+		 WHERE target_id = $1 AND resolved_at IS NULL`, id); err != nil {
+		return err
+	}
 	tag, err := s.pool.Exec(ctx, `DELETE FROM targets WHERE id = $1`, id)
 	if err != nil {
 		return err

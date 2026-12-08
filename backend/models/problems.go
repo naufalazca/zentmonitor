@@ -57,8 +57,10 @@ type ProblemPage struct {
 	OpenApp    int       `json:"open_app"`
 }
 
+// target_name is a snapshot written at record time, so a row outlives its
+// target: target_id becomes NULL on delete and the join then finds nothing.
 const problemCols = `p.id, p.source, p.kind, p.severity, p.fingerprint,
-	p.target_id, t.name, p.message, p.detail, p.occurrences,
+	p.target_id, COALESCE(NULLIF(p.target_name, ''), t.name), p.message, p.detail, p.occurrences,
 	p.first_seen, p.last_seen, p.resolved_at`
 
 // RecordProblem inserts or bumps the open row for a fingerprint. The partial
@@ -66,14 +68,16 @@ const problemCols = `p.id, p.source, p.kind, p.severity, p.fingerprint,
 // resolved row does not block a fresh insert for the next disturbance.
 func (s *DB) RecordProblem(ctx context.Context, in ProblemInput) error {
 	_, err := s.pool.Exec(ctx, `
-		INSERT INTO problems (source, kind, severity, fingerprint, target_id, message, detail)
-		VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO problems (source, kind, severity, fingerprint, target_id, target_name, message, detail)
+		VALUES ($1, $2, $3, $4, $5,
+		        COALESCE((SELECT name FROM targets WHERE id = $5::uuid), ''), $6, $7)
 		ON CONFLICT (fingerprint) WHERE resolved_at IS NULL
 		DO UPDATE SET occurrences = problems.occurrences + 1,
 		              last_seen   = now(),
 		              message     = EXCLUDED.message,
 		              detail      = EXCLUDED.detail,
-		              severity    = EXCLUDED.severity`,
+		              severity    = EXCLUDED.severity,
+		              target_name = COALESCE(NULLIF(EXCLUDED.target_name, ''), problems.target_name)`,
 		in.Source, in.Kind, in.Severity, in.Fingerprint, in.TargetID, in.Message, in.Detail)
 	return err
 }

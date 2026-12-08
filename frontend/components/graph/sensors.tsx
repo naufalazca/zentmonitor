@@ -243,6 +243,16 @@ export function buildSensors(
         categoryRank.indexOf(a.category) - categoryRank.indexOf(b.category)
     )
     .flatMap(([key, bucket]) => {
+      // An error counter that never left 0 across the whole window is a flat
+      // line on the axis floor: it is a measurement, not an outage, but on a
+      // board it reads exactly like a broken graph. Until the port has
+      // actually errored there is nothing to show, so skip the tile.
+      if (
+        bucket.category === "errors" &&
+        bucket.points.every((point) => !point.value)
+      ) {
+        return []
+      }
       // The interface name moves to the section heading; the tile only has to
       // say which reading it is (Traffic / Errors / …).
       const sensor = combinedSensor(

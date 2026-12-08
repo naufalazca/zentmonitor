@@ -95,7 +95,7 @@ func run() error {
 		go geo.StartAutoUpdate(ctx, interval)
 	}
 
-	problems := services.NewProblemService(st)
+	problems := services.NewProblemService(st, cfg.ProblemRetentionDays)
 	// Hourly, not daily: an idle app problem should turn "Pulih" within an hour
 	// of its 24h idle mark, not up to a day later.
 	go problems.StartRetention(ctx, time.Hour)

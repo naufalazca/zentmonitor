@@ -8,9 +8,6 @@ import (
 	"zentmonitor/models"
 )
 
-// problemRetention is how long a resolved problem row is kept before purge.
-const problemRetention = 30 * 24 * time.Hour
-
 // appProblemIdle is how long an app problem may stay quiet before it counts as
 // recovered. App failures have no explicit recovery signal; silence is it.
 const appProblemIdle = 24 * time.Hour
@@ -19,10 +16,20 @@ const appProblemIdle = 24 * time.Hour
 // middleware) and the read path for the API.
 type ProblemService struct {
 	db *models.DB
+	// retention is how long a resolved row is kept before it is purged.
+	// Zero means never: keeping the history is the point of the log.
+	retention time.Duration
 }
 
-func NewProblemService(db *models.DB) *ProblemService {
-	return &ProblemService{db: db}
+// NewProblemService builds the service. retentionDays <= 0 disables purging
+// entirely, which is the default: an operator reviewing an incident months
+// later must still find it.
+func NewProblemService(db *models.DB, retentionDays int) *ProblemService {
+	s := &ProblemService{db: db}
+	if retentionDays > 0 {
+		s.retention = time.Duration(retentionDays) * 24 * time.Hour
+	}
+	return s
 }
 
 // Record writes a problem. Callers that cannot surface the error (poller,
@@ -44,9 +51,9 @@ func (s *ProblemService) List(ctx context.Context, f models.ProblemFilter) (mode
 	return s.db.ListProblems(ctx, f)
 }
 
-// StartRetention runs one sweep per interval until ctx is done: resolved rows
-// older than 30 days are purged and app problems idle for a day are closed.
-// Errors are logged and retried on the next tick.
+// StartRetention runs one sweep per interval until ctx is done: app problems
+// idle for a day are closed and, only when a retention was configured, resolved
+// rows older than it are purged. Errors are logged and retried on the next tick.
 func (s *ProblemService) StartRetention(ctx context.Context, interval time.Duration) {
 	if interval <= 0 {
 		interval = 24 * time.Hour
@@ -71,7 +78,10 @@ func (s *ProblemService) sweep(ctx context.Context) {
 	} else if closed > 0 {
 		slog.Info("problems: closed idle app problems", "count", closed)
 	}
-	purged, err := s.db.PurgeResolvedProblems(ctx, time.Now().Add(-problemRetention))
+	if s.retention <= 0 {
+		return
+	}
+	purged, err := s.db.PurgeResolvedProblems(ctx, time.Now().Add(-s.retention))
 	if err != nil {
 		slog.Warn("problems: purge failed", "err", err)
 	} else if purged > 0 {

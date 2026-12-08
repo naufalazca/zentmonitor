@@ -935,7 +935,8 @@ export async function fetchProblems(
   const query = new URLSearchParams()
   if (params.source) query.set("source", params.source)
   if (params.severity) query.set("severity", params.severity)
-  query.set("status", params.status ?? "open")
+  // Default to every status: a resolved problem stays in the log.
+  query.set("status", params.status ?? "all")
   query.set("limit", String(params.limit ?? 25))
   query.set("offset", String(params.offset ?? 0))
   return get<ProblemPage>(`/api/problems?${query.toString()}`)

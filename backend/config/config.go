@@ -37,6 +37,11 @@ type Config struct {
 	// on RFO PDFs. They are deployment config, not per-customer records.
 	CompanyName     string
 	CompanyLogoPath string
+
+	// ProblemRetentionDays caps how many days a resolved problem row is kept.
+	// 0 (default) keeps every row forever: the problem log is the incident
+	// audit trail, so deleting it has to be an explicit opt-in.
+	ProblemRetentionDays int
 }
 
 func Load() (Config, error) {
@@ -57,6 +62,7 @@ func Load() (Config, error) {
 		IPInfoToken:            env("IPINFO_TOKEN", ""),
 		CompanyName:            env("COMPANY_NAME", "PT. Mampang Daya Saba"),
 		CompanyLogoPath:        env("COMPANY_LOGO", "/data/logo/company.png"),
+		ProblemRetentionDays:   envInt("PROBLEM_RETENTION_DAYS", 0),
 	}
 	if c.PollerWorkers < 1 {
 		return c, fmt.Errorf("POLLER_WORKERS must be >= 1")

@@ -163,21 +163,24 @@ func (snmpCollector) Collect(ctx context.Context, t models.Target) ([]models.Met
 }
 
 func collectAll(params *gosnmp.GoSNMP, specs []metricSpec, tables []snmpoid.Table, hostRes bool, ifaceSel map[string]bool, groupSel func(string) bool, ifNames map[string]string) ([]models.Metric, error) {
-	out, err := collectSpecs(params, specs, ifaceSel, ifNames)
-	if err != nil {
-		return nil, err
+	out, firstErr := collectSpecs(params, specs, ifaceSel, ifNames)
+	fail := func(err error) {
+		if firstErr == nil {
+			firstErr = err
+		}
 	}
 	for _, tb := range tables {
 		ms, err := collectTable(params, tb)
 		if err != nil {
-			return nil, err
+			fail(err)
+			continue
 		}
 		out = append(out, ms...)
 	}
 	if hostRes {
 		ms, err := collectHostResources(params)
 		if err != nil {
-			return nil, err
+			fail(err)
 		}
 		for _, m := range ms {
 			if groupSel(hostResGroup(m.Metric)) {
@@ -185,7 +188,7 @@ func collectAll(params *gosnmp.GoSNMP, specs []metricSpec, tables []snmpoid.Tabl
 			}
 		}
 	}
-	return out, nil
+	return out, firstErr
 }
 
 // collectInterfaceNames maps ifIndex → ifDescr for labelling interface metrics.
@@ -200,8 +203,18 @@ func collectInterfaceNames(params *gosnmp.GoSNMP) map[string]string {
 	return names
 }
 
+// collectSpecs walks every column and returns whatever it managed to read. A
+// walk that fails costs only its own column: returning nil here threw away the
+// scalars and every column already read, so one slow OID blanked the whole
+// device for that cycle (30-70% of polls on a busy router).
 func collectSpecs(params *gosnmp.GoSNMP, specs []metricSpec, ifaceSel map[string]bool, ifNames map[string]string) ([]models.Metric, error) {
 	var out []models.Metric
+	var firstErr error
+	fail := func(err error) {
+		if firstErr == nil {
+			firstErr = err
+		}
+	}
 
 	// Batch all scalar (non-walk) OIDs into a single GET.
 	var scalarIdx []int
@@ -215,18 +228,19 @@ func collectSpecs(params *gosnmp.GoSNMP, specs []metricSpec, ifaceSel map[string
 	if len(scalarOIDs) > 0 {
 		pkt, err := params.Get(scalarOIDs)
 		if err != nil {
-			return nil, fmt.Errorf("snmp get: %w", err)
-		}
-		for j, pdu := range pkt.Variables {
-			v, ok := snmpValue(pdu.Value)
-			if !ok {
-				continue
+			fail(fmt.Errorf("snmp get: %w", err))
+		} else {
+			for j, pdu := range pkt.Variables {
+				v, ok := snmpValue(pdu.Value)
+				if !ok {
+					continue
+				}
+				s := specs[scalarIdx[j]]
+				out = append(out, models.Metric{
+					Metric: s.name,
+					Value:  applyScale(v, s.scale),
+				})
 			}
-			s := specs[scalarIdx[j]]
-			out = append(out, models.Metric{
-				Metric: s.name,
-				Value:  applyScale(v, s.scale),
-			})
 		}
 	}
 
@@ -243,6 +257,14 @@ func collectSpecs(params *gosnmp.GoSNMP, specs []metricSpec, ifaceSel map[string
 		err := params.BulkWalk(s.oid, func(pdu gosnmp.SnmpPDU) error {
 			v, ok := snmpValue(pdu.Value)
 			if !ok {
+				return nil
+			}
+			// An SFP slot without DDM answers 0 for rx/tx power and module
+			// temperature. 0 dBm reads as "perfect signal" and 0 °C as a
+			// plausible reading, so the row is a lie, not a measurement:
+			// dropping it keeps the sensor off the board instead of drawing a
+			// flat line that looks like a dead graph.
+			if v == 0 && strings.HasPrefix(s.name, "mtxrOptical") {
 				return nil
 			}
 			name := strings.TrimPrefix(pdu.Name, ".")
@@ -262,10 +284,10 @@ func collectSpecs(params *gosnmp.GoSNMP, specs []metricSpec, ifaceSel map[string
 			return nil
 		})
 		if err != nil {
-			return nil, fmt.Errorf("snmp walk %s: %w", s.name, err)
+			fail(fmt.Errorf("snmp walk %s: %w", s.name, err))
 		}
 	}
-	return out, nil
+	return out, firstErr
 }
 
 // collectTable walks a name/value/unit gauge table and emits one metric per row,
