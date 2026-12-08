@@ -105,8 +105,11 @@ $$;
 -- +goose StatementBegin
 DO $$
 DECLARE
-    vh int;
 BEGIN
+    IF to_regclass('timescaledb_information.continuous_aggregates') IS NULL THEN
+        RAISE NOTICE 'timescaledb not available, skip metrics_1h policies';
+        RETURN;
+    END IF;
     IF NOT EXISTS (SELECT 1 FROM timescaledb_information.continuous_aggregates
                     WHERE view_name = 'metrics_1h') THEN
         RETURN;
@@ -159,6 +162,9 @@ $$;
 -- +goose StatementBegin
 DO $$
 BEGIN
+    IF to_regclass('timescaledb_information.continuous_aggregates') IS NULL THEN
+        RETURN;
+    END IF;
     IF EXISTS (SELECT 1 FROM timescaledb_information.continuous_aggregates
                 WHERE view_name = 'metrics_1h') THEN
         PERFORM remove_continuous_aggregate_policy('metrics_1h', if_exists => true);
