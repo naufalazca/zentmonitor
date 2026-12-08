@@ -1,4 +1,5 @@
 import * as React from "react"
+import { ChevronDown } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 
@@ -176,6 +177,10 @@ export type StatusPill = {
   status?: StatStatus
 }
 
+// Failures sort first so the eye lands on the problem; the healthy majority
+// collapses behind a native <details> (no JS, keyboard-operable) so the row
+// stays one line at rest. When nothing is wrong the whole block is one green
+// summary line instead of a wall of identical OK pills.
 function StatusPills({
   pills,
   className,
@@ -183,47 +188,84 @@ function StatusPills({
   pills: StatusPill[]
   className?: string
 }) {
+  const rank: Record<StatStatus, number> = {
+    destructive: 0,
+    warning: 1,
+    success: 2,
+  }
+  const problems = pills
+    .filter((pill) => pill.status && pill.status !== "success")
+    .sort((a, b) => rank[a.status!] - rank[b.status!])
+  const normal = pills.filter(
+    (pill) => !pill.status || pill.status === "success"
+  )
+
+  const renderPill = (pill: StatusPill) => {
+    const s = pill.status ? statusStyles[pill.status] : null
+    return (
+      <span
+        className={cn(
+          "inline-flex min-h-9 items-center gap-2 rounded-full border px-3.5 text-sm",
+          s ? s.card : "border-border bg-card/60 text-muted-foreground"
+        )}
+        key={pill.key}
+      >
+        <span
+          aria-hidden="true"
+          className={cn(
+            "size-2 shrink-0 rounded-full",
+            s ? s.bar : "bg-muted-foreground/40"
+          )}
+        />
+        <span className="text-muted-foreground">{pill.label}</span>
+        {pill.note ? (
+          <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
+            {pill.note}
+          </span>
+        ) : null}
+        <span
+          className={cn(
+            "shrink-0 font-semibold tabular-nums",
+            s?.value ?? "text-foreground"
+          )}
+        >
+          {pill.value}
+        </span>
+      </span>
+    )
+  }
+
   return (
-    <div
-      className={cn("flex flex-wrap gap-2", className)}
-      data-slot="status-pills"
-    >
-      {pills.map((pill) => {
-        const s = pill.status ? statusStyles[pill.status] : null
-        return (
-          <span
+    <div className={cn("space-y-2", className)} data-slot="status-pills">
+      {problems.length ? (
+        <div className="flex flex-wrap gap-2">{problems.map(renderPill)}</div>
+      ) : null}
+      {normal.length ? (
+        <details className="group">
+          <summary
             className={cn(
-              "inline-flex min-h-9 min-w-0 items-center gap-2 rounded-full border px-3.5 text-sm",
-              s
-                ? s.card
-                : "border-border bg-card/60 text-muted-foreground"
+              "inline-flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-full border px-3.5 text-sm select-none [&::-webkit-details-marker]:hidden",
+              "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+              problems.length
+                ? "border-border bg-card/60 text-muted-foreground hover:bg-muted/60"
+                : "border-success/25 bg-success/[0.07] text-success"
             )}
-            key={pill.key}
           >
             <span
               aria-hidden="true"
-              className={cn(
-                "size-2 shrink-0 rounded-full",
-                s ? s.bar : "bg-muted-foreground/40"
-              )}
+              className="size-2 shrink-0 rounded-full bg-success"
             />
-            <span className="truncate text-muted-foreground">{pill.label}</span>
-            {pill.note ? (
-              <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
-                {pill.note}
-              </span>
-            ) : null}
-            <span
-              className={cn(
-                "shrink-0 font-semibold tabular-nums",
-                s?.value ?? "text-foreground"
-              )}
-            >
-              {pill.value}
-            </span>
-          </span>
-        )
-      })}
+            {problems.length
+              ? `${normal.length} lainnya normal`
+              : `Semua ${normal.length} normal`}
+            <ChevronDown
+              aria-hidden="true"
+              className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180"
+            />
+          </summary>
+          <div className="mt-2 flex flex-wrap gap-2">{normal.map(renderPill)}</div>
+        </details>
+      ) : null}
     </div>
   )
 }

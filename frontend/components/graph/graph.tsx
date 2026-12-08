@@ -15,13 +15,6 @@ import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { LoadingText } from "@/components/ui/spinner"
 import { Checkbox } from "@/components/ui/checkbox"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 
 import { Card, StatCard, statCardGrid, StatusPills } from "./card"
 import {
@@ -389,37 +382,61 @@ export function Graph() {
   const controls = (
     <Card className="p-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="grid max-w-xl flex-1 gap-2 text-sm font-medium">
-          <span id="graph-device-label">Device</span>
-          <Select
-            value={targetId}
-            onValueChange={(value) => {
-              const next = value ?? ""
-              targetIdRef.current = next
-              setTargetId(next)
-              interfacesTouched.current = false
-              setSelectedInterfaces([])
-              void load("device")
-            }}
-          >
-            <SelectTrigger
-              className="min-h-11 w-full"
-              aria-labelledby="graph-device-label"
-            >
-              <SelectValue>
-                {devices.find((device) => device.id === targetId)?.name ??
-                  "Pilih device"}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {devices.map((device) => (
-                <SelectItem key={device.id} value={device.id}>
+        <fieldset className="min-w-0 flex-1 text-sm font-medium">
+          <legend id="graph-device-label">Device</legend>
+          {/* Native radios keep arrow-key selection and one tab stop for free;
+              the pills are only the visual skin. Status dot is mirrored by
+              sr-only text so colour never carries state alone. */}
+          <div className="mt-2 flex flex-wrap gap-2">
+            {devices.map((device) => {
+              const active = device.id === targetId
+              return (
+                <label
+                  className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border px-3.5 text-sm font-normal transition-[background-color,border-color,color] duration-200 select-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:outline-none ${
+                    active
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "text-muted-foreground hover:border-foreground/20 hover:bg-muted/60 hover:text-foreground"
+                  }`}
+                  key={device.id}
+                >
+                  <input
+                    checked={active}
+                    className="sr-only"
+                    name="graph-device"
+                    onChange={() => {
+                      targetIdRef.current = device.id
+                      setTargetId(device.id)
+                      interfacesTouched.current = false
+                      setSelectedInterfaces([])
+                      void load("device")
+                    }}
+                    type="radio"
+                    value={device.id}
+                  />
+                  <span
+                    aria-hidden="true"
+                    className={`size-2 shrink-0 rounded-full ${
+                      device.status === "up"
+                        ? "bg-success"
+                        : device.status === "down"
+                          ? "bg-destructive"
+                          : "bg-muted-foreground/40"
+                    }`}
+                  />
                   {device.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+                  <span className="sr-only">
+                    ,{" "}
+                    {device.status === "up"
+                      ? "Online"
+                      : device.status === "down"
+                        ? "Offline"
+                        : "Tidak diketahui"}
+                  </span>
+                </label>
+              )
+            })}
+          </div>
+        </fieldset>
       </div>
       <div className="mt-5">
         {availableGroups.some(({ group }) => group === "olt") && (
