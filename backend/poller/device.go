@@ -28,9 +28,13 @@ func hasUp(ms []models.Metric) bool {
 // Poll shapes: ICMP pings only; SNMP pings then enriches; script pings its
 // credential host then enriches — unless it has no credential, in which case
 // there is no host to ping and it runs script-only.
-func collectDevice(ctx context.Context, t models.Target, icmpFn, enrichFn collectFn) ([]models.Metric, error) {
+func collectDevice(ctx context.Context, t models.Target, icmpFn, enrichFn collectFn, rep *problemReporter) ([]models.Metric, error) {
 	if t.Kind == models.KindICMP {
-		return icmpFn(ctx, t)
+		ms, err := icmpFn(ctx, t)
+		if err == nil && !hasUp(ms) {
+			rep.report(ctx, "unreachable", "warning", "Host tidak merespons ICMP", "")
+		}
+		return ms, err
 	}
 	if !wantsIcmpGate(t) {
 		return enrichFn(ctx, t)
@@ -40,8 +44,11 @@ func collectDevice(ctx context.Context, t models.Target, icmpFn, enrichFn collec
 	if !(icmpErr == nil && hasUp(icmpMs)) {
 		if icmpErr != nil {
 			slog.Warn("icmp layer failed", "target", t.ID, "err", icmpErr)
+			// The error may also bubble out of Collect; the reporter dedupes it.
+			rep.report(ctx, "icmp_failed", "error", "ICMP gagal: "+icmpErr.Error(), icmpErr.Error())
 		} else {
 			slog.Warn("host unreachable — skipping enrichment", "target", t.ID, "kind", t.Kind)
+			rep.report(ctx, "unreachable", "warning", "Host tidak merespons ICMP", "")
 		}
 		if len(icmpMs) == 0 && icmpErr != nil {
 			return nil, icmpErr
@@ -52,6 +59,7 @@ func collectDevice(ctx context.Context, t models.Target, icmpFn, enrichFn collec
 	enrichMs, enrichErr := enrichFn(ctx, t)
 	if enrichErr != nil {
 		slog.Warn("enrichment layer failed", "target", t.ID, "kind", t.Kind, "err", enrichErr)
+		rep.report(ctx, "enrich_failed", "error", "Pengumpulan "+string(t.Kind)+" gagal: "+enrichErr.Error(), enrichErr.Error())
 	}
 
 	merged := make([]models.Metric, 0, len(icmpMs)+len(enrichMs))
@@ -76,13 +84,14 @@ func wantsIcmpGate(t models.Target) bool {
 }
 
 // deviceCollector is the composite collector registered for icmp, snmp, and
-// script kinds. Script targets need the store to resolve their credential.
+// script kinds. Script targets need the store to resolve their credential, and
+// problems are reported through the store when it implements ProblemRecorder.
 type deviceCollector struct {
 	store Store
 }
 
 func (c deviceCollector) Collect(ctx context.Context, t models.Target) ([]models.Metric, error) {
-	return collectDevice(ctx, t, icmpCollector{}.Collect, c.enricher(t.Kind).Collect)
+	return collectDevice(ctx, t, icmpCollector{}.Collect, c.enricher(t.Kind).Collect, reporterFor(ctx, c.store, t.ID))
 }
 
 // enricher picks the enrichment layer by kind: script targets run their script

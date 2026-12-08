@@ -158,6 +158,10 @@ func (p *Poller) reload(ctx context.Context, tmap map[string]models.Target, next
 		if !seen[id] {
 			delete(tmap, id)
 			delete(next, id)
+			// A disabled/removed target stops polling, so nothing will ever
+			// observe its recovery; close its open problems now instead of
+			// leaving them "Terbuka" forever.
+			reporterFor(ctx, p.store, id).resolved(ctx)
 		}
 	}
 	p.mu.Lock()
@@ -205,9 +209,12 @@ func octetRate(previous metricSample, exists bool, raw float64, ts time.Time) (f
 }
 
 func (p *Poller) pollOne(ctx context.Context, t models.Target) {
+	rep := reporterFor(ctx, p.store, t.ID)
+	ctx = withReporter(ctx, rep)
 	c, ok := p.collectors[t.Kind]
 	if !ok {
 		p.log.Warn("no collector for kind", "kind", t.Kind, "target", t.ID)
+		rep.report(ctx, "no_collector", "error", "Tidak ada collector untuk kind "+string(t.Kind), "")
 		return
 	}
 	cctx, cancel := context.WithTimeout(ctx, time.Duration(t.TimeoutSeconds)*time.Second)
@@ -220,6 +227,11 @@ func (p *Poller) pollOne(ctx context.Context, t models.Target) {
 	ms, err := c.Collect(cctx, t)
 	if err != nil {
 		p.log.Warn("poll failed", "target", t.ID, "kind", t.Kind, "err", err)
+		// The collector may have reported a more specific kind (icmp_failed)
+		// for the same failure; do not double-log it.
+		if !rep.failed("icmp_failed") && !rep.failed("enrich_failed") {
+			rep.report(ctx, "poll_failed", "error", "Polling gagal: "+err.Error(), err.Error())
+		}
 		return
 	}
 	now := start
@@ -257,7 +269,11 @@ func (p *Poller) pollOne(ctx context.Context, t models.Target) {
 	defer icancel()
 	if err := p.store.InsertMetrics(ictx, rates); err != nil {
 		p.log.Warn("insert metrics failed", "target", t.ID, "err", err)
+		rep.report(ctx, "store_failed", "critical", "Gagal menyimpan metrik: "+err.Error(), err.Error())
 		return
+	}
+	if rep.clean() {
+		rep.resolved(ctx)
 	}
 	p.lastPollUnix.Store(time.Now().UnixNano())
 }

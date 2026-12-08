@@ -14,6 +14,7 @@ const PAGE_TITLES: Record<string, string> = {
   devices: "Device",
   sensor: "Sensor",
   monitoring: "Monitoring",
+  problems: "Log Masalah",
   credentials: "Kredensial",
   users: "Pengguna",
   corporates: "Korporat",

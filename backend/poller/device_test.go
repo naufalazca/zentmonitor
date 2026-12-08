@@ -54,7 +54,7 @@ func TestCollectDevice(t *testing.T) {
 			}
 			ms, err := collectDevice(context.Background(),
 				models.Target{Kind: c.kind, CredentialHost: c.credHost},
-				icmpFn, stubFn(c.enrichMs, c.enrichErr, &enrichCalled))
+				icmpFn, stubFn(c.enrichMs, c.enrichErr, &enrichCalled), nil)
 			if (err != nil) != c.wantErr {
 				t.Fatalf("err=%v wantErr=%v", err, c.wantErr)
 			}

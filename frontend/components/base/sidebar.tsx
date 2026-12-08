@@ -10,6 +10,7 @@ import {
   Network,
   PanelLeftOpen,
   SlidersHorizontal,
+  TriangleAlert,
   Users,
   X,
 } from "lucide-react"
@@ -176,6 +177,17 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
           >
             <Gauge aria-hidden="true" className="size-4" />
             Monitoring
+          </Link>
+        ) : null}
+        {canManageIncidents ? (
+          <Link
+            aria-current={pathname === "/problems" ? "page" : undefined}
+            className={itemBase}
+            href="/problems"
+            onClick={onNavigate}
+          >
+            <TriangleAlert aria-hidden="true" className="size-4" />
+            Log Masalah
           </Link>
         ) : null}
         <SoonItem

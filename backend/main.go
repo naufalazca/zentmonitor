@@ -95,6 +95,11 @@ func run() error {
 		go geo.StartAutoUpdate(ctx, interval)
 	}
 
+	problems := services.NewProblemService(st)
+	// Hourly, not daily: an idle app problem should turn "Pulih" within an hour
+	// of its 24h idle mark, not up to a day later.
+	go problems.StartRetention(ctx, time.Hour)
+
 	hm := controllers.NewHTTPMetrics()
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
@@ -107,6 +112,7 @@ func run() error {
 			PageLayout:   services.NewPageLayoutService(st),
 			Auth:         services.NewAuthService(st, jwtSecret),
 			Users:        users,
+			Problems:     problems,
 			DBHealth:     st.Health,
 			PollerHealth: p.Health,
 			HTTP:         hm,

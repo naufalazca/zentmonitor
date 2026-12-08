@@ -26,6 +26,7 @@ type Server struct {
 	PageLayout  *services.PageLayoutService
 	Auth        *services.AuthService
 	Users       *services.UserService
+	Problems    *services.ProblemService
 
 	DBHealth     func(context.Context) models.DBHealth
 	PollerHealth func(time.Time) poller.PollerHealth
@@ -50,6 +51,9 @@ func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 	r.Use(realIP)
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
+	// Inside Recoverer: it records panics and 5xx before Recoverer turns them
+	// into the usual 500 response.
+	r.Use(problemRecorder(s.Problems))
 	r.Use(corsDev)
 	if hm == nil {
 		hm = NewHTTPMetrics()
@@ -114,6 +118,13 @@ func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 					r.Get("/{id}/pdf", s.incidentPDF)
 					r.Post("/", s.createIncident)
 					r.Put("/{id}", s.updateIncident)
+				})
+
+				// Problem-only log: poller failures and app 5xx/panics, split by
+				// source. Operational detail, so client role is excluded.
+				r.Route("/problems", func(r chi.Router) {
+					r.Use(RequireRole(models.RoleSuperadmin, models.RoleManager))
+					r.Get("/", s.listProblems)
 				})
 
 				r.Route("/settings", func(r chi.Router) {
