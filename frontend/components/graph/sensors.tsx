@@ -299,15 +299,9 @@ export function buildSensors(
   return sensors
 }
 
-// Render-time clock read kept out of the component body so the grid stays a
-// pure render; freshnessLabel applies the same comparison for the hint text.
-function isStale(ts: string, staleAfterMs: number) {
-  return Date.now() - Date.parse(ts) > staleAfterMs
-}
-
 // SensorGrid is the PRTG-style board: one tappable tile per sensor, grouped by
-// poll group. The whole tile is the hit target (overlay button), and the hint
-// spells out freshness so the status dot never carries meaning alone.
+// poll group. The whole tile is the hit target (overlay button), and the
+// freshness hint spells out "Data lama" vs "Diperbarui" in words.
 export function SensorGrid({
   sensors,
   labels,
@@ -322,21 +316,12 @@ export function SensorGrid({
   if (!sensors.length) return null
 
   const tile = (sensor: Sensor) => {
-    const stale = isStale(sensor.ts, staleAfterMs)
     return (
       <StatCard
         className="transition-colors hover:border-primary/40"
         hint={freshnessLabel(sensor.ts, staleAfterMs)}
         key={sensor.key}
-        label={
-          <span className="flex min-w-0 items-center gap-1.5">
-            <span
-              aria-hidden="true"
-              className={`size-1.5 shrink-0 rounded-full ${stale ? "bg-muted-foreground/50" : "bg-success"}`}
-            />
-            <span className="truncate">{sensor.label}</span>
-          </span>
-        }
+        label={<span className="truncate">{sensor.label}</span>}
         value={
           sensor.valueLines.length > 1 ? (
             <span className="flex flex-col gap-0.5 text-xl">

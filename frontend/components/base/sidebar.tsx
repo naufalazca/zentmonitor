@@ -36,7 +36,7 @@ const itemBase =
   "relative flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-[current=page]:bg-primary/10 aria-[current=page]:font-semibold aria-[current=page]:text-primary"
 
 const subItemBase =
-  "relative flex min-h-10 items-center rounded-md px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-[current=page]:bg-muted/70 aria-[current=page]:font-semibold"
+  "relative flex min-h-10 items-center rounded-md px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-[current=page]:bg-muted/70 aria-[current=page]:font-semibold aria-[current=page]:text-primary"
 
 const soonBadge =
   "ml-auto rounded-full border border-border px-2 py-0.5 font-mono text-[10px] tracking-wide text-muted-foreground uppercase"
@@ -102,8 +102,18 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
           />
         </button>
 
-        {open && (
-          <div className="ml-5 space-y-1.5 border-l border-border pl-3">
+        {/* Collapsed rows stay in the DOM only to animate; inert keeps them
+            out of the tab order and away from screen readers. */}
+        <div
+          aria-hidden={!open}
+          className={cn(
+            "grid transition-[grid-template-rows,opacity] duration-300 ease-out",
+            open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+          )}
+          inert={!open}
+        >
+          <div className="ml-5 overflow-hidden border-l border-border pl-3">
+            <div className="space-y-1.5 py-1">
             {submenus
               .filter((item) => !item.managerOnly || canManageIncidents)
               .map((item) =>
@@ -127,8 +137,9 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
                   </span>
                 )
               )}
+            </div>
           </div>
-        )}
+        </div>
 
         {canSeeCredentials ? (
           <Link
@@ -261,12 +272,12 @@ export function Sidebar({ className }: SidebarProps) {
         <div className="fixed inset-0 z-50 md:hidden">
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+            className="animate-fade-in absolute inset-0 bg-black/60 backdrop-blur-sm"
             onClick={() => setMobileOpen(false)}
           />
           <aside
             aria-label="Navigasi utama"
-            className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-sidebar-border bg-sidebar shadow-xl"
+            className="animate-[sidebar-in_0.3s_cubic-bezier(0.16,1,0.3,1)_both] absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-sidebar-border bg-sidebar shadow-xl"
             id="mobile-sidebar"
           >
             <div className="flex items-center justify-between border-b border-border px-6 py-4">

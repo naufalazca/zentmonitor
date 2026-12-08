@@ -199,9 +199,29 @@
   }
 }
 
-/* Reserved: hover effects on cards are border/shadow only (see page.tsx);
-   tilt/spotlight were removed because transform-on-hover made the grid
-   feel unstable. Reintroduce only with user request. */
+/* Mobile sidebar entrance only; page content does not animate in, so the
+   board is readable on first paint. reduced-motion zeroes this (see above). */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sidebar-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@utility animate-fade-in {
+  animation: fade-in 0.35s ease-out both;
+}
 
 @utility glass {
   background-color: color-mix(in oklch, var(--card) 82%, transparent);

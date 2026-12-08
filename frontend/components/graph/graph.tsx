@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { RefreshCw } from "lucide-react"
+import { RefreshCw, Clock3 } from "lucide-react"
 
 import {
   fetchAvailableMetrics,
@@ -442,7 +442,12 @@ export function Graph() {
         )}
         {availableGroups.some(({ group }) => group === "interfaces") && (
           <div className="mt-4 border-t pt-4">
-              <p className="text-sm font-medium">Interface ditampilkan</p>
+              <div className="flex items-center gap-2">
+                <p className="text-sm font-medium">Interface ditampilkan</p>
+                <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[10px] text-muted-foreground tabular-nums">
+                  {selectedInterfaces.length}/{interfaces.length}
+                </span>
+              </div>
               <div className="mt-3 flex flex-wrap gap-2">
                 {interfaces.map(([id, label]) => {
                   const active = selectedInterfaces.includes(id)
@@ -452,7 +457,7 @@ export function Graph() {
                   // of cards for the same interfaces only repeated them.
                   return (
                     <label
-                      className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm transition-colors select-none focus-within:ring-2 focus-within:ring-ring focus-within:outline-none ${active ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted"}`}
+                      className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border px-3.5 text-sm transition-[background-color,border-color,color] duration-200 select-none focus-within:ring-2 focus-within:ring-ring focus-within:outline-none ${active ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:border-foreground/20 hover:bg-muted/60 hover:text-foreground"}`}
                       key={id}
                     >
                       <Checkbox
@@ -469,7 +474,7 @@ export function Graph() {
                       {label}
                       {status ? (
                         <span
-                          className={`inline-flex items-center gap-1.5 text-xs font-medium ${status.up ? "text-success" : "text-destructive"}`}
+                          className={`inline-flex items-center gap-1.5 rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${status.up ? "bg-success/15 text-success" : "bg-destructive/15 text-destructive"}`}
                         >
                           <span
                             aria-hidden="true"
@@ -479,7 +484,7 @@ export function Graph() {
                         </span>
                       ) : null}
                       {speed ? (
-                        <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
                           {formatSpeed(speed.speed)}
                         </span>
                       ) : null}
@@ -491,7 +496,9 @@ export function Graph() {
           )}
         {(hasReachable || healthStates.length > 0) && (
           <div className="mt-4 border-t pt-4">
+            <p className="text-sm font-medium">Status</p>
             <StatusPills
+              className="mt-3"
               pills={[
                 ...healthStates.map(({ label, value, text }) => {
                   const ok = value === 1
@@ -517,7 +524,8 @@ export function Graph() {
               ]}
             />
             {stateFreshness && (
-              <p className="mt-2 text-xs text-muted-foreground">
+              <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Clock3 aria-hidden="true" className="size-3.5" />
                 {stateFreshness}
               </p>
             )}
@@ -578,7 +586,11 @@ export function Graph() {
     oltCards.length > 0 ? (
       <div className={statCardGrid}>
         {oltCards.map((card) => (
-          <StatCard key={card.label} label={card.label} value={card.value} />
+          <StatCard
+            key={card.label}
+            label={card.label}
+            value={card.value}
+          />
         ))}
       </div>
     ) : null
@@ -630,9 +642,7 @@ export function Graph() {
     <section className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
-            Sensor
-          </h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Sensor</h1>
           <p className="mt-2 text-sm text-muted-foreground">
             {selectedDevice
               ? `${selectedDevice.name} · ${availableGroups.length} grup sensor`

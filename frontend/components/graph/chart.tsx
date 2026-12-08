@@ -633,7 +633,7 @@ function ChartCard({
   return (
     <Card className="min-w-0">
       <CardHeader>
-        <CardTitle>{name}</CardTitle>
+        <CardTitle title={name}>{name}</CardTitle>
         <CardDescription>
           {subtitle ? `${subtitle} · ` : ""}
           {chart.series.length - hidden.size} Data Ditampilkan
@@ -923,14 +923,14 @@ function ChartCard({
             {chart.series.length > 1 && (
             <div className="mt-2 flex justify-end gap-3 text-xs">
               <button
-                className="font-medium text-primary underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
+                className="min-h-6 py-1 font-medium text-primary underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
                 onClick={() => setHidden(new Set())}
                 type="button"
               >
                 Tampilkan semua
               </button>
               <button
-                className="font-medium text-primary underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
+                className="min-h-6 py-1 font-medium text-primary underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
                 onClick={() =>
                   setHidden(new Set(chart.series.map((series) => series.key)))
                 }

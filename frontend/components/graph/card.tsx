@@ -97,6 +97,8 @@ type StatCardProps = React.ComponentProps<"div"> & {
 
 // Non-graph values (OLT counts, memory, interface status) share this shell so
 // a stat never has to be forced through a chart just to look consistent.
+// Most of these tiles are not controls, so no hover affordance here; the
+// sensor grid adds its own hover on the tile button.
 function StatCard({
   label,
   value,
@@ -191,8 +193,10 @@ function StatusPills({
         return (
           <span
             className={cn(
-              "inline-flex min-h-9 min-w-0 items-center gap-2 rounded-lg border px-3 text-sm",
-              s ? s.card : "border-border bg-card/60"
+              "inline-flex min-h-9 min-w-0 items-center gap-2 rounded-full border px-3.5 text-sm",
+              s
+                ? s.card
+                : "border-border bg-card/60 text-muted-foreground"
             )}
             key={pill.key}
           >
