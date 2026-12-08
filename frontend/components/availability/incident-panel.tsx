@@ -43,7 +43,7 @@ export function IncidentPanel({
 
   if (recorded) {
     return (
-      <div className="mt-4 border-t border-border/60 pt-3 text-xs text-muted-foreground">
+      <div className="mt-4 border-t-2 border-border pt-3 text-xs text-muted-foreground">
         RFO tersimpan.{" "}
         <Link
           className="text-primary underline underline-offset-2"
@@ -56,7 +56,7 @@ export function IncidentPanel({
   }
 
   return (
-    <div className="mt-4 border-t border-border/60 pt-3">
+    <div className="mt-4 border-t-2 border-border pt-3">
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-medium text-muted-foreground">
           Penyebab gangguan (RFO)

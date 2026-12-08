@@ -14,7 +14,7 @@ function BrandMark() {
   const [failed, setFailed] = useState(false)
   if (failed) {
     return (
-      <span className="flex size-9 items-center justify-center rounded-lg bg-primary font-mono text-sm font-bold text-primary-foreground glow-primary">
+      <span className="flex size-10 items-center justify-center border-2 border-border bg-primary font-heading text-base text-primary-foreground shadow-brutal-sm">
         Z
       </span>
     )
@@ -23,7 +23,7 @@ function BrandMark() {
     // eslint-disable-next-line @next/next/no-img-element
     <img
       alt="Logo perusahaan"
-      className="size-9 shrink-0 rounded-lg object-contain"
+      className="size-10 shrink-0 border-2 border-border bg-card object-contain p-0.5 shadow-brutal-sm"
       src={companyLogoUrl()}
       onError={() => setFailed(true)}
     />
@@ -68,20 +68,20 @@ export default function LoginPage() {
 
   return (
     <div className="flex min-h-svh items-center justify-center bg-background px-4">
-      <div className="w-full max-w-sm rounded-xl glass p-8 glow-primary">
+      <div className="w-full max-w-sm border-2 border-border bg-card p-8 shadow-brutal-lg">
         <div className="mb-8 flex items-center gap-4">
           <BrandMark />
           <div className="leading-none">
-            <p className="font-mono text-sm font-semibold tracking-tight">
+            <p className="font-heading text-base uppercase tracking-tight">
               Zentmonitor
             </p>
-            <p className="mt-1 text-[11px] text-muted-foreground">
+            <p className="mt-1.5 font-mono text-[10px] tracking-wide text-muted-foreground uppercase">
               One System Monitoring
             </p>
           </div>
         </div>
 
-        <h1 className="font-mono text-xl font-semibold tracking-tight">
+        <h1 className="border-b-4 border-primary pb-3 font-heading text-3xl uppercase tracking-tight">
           Masuk
         </h1>
 
@@ -111,12 +111,12 @@ export default function LoginPage() {
           {error ? (
             <p
               aria-live="assertive"
-              className="rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              className="border-2 border-destructive bg-destructive/10 px-3 py-2 font-mono text-xs text-destructive"
             >
               {error}
             </p>
           ) : null}
-          <Button className="w-full" disabled={busy} type="submit">
+          <Button className="min-h-11 w-full" disabled={busy} type="submit">
             {busy ? "Memeriksa…" : "Masuk"}
           </Button>
         </form>

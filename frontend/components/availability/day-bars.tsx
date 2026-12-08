@@ -108,16 +108,15 @@ function pctBand(pct: number | null): Band {
 }
 
 // One flat colour per band, stepped in lightness as well as hue: red → orange →
-// yellow → teal → green. The previous scale was two near-identical warms and two
-// near-identical greens, which read as one blur at 8px tall. A slight vertical
-// gradient keeps depth without letting the bottom half wash out.
+// yellow → teal → green. Flat fills match the neubrutal language; the ink
+// border on each cell keeps an 8px bar countable against its neighbours.
 const barTone: Record<Band, string> = {
-  crit: "bg-gradient-to-b from-uptime-crit to-uptime-crit/70",
-  low: "bg-gradient-to-b from-uptime-low to-uptime-low/70",
-  mid: "bg-gradient-to-b from-uptime-mid to-uptime-mid/70",
-  good: "bg-gradient-to-b from-uptime-good to-uptime-good/70",
-  best: "bg-gradient-to-b from-uptime-best to-uptime-best/70",
-  muted: "bg-gradient-to-b from-muted-foreground/30 to-muted-foreground/10",
+  crit: "bg-uptime-crit",
+  low: "bg-uptime-low",
+  mid: "bg-uptime-mid",
+  good: "bg-uptime-good",
+  best: "bg-uptime-best",
+  muted: "bg-muted-foreground/30",
 }
 
 // PulsingDot marks ongoing incidents; the ping is decorative and hidden from
@@ -131,7 +130,7 @@ function PulsingDot({ className }: { className: string }) {
       />
       <span
         aria-hidden="true"
-        className={`relative inline-flex size-1.5 rounded-full ${className}`}
+        className={`relative inline-flex size-1.5 rounded-none ${className}`}
       />
     </span>
   )
@@ -156,14 +155,14 @@ export function SegmentRow({
 }) {
   return (
     <li
-      className={`animate-in rounded-lg bg-destructive/5 px-2.5 py-2 ring-1 ring-destructive/15 transition-colors duration-400 fill-mode-both fade-in slide-in-from-left-2 hover:bg-destructive/10 ${EASE_OUT}`}
+      className={`animate-in rounded-none border-2 border-destructive/50 bg-destructive/10 px-2.5 py-2 transition-colors duration-400 fill-mode-both fade-in slide-in-from-left-2 hover:bg-destructive/10 ${EASE_OUT}`}
       style={{ animationDelay: `${Math.min(index * 60, 300)}ms` }}
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1 text-xs">
         <span className="inline-flex items-center gap-1.5 font-medium">
           <span
             aria-hidden="true"
-            className="size-1.5 shrink-0 rounded-full bg-destructive"
+            className="size-1.5 shrink-0 rounded-none bg-destructive"
           />
           Down
           {segment.ongoing ? (
@@ -215,7 +214,7 @@ export function Legend() {
         <li className="inline-flex items-center gap-1.5" key={item.tone}>
           <span
             aria-hidden="true"
-            className={`size-2 rounded-[2px] ${barTone[item.tone]}`}
+            className={`size-2 rounded-none ${barTone[item.tone]}`}
           />
           {item.label}
         </li>
@@ -295,14 +294,14 @@ export function DayBars({
         row.uptime_pct
       )}. Pilih satu bar untuk detail harian.`}</p>
       <div
-        className="flex h-8 items-stretch gap-[3px]"
+        className="flex h-8 items-stretch gap-0.5 border-2 border-border bg-card p-0.5"
         onMouseLeave={() => setTip(null)}
         ref={stripRef}
       >
         {tip ? (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-[calc(100%+10px)] animate-in rounded-lg glass px-2.5 py-1.5 text-[11px] whitespace-nowrap shadow-xl duration-150 zoom-in-95 fade-in"
+            className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-[calc(100%+10px)] animate-in border-2 border-border bg-popover px-2.5 py-1.5 font-mono text-[11px] whitespace-nowrap shadow-brutal duration-150 zoom-in-95 fade-in"
             style={{ left: "var(--tip-x)", top: "var(--tip-y)" }}
           >
             <span className="font-medium">{formatDateLong(tip.day.date)}</span>
@@ -336,7 +335,7 @@ export function DayBars({
               <button
                 aria-haspopup="dialog"
                 aria-label={dayLabel(day)}
-                className={`block h-full w-full origin-bottom cursor-pointer rounded-[3px] transition-[transform,filter] duration-150 hover:scale-y-110 hover:brightness-125 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${barTone[band]} ${
+                className={`block h-full w-full origin-bottom cursor-pointer transition-[transform,filter] duration-150 hover:scale-y-110 hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${barTone[band]} ${
                   // Shape, not just hue: the worst band gets a bright outline so
                   // it survives greyscale and colorblind vision.
                   band === "crit" ? "ring-1 ring-destructive ring-inset" : ""
@@ -376,7 +375,7 @@ export function DayBars({
           {picked && bounds ? (
             <div className="-mx-1 max-h-[64vh] space-y-3 overflow-y-auto px-1">
               <dl className="grid grid-cols-2 gap-2 text-xs">
-                <div className="rounded-lg border border-border bg-muted/30 px-2.5 py-2">
+                <div className="rounded-none border-2 border-border bg-muted px-2.5 py-2">
                   <dt className="text-[11px] text-muted-foreground">Uptime</dt>
                   <dd className="font-mono font-semibold tabular-nums">
                     {picked.uptime_pct === null
@@ -384,19 +383,19 @@ export function DayBars({
                       : formatPct(picked.uptime_pct)}
                   </dd>
                 </div>
-                <div className="rounded-lg border border-border bg-muted/30 px-2.5 py-2">
+                <div className="rounded-none border-2 border-border bg-muted px-2.5 py-2">
                   <dt className="text-[11px] text-muted-foreground">Cakupan</dt>
                   <dd className="font-mono font-semibold tabular-nums">
                     {picked.coverage_pct.toFixed(1)}%
                   </dd>
                 </div>
-                <div className="rounded-lg border border-border bg-muted/30 px-2.5 py-2">
+                <div className="rounded-none border-2 border-border bg-muted px-2.5 py-2">
                   <dt className="text-[11px] text-muted-foreground">Up</dt>
                   <dd className="font-mono font-semibold text-success tabular-nums">
                     {formatDuration(picked.up_seconds)}
                   </dd>
                 </div>
-                <div className="rounded-lg border border-border bg-muted/30 px-2.5 py-2">
+                <div className="rounded-none border-2 border-border bg-muted px-2.5 py-2">
                   <dt className="text-[11px] text-muted-foreground">Down</dt>
                   <dd className="font-mono font-semibold text-destructive tabular-nums">
                     {formatDuration(picked.down_seconds)}

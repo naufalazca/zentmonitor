@@ -171,7 +171,7 @@ function IncidentsContent() {
   if (session && !editable) {
     return (
       <PageLayout>
-        <div className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
+        <div className="border-2 border-border bg-card shadow-brutal p-8 text-center text-sm text-muted-foreground">
           Hanya manager dan superadmin yang dapat mengakses insiden.
         </div>
       </PageLayout>
@@ -259,7 +259,7 @@ function IncidentsContent() {
       {loading ? (
         <LoadingState label="Memuat insiden…" />
       ) : rows.length === 0 ? (
-        <div className="rounded-xl border border-border bg-card p-8 text-center">
+        <div className="border-2 border-border bg-card shadow-brutal p-8 text-center">
           <p className="font-medium">Tidak ada gangguan terdeteksi</p>
           <p className="mt-2 text-sm text-muted-foreground">
             Tidak ada gangguan terdeteksi pada rentang ini.
@@ -274,7 +274,7 @@ function IncidentsContent() {
                 : undefined
               return (
                 <li
-                  className="flex flex-col rounded-xl border border-border bg-card p-5"
+                  className="flex flex-col border-2 border-border bg-card shadow-brutal p-5"
                   key={row.key}
                 >
                   <div className="flex items-start justify-between gap-3">

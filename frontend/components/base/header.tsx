@@ -40,38 +40,38 @@ export function Header() {
   const [logoFailed, setLogoFailed] = useState(false)
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border bg-background/70 backdrop-blur-xl">
-      <div className="relative flex h-[72px] items-center px-6 sm:px-8 md:px-0">
+    <header className="sticky top-0 z-30 border-b-2 border-border bg-background">
+      <div className="relative flex h-[72px] items-center px-4 sm:px-8 md:px-0">
         <Link
-          className="flex min-w-0 items-center gap-3 rounded-lg focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:w-64 md:shrink-0 md:px-8"
+          className="flex min-w-0 items-center gap-3 rounded-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:w-64 md:shrink-0 md:px-8"
           href="/dashboard"
         >
           {logoFailed ? (
-            <span className="flex size-8 items-center justify-center rounded-lg bg-primary font-mono text-sm font-bold text-primary-foreground">
+            <span className="flex size-9 items-center justify-center border-2 border-border bg-primary font-heading text-sm text-primary-foreground shadow-brutal-sm">
               Z
             </span>
           ) : (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               alt="Logo perusahaan"
-              className="size-8 shrink-0 rounded-lg object-contain"
+              className="size-9 shrink-0 border-2 border-border bg-card object-contain p-0.5"
               src={companyLogoUrl()}
               onError={() => setLogoFailed(true)}
             />
           )}
           <span className="hidden min-w-0 flex-col leading-none sm:flex">
-            <span className="font-mono text-sm font-semibold tracking-tight">
+            <span className="font-heading text-base tracking-tight uppercase">
               Zentmonitor
             </span>
-            <span className="mt-1 text-[11px] text-muted-foreground">
+            <span className="mt-1 font-mono text-[10px] tracking-wide text-muted-foreground uppercase">
               One System Monitoring
             </span>
           </span>
         </Link>
 
         <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-4">
-          <div className="flex min-w-0 items-center border-l border-border pl-4 md:pl-6">
-            <p className="truncate font-mono text-lg font-semibold tracking-tight">
+          <div className="flex min-w-0 items-center border-l-2 border-border pl-4 md:pl-6">
+            <p className="truncate font-heading text-lg uppercase tracking-tight">
               {title}
             </p>
           </div>

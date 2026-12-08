@@ -220,7 +220,7 @@ export function SensorDialog({
         {loading ? (
           <div
             aria-busy="true"
-            className="h-[320px] animate-pulse rounded-lg border border-border bg-card/50"
+            className="h-[320px] animate-pulse border-2 border-border bg-card"
           >
             <span className="sr-only">Memuat grafik…</span>
           </div>

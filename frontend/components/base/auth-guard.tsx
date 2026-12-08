@@ -25,7 +25,7 @@ export function AuthGuard({ children }: { children: React.ReactNode }) {
 
   if (!ready) {
     return (
-      <div className="flex min-h-svh items-center justify-center text-sm text-muted-foreground">
+      <div className="flex min-h-svh items-center justify-center font-mono text-sm text-muted-foreground">
         Memeriksa sesi…
       </div>
     )

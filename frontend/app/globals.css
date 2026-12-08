@@ -4,104 +4,110 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Neo-brutalism: paper-and-ink surfaces, 2px ink frames, hard offset shadows,
+   zero radius, flat saturated accents. Numbers/data stay mono for scanning. */
 :root {
-  --background: oklch(0.14 0.02 255);
-  --foreground: oklch(0.97 0.01 255);
-  --card: oklch(0.18 0.025 255);
-  --card-foreground: oklch(0.97 0.01 255);
-  --popover: oklch(0.18 0.025 255);
-  --popover-foreground: oklch(0.97 0.01 255);
-  --primary: oklch(0.62 0.19 255);
-  --primary-foreground: oklch(0.13 0.02 255);
-  --secondary: oklch(0.24 0.025 255);
-  --secondary-foreground: oklch(0.97 0.01 255);
-  --muted: oklch(0.22 0.02 255);
-  --muted-foreground: oklch(0.72 0.015 255);
-  --accent: oklch(0.24 0.025 255);
-  --accent-foreground: oklch(0.97 0.01 255);
-  --destructive: oklch(0.68 0.21 25);
-  --destructive-foreground: oklch(0.97 0.01 25);
-  --success: oklch(0.72 0.19 145);
-  --success-foreground: oklch(0.13 0.02 255);
-  --warning: oklch(0.8 0.16 75);
-  --warning-foreground: oklch(0.13 0.02 255);
+  --ink: oklch(0.93 0.02 95);
+  --background: oklch(0.17 0.008 90);
+  --foreground: oklch(0.95 0.02 95);
+  --card: oklch(0.22 0.008 90);
+  --card-foreground: oklch(0.95 0.02 95);
+  --popover: oklch(0.22 0.008 90);
+  --popover-foreground: oklch(0.95 0.02 95);
+  --primary: oklch(0.87 0.17 92);
+  --primary-foreground: oklch(0.18 0.01 80);
+  --secondary: oklch(0.3 0.012 90);
+  --secondary-foreground: oklch(0.95 0.02 95);
+  --muted: oklch(0.27 0.01 90);
+  --muted-foreground: oklch(0.76 0.02 90);
+  --accent: oklch(0.34 0.05 210);
+  --accent-foreground: oklch(0.95 0.02 95);
+  --destructive: oklch(0.7 0.2 25);
+  --destructive-foreground: oklch(0.18 0.01 25);
+  --success: oklch(0.83 0.2 132);
+  --success-foreground: oklch(0.18 0.01 80);
+  --warning: oklch(0.83 0.16 70);
+  --warning-foreground: oklch(0.18 0.01 80);
   /* Uptime bar scale: five flat steps that differ in lightness as well as hue,
-     so the bands stay distinguishable in greyscale and for colorblind vision.
-     Lightness rises with severity on the bad side, then the good side is a
-     darker teal vs a brighter green so 90% and 95% never blend. */
-  --uptime-crit: oklch(0.58 0.22 25);
-  --uptime-low: oklch(0.7 0.19 48);
-  --uptime-mid: oklch(0.83 0.17 82);
-  --uptime-good: oklch(0.62 0.13 170);
-  --uptime-best: oklch(0.86 0.2 145);
-  --info: oklch(0.74 0.15 255);
-  --info-foreground: oklch(0.13 0.02 255);
-  --border: oklch(1 0 0 / 14%);
-  --input: oklch(1 0 0 / 10%);
-  --ring: oklch(0.62 0.19 255 / 55%);
-  --chart-1: oklch(0.62 0.19 255);
-  --chart-2: oklch(0.8 0.16 75);
-  --chart-3: oklch(0.74 0.15 255);
-  --chart-4: oklch(0.68 0.21 25);
-  --chart-5: oklch(0.75 0.17 300);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.16 0.02 255);
-  --sidebar-foreground: oklch(0.97 0.01 255);
-  --sidebar-primary: oklch(0.62 0.19 255);
-  --sidebar-primary-foreground: oklch(0.13 0.02 255);
-  --sidebar-accent: oklch(0.22 0.02 255);
-  --sidebar-accent-foreground: oklch(0.97 0.01 255);
-  --sidebar-border: oklch(1 0 0 / 12%);
-  --sidebar-ring: oklch(0.62 0.19 255 / 55%);
-  --glass-border: oklch(1 0 0 / 12%);
+     so the bands stay distinguishable in greyscale and for colorblind vision. */
+  --uptime-crit: oklch(0.65 0.22 25);
+  --uptime-low: oklch(0.75 0.18 50);
+  --uptime-mid: oklch(0.86 0.17 92);
+  --uptime-good: oklch(0.7 0.12 195);
+  --uptime-best: oklch(0.83 0.2 132);
+  --info: oklch(0.78 0.13 220);
+  --info-foreground: oklch(0.18 0.01 80);
+  --border: var(--ink);
+  --input: oklch(1 0 0 / 6%);
+  --ring: oklch(0.78 0.14 220);
+  --chart-1: oklch(0.72 0.19 265);
+  --chart-2: oklch(0.75 0.2 10);
+  --chart-3: oklch(0.82 0.16 60);
+  --chart-4: oklch(0.8 0.12 185);
+  --chart-5: oklch(0.76 0.19 305);
+  --radius: 0rem;
+  --sidebar: oklch(0.19 0.007 90);
+  --sidebar-foreground: oklch(0.95 0.02 95);
+  --sidebar-primary: oklch(0.87 0.17 92);
+  --sidebar-primary-foreground: oklch(0.18 0.01 80);
+  --sidebar-accent: oklch(0.27 0.01 90);
+  --sidebar-accent-foreground: oklch(0.95 0.02 95);
+  --sidebar-border: var(--ink);
+  --sidebar-ring: oklch(0.78 0.14 220);
+  /* Flat panel tones for status blocks; ink text, theme-independent. */
+  --tone-yellow: oklch(0.88 0.16 95);
+  --tone-lime: oklch(0.9 0.18 125);
+  --tone-coral: oklch(0.8 0.14 25);
+  --tone-sky: oklch(0.86 0.09 220);
+  --tone-ink: oklch(0.18 0.01 80);
   color-scheme: dark;
 }
 
 .light {
-  --background: oklch(0.97 0.005 260);
-  --foreground: oklch(0.16 0.02 260);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.16 0.02 260);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.16 0.02 260);
-  --primary: oklch(0.55 0.18 255);
-  --primary-foreground: oklch(0.99 0.005 255);
-  --secondary: oklch(0.94 0.01 260);
-  --secondary-foreground: oklch(0.2 0.02 260);
-  --muted: oklch(0.94 0.008 260);
-  --muted-foreground: oklch(0.5 0.02 260);
-  --accent: oklch(0.94 0.008 260);
-  --accent-foreground: oklch(0.2 0.02 260);
-  --destructive: oklch(0.55 0.22 27);
-  --destructive-foreground: oklch(0.99 0.01 20);
-  --success: oklch(0.5 0.15 145);
+  --ink: oklch(0.2 0.015 80);
+  --background: oklch(0.955 0.02 92);
+  --foreground: oklch(0.2 0.015 80);
+  --card: oklch(0.99 0.008 92);
+  --card-foreground: oklch(0.2 0.015 80);
+  --popover: oklch(0.99 0.008 92);
+  --popover-foreground: oklch(0.2 0.015 80);
+  --primary: oklch(0.87 0.17 92);
+  --primary-foreground: oklch(0.2 0.015 80);
+  --secondary: oklch(0.91 0.02 92);
+  --secondary-foreground: oklch(0.2 0.015 80);
+  --muted: oklch(0.92 0.015 92);
+  --muted-foreground: oklch(0.45 0.025 85);
+  --accent: oklch(0.88 0.07 210);
+  --accent-foreground: oklch(0.2 0.015 80);
+  --destructive: oklch(0.56 0.22 25);
+  --destructive-foreground: oklch(0.99 0.01 25);
+  --success: oklch(0.55 0.16 148);
   --success-foreground: oklch(0.99 0.01 145);
-  --warning: oklch(0.55 0.14 70);
-  --warning-foreground: oklch(0.99 0.01 90);
-  --uptime-crit: oklch(0.5 0.21 27);
-  --uptime-low: oklch(0.56 0.19 48);
-  --uptime-mid: oklch(0.65 0.15 75);
-  --uptime-good: oklch(0.46 0.1 170);
-  --uptime-best: oklch(0.6 0.16 145);
-  --info: oklch(0.55 0.16 255);
+  --warning: oklch(0.63 0.16 55);
+  --warning-foreground: oklch(0.99 0.01 80);
+  --uptime-crit: oklch(0.56 0.22 25);
+  --uptime-low: oklch(0.66 0.18 50);
+  --uptime-mid: oklch(0.8 0.16 92);
+  --uptime-good: oklch(0.6 0.11 195);
+  --uptime-best: oklch(0.62 0.17 145);
+  --info: oklch(0.56 0.18 255);
   --info-foreground: oklch(0.99 0.01 255);
-  --border: oklch(0.16 0.02 260 / 14%);
-  --input: oklch(0.16 0.02 260 / 8%);
-  --ring: oklch(0.55 0.18 255 / 55%);
-  --chart-1: oklch(0.55 0.18 255);
-  --chart-2: oklch(0.6 0.15 70);
-  --chart-3: oklch(0.55 0.16 255);
-  --chart-4: oklch(0.55 0.22 27);
-  --chart-5: oklch(0.52 0.18 300);
-  --sidebar: oklch(0.99 0.004 260);
-  --sidebar-foreground: oklch(0.16 0.02 260);
-  --sidebar-primary: oklch(0.55 0.18 255);
-  --sidebar-primary-foreground: oklch(0.99 0.005 255);
-  --sidebar-accent: oklch(0.94 0.008 260);
-  --sidebar-accent-foreground: oklch(0.2 0.02 260);
-  --sidebar-border: oklch(0.16 0.02 260 / 12%);
-  --sidebar-ring: oklch(0.55 0.18 255 / 55%);
-  --glass-border: oklch(0.16 0.02 260 / 12%);
+  --border: var(--ink);
+  --input: oklch(0.2 0.015 80 / 5%);
+  --ring: oklch(0.55 0.2 255);
+  --chart-1: oklch(0.52 0.24 265);
+  --chart-2: oklch(0.6 0.24 10);
+  --chart-3: oklch(0.64 0.19 55);
+  --chart-4: oklch(0.55 0.12 195);
+  --chart-5: oklch(0.52 0.24 305);
+  --sidebar: oklch(0.93 0.025 92);
+  --sidebar-foreground: oklch(0.2 0.015 80);
+  --sidebar-primary: oklch(0.87 0.17 92);
+  --sidebar-primary-foreground: oklch(0.2 0.015 80);
+  --sidebar-accent: oklch(0.88 0.03 92);
+  --sidebar-accent-foreground: oklch(0.2 0.015 80);
+  --sidebar-border: var(--ink);
+  --sidebar-ring: oklch(0.55 0.2 255);
   color-scheme: light;
 }
 
@@ -109,6 +115,12 @@
   --font-sans: var(--font-sans);
   --font-heading: var(--font-heading);
   --font-mono: var(--font-mono);
+  --color-ink: var(--ink);
+  --color-tone-yellow: var(--tone-yellow);
+  --color-tone-lime: var(--tone-lime);
+  --color-tone-coral: var(--tone-coral);
+  --color-tone-sky: var(--tone-sky);
+  --color-tone-ink: var(--tone-ink);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -152,13 +164,32 @@
   --color-card: var(--card);
   --color-foreground: var(--foreground);
   --color-background: var(--background);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-sm: 0rem;
+  --radius-md: 0rem;
+  --radius-lg: 0rem;
+  --radius-xl: 0rem;
+  --radius-2xl: 0rem;
+  --radius-3xl: 0rem;
+  --radius-4xl: 0rem;
+}
+
+/* Hard offset shadow: no blur, ink-colored, the defining neubrutal depth cue. */
+@utility shadow-brutal-sm {
+  box-shadow: 2px 2px 0 0 var(--ink);
+}
+@utility shadow-brutal {
+  box-shadow: 4px 4px 0 0 var(--ink);
+}
+@utility shadow-brutal-lg {
+  box-shadow: 8px 8px 0 0 var(--ink);
+}
+@utility brutal-card {
+  background-color: var(--card);
+  border: 2px solid var(--border);
+  box-shadow: 4px 4px 0 0 var(--ink);
+}
+@utility brutal-panel {
+  border: 2px solid var(--border);
 }
 
 @layer base {
@@ -170,11 +201,21 @@
   }
   body {
     @apply bg-background text-foreground;
+    background-image: radial-gradient(
+      color-mix(in oklab, var(--ink) 8%, transparent) 1px,
+      transparent 1px
+    );
+    background-size: 22px 22px;
+  }
+  ::selection {
+    background-color: var(--primary);
+    color: var(--primary-foreground);
   }
   h1,
   h2,
   h3 {
-    @apply font-sans;
+    @apply font-heading;
+    letter-spacing: -0.015em;
   }
   @media (prefers-reduced-motion: reduce) {
     *,
@@ -199,17 +240,26 @@
   }
 }
 
-/* Reserved: hover effects on cards are border/shadow only (see page.tsx);
-   tilt/spotlight were removed because transform-on-hover made the grid
-   feel unstable. Reintroduce only with user request. */
-
-@utility glass {
-  background-color: color-mix(in oklch, var(--card) 82%, transparent);
-  border: 1px solid var(--glass-border);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
+/* Mobile sidebar entrance only; page content does not animate in, so the
+   board is readable on first paint. reduced-motion zeroes this (see above). */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
-@utility glow-primary {
-  box-shadow: 0 0 0 1px color-mix(in oklch, var(--primary) 25%, transparent);
+@keyframes sidebar-in {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@utility animate-fade-in {
+  animation: fade-in 0.35s ease-out both;
 }

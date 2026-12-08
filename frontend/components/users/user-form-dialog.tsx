@@ -187,12 +187,12 @@ export function UserFormDialog({ open, onOpenChange, onSaved }: Props) {
             </div>
           ) : null}
           {error ? (
-            <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            <p className="rounded-none border-2 border-destructive bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {error}
             </p>
           ) : null}
         </div>
-        <DialogFooter className="border-t border-border/60 pt-4">
+        <DialogFooter className="border-t-2 border-border pt-4">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Batal
           </Button>

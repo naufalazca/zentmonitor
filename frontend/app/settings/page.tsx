@@ -71,9 +71,9 @@ function SettingsContent() {
 
       {error ? <Alert variant="destructive">{error}</Alert> : null}
 
-      <div className="rounded-xl border border-border bg-card p-6">
+      <div className="border-2 border-border bg-card shadow-brutal p-6">
         <div className="flex flex-wrap items-center gap-6">
-          <div className="flex size-24 items-center justify-center overflow-hidden rounded-lg border border-border bg-muted/30">
+          <div className="flex size-24 items-center justify-center overflow-hidden rounded-none border-2 border-border bg-muted">
             {company?.has_logo ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img

@@ -6,6 +6,8 @@ import {
   Label,
   Line,
   LineChart,
+  pattern,
+  patterns,
   ReferenceArea,
   ReferenceDot,
   ResponsiveContainer,
@@ -71,6 +73,25 @@ export type ChartSpec = {
 }
 
 export type DownSpan = { from: number; to: number }
+
+// Outage bands are hatched diagonal ink over a weak red wash, not a flat tint:
+// the texture reads as "struck out" instead of another translucent data layer,
+// and unlike a solid wash it still reads on the card's muted header band.
+const outageFill = {
+  color: "color-mix(in oklab, var(--destructive) 12%, transparent)",
+  definition: pattern({
+    ...patterns.diagonal,
+    color: "var(--destructive)",
+    opacity: 0.35,
+  }),
+}
+
+// Axis type is data, so it speaks the same compact mono as the stat tiles.
+const tickStyle = {
+  fill: "var(--muted-foreground)",
+  fontFamily: "var(--font-mono)",
+  fontSize: 10,
+}
 
 // ifIn* is traffic received by the device (download); ifOut* is sent (upload).
 // Mirrors backend metric_display so labels stay right even without `display`.
@@ -415,13 +436,13 @@ function ChartTooltip({
   )
   return (
     <div
-      className="rounded-[10px] glass px-2.5 py-2 text-xs text-popover-foreground shadow-lg"
+      className="border-2 border-border bg-popover px-2.5 py-2 font-mono text-xs text-popover-foreground shadow-brutal"
       style={{
         maxWidth: "min(280px, calc(100vw - 48px))",
         overflowWrap: "anywhere",
       }}
     >
-      <p className="mb-0.5 font-semibold text-muted-foreground">
+      <p className="mb-1 border-b-2 border-border pb-1 font-bold text-muted-foreground">
         {formatLabel(Number(label))}
       </p>
       {rows.length === 0 ? (
@@ -435,7 +456,7 @@ function ChartTooltip({
             <span className="flex min-w-0 items-center gap-1.5">
               <span
                 aria-hidden="true"
-                className="size-2 shrink-0 rounded-full"
+                className="size-2 shrink-0 border border-border"
                 style={{ backgroundColor: item.color }}
               />
               <span className="truncate">{item.name}</span>
@@ -453,10 +474,19 @@ function ChartTooltip({
   )
 }
 
+// The legend swatch is a piece of the line itself: square caps, ink outline.
 function SeriesSwatch({ color, muted }: { color: string; muted: boolean }) {
   return (
     <svg aria-hidden="true" className="h-2 w-5 shrink-0" viewBox="0 0 20 8">
-      <circle cx="10" cy="4" r="3.5" fill={muted ? "var(--muted-foreground)" : color} />
+      <rect
+        fill={muted ? "var(--muted-foreground)" : color}
+        height="6"
+        stroke="var(--ink)"
+        strokeWidth="2"
+        width="18"
+        x="1"
+        y="1"
+      />
     </svg>
   )
 }
@@ -534,6 +564,12 @@ function ChartCard({
   const hasCount = chart.series.some((series) => series.axis === "count")
   const units = Object.fromEntries(
     chart.series.map((series) => [series.key, series.unit])
+  )
+  // Axis units live in the legend footer, not on the axes: a rotated label at
+  // the plot edge was clipped or shrunk below legibility. One entry per unit,
+  // so a traffic+error chart reads "bps · /s".
+  const unitList = [...new Set(chart.series.map((series) => series.unit))].filter(
+    Boolean
   )
 
   // Highest visible sample, so the chart can pin a PRTG-style "Max" callout on
@@ -633,7 +669,7 @@ function ChartCard({
   return (
     <Card className="min-w-0">
       <CardHeader>
-        <CardTitle>{name}</CardTitle>
+        <CardTitle title={name}>{name}</CardTitle>
         <CardDescription>
           {subtitle ? `${subtitle} · ` : ""}
           {chart.series.length - hidden.size} Data Ditampilkan
@@ -664,7 +700,15 @@ function ChartCard({
                     y1="16"
                     y2="16"
                   />
-                  <circle cx="48" cy="16" fill="var(--destructive)" r="4" />
+                  <rect
+                    fill="var(--destructive)"
+                    height="8"
+                    stroke="var(--ink)"
+                    strokeWidth="2"
+                    width="8"
+                    x="44"
+                    y="12"
+                  />
                 </svg>
                 {fullyDown ? (
                   <>
@@ -684,83 +728,71 @@ function ChartCard({
                   data={data}
                   margin={{ top: 34, right: 16, left: 0, bottom: 4 }}
                 >
-                  <CartesianGrid stroke="var(--border)" vertical />
+                  {/* Paper grid: dashed ink instead of a smooth hairline, so
+                      the plot reads as graph paper under flat neon lines. */}
+                  <CartesianGrid
+                    stroke="var(--ink)"
+                    strokeDasharray="3 6"
+                    strokeOpacity={0.16}
+                    vertical
+                  />
                   {/* Outage bands sit under the lines: a shaded span reads as
                       "device did not answer" at a glance, where a zero line
                       would read as real traffic. Top of the plot so the band
                       never hides a series behind it. */}
                   {down?.map((span) => (
                     <ReferenceArea
-                      fill="var(--destructive)"
-                      fillOpacity={0.08}
+                      fill={outageFill}
                       ifOverflow="hidden"
                       key={`down-${span.from}`}
                       stroke="var(--destructive)"
-                      strokeOpacity={0.25}
+                      strokeOpacity={0.4}
                       x1={span.from}
                       x2={span.to}
                       yAxisId="rate"
                     />
                   ))}
                   <XAxis
+                    axisLine={{ stroke: "var(--ink)", strokeWidth: 2 }}
                     dataKey="timestamp"
                     domain={["dataMin", "dataMax"]}
                     minTickGap={24}
-                    tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                    tick={tickStyle}
                     tickFormatter={formatTick}
-                    tickLine={false}
+                    tickLine={{ stroke: "var(--ink)", strokeOpacity: 0.5 }}
+                    tickSize={4}
                     type="number"
                   />
                   <YAxis
+                    axisLine={{ stroke: "var(--ink)", strokeWidth: 2 }}
                     domain={[0, "auto"]}
-                    tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                    tick={tickStyle}
                     tickCount={5}
                     tickFormatter={(value) =>
                       rateUnit === "dBm"
                         ? formatValue(-Number(value))
                         : formatValue(Number(value), rateUnit)
                     }
-                    tickLine={false}
+                    tickLine={{ stroke: "var(--ink)", strokeOpacity: 0.5 }}
+                    tickSize={4}
                     width={56}
                     yAxisId="rate"
-                  >
-                    {rateUnit && (
-                      <Label
-                        angle={-90}
-                        position="insideLeft"
-                        style={{
-                          fill: "var(--muted-foreground)",
-                          fontSize: 11,
-                          textAnchor: "middle",
-                        }}
-                        value={rateUnit}
-                      />
-                    )}
-                  </YAxis>
+                  />
                   {hasCount && (
                     <YAxis
+                      axisLine={{ stroke: "var(--ink)", strokeWidth: 2 }}
                       domain={[0, "auto"]}
                       orientation="right"
-                      tick={{ fill: "var(--muted-foreground)", fontSize: 11 }}
+                      tick={tickStyle}
                       tickCount={5}
                       tickFormatter={(value) =>
                         formatValue(Number(value), rateUnit)
                       }
-                      tickLine={false}
+                      tickLine={{ stroke: "var(--ink)", strokeOpacity: 0.5 }}
+                      tickSize={4}
                       width={48}
                       yAxisId="count"
-                    >
-                      <Label
-                        angle={90}
-                        position="insideRight"
-                        style={{
-                          fill: "var(--muted-foreground)",
-                          fontSize: 11,
-                          textAnchor: "middle",
-                        }}
-                        value="/s"
-                      />
-                    </YAxis>
+                    />
                   )}
                   <Tooltip
                     content={
@@ -770,8 +802,9 @@ function ChartCard({
                       />
                     }
                     cursor={{
-                      stroke: "var(--muted-foreground)",
+                      stroke: "var(--ink)",
                       strokeDasharray: "4 4",
+                      strokeWidth: 2,
                     }}
                     filterNull={false}
                     isAnimationActive={false}
@@ -783,7 +816,15 @@ function ChartCard({
                     const color = seriesColor(series.metric)
                     return (
                       <Line
-                        activeDot={{ r: 5, strokeWidth: 2, fill: color }}
+                        // A square handle with an ink outline, the same shape
+                        // language as the checkbox and status pills.
+                        activeDot={{
+                          fill: color,
+                          r: 5,
+                          stroke: "var(--ink)",
+                          strokeWidth: 2,
+                          symbol: "square",
+                        }}
                         // Entrance: staggered 45ms per series (capped) with the
                         // same decelerate curve as the bar-grow token, so every
                         // chart in the grid shares one motion rhythm. Leaving
@@ -799,7 +840,9 @@ function ChartCard({
                         key={series.key}
                         name={series.label}
                         stroke={color}
-                        strokeWidth={2}
+                        strokeLinecap="square"
+                        strokeLinejoin="miter"
+                        strokeWidth={3}
                         type="linear"
                         yAxisId={series.axis}
                       />
@@ -807,22 +850,42 @@ function ChartCard({
                   })}
                   {peak && !hidden.has(peak.key) && (
                     <ReferenceDot
-                      fill="var(--foreground)"
+                      fill="var(--primary)"
                       ifOverflow="extendDomain"
-                      r={2.5}
-                      stroke="var(--background)"
-                      strokeWidth={1.5}
+                      r={4}
+                      // Peak marker in the ink frame language: flat primary
+                      // square, heavy ink outline, no soft halo.
+                      shape={(props) => (
+                        <rect
+                          fill="var(--primary)"
+                          height={8}
+                          stroke="var(--ink)"
+                          strokeWidth={2}
+                          width={8}
+                          x={(props.cx ?? 0) - 4}
+                          y={(props.cy ?? 0) - 4}
+                        />
+                      )}
                       x={peak.timestamp}
                       y={peak.value}
                       yAxisId={peak.axis}
                     >
                       <Label
+                        // The callout is a sticker: mono, bold, on a solid
+                        // primary chip so it reads over grid and lines alike.
+                        background={{
+                          fill: "var(--primary)",
+                          padding: { x: 4, y: 2 },
+                          stroke: "var(--ink)",
+                          strokeWidth: 1,
+                        }}
                         offset={16}
                         position="top"
                         style={{
-                          fill: "var(--muted-foreground)",
+                          fill: "var(--primary-foreground)",
+                          fontFamily: "var(--font-mono)",
                           fontSize: 10,
-                          fontWeight: 600,
+                          fontWeight: 700,
                           textAnchor: peakAnchor(first, last, peak.timestamp),
                         }}
                         value={`Max ${
@@ -841,8 +904,18 @@ function ChartCard({
           </div>
           </div>
         </div>
-        {(chart.series.length > 1 || visibleStats.length > 0) && (
-          <div className="border-t px-3 py-2.5 sm:px-4">
+        {(chart.series.length > 1 ||
+          visibleStats.length > 0 ||
+          unitList.length > 0) && (
+          <div className="border-t-2 border-border bg-muted/50 px-3 py-2.5 sm:px-4">
+            {unitList.length > 0 && (
+              <p className="mb-2 flex flex-wrap items-center gap-1.5 font-mono text-xs">
+                <span className="inline-flex min-h-6 items-center border-2 border-border bg-primary px-2 font-bold text-primary-foreground">
+                  Satuan
+                </span>
+                <span className="font-semibold">{unitList.join(" · ")}</span>
+              </p>
+            )}
             {chart.series.length > 1 && (
             <div className="flex flex-wrap gap-x-5 gap-y-2">
               {chart.series.map((series) => {
@@ -851,7 +924,7 @@ function ChartCard({
                 return (
                   <button
                     aria-pressed={!off}
-                    className={`inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-md px-1 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${off ? "text-muted-foreground hover:bg-muted" : "hover:bg-muted"}`}
+                    className={`inline-flex min-h-8 max-w-full items-center gap-1.5 px-1 font-mono text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${off ? "text-muted-foreground hover:bg-muted" : "font-semibold hover:bg-muted"}`}
                     key={series.key}
                     onClick={() => toggle(series.key)}
                     title={series.label}
@@ -859,7 +932,7 @@ function ChartCard({
                   >
                     <span
                       aria-hidden="true"
-                      className={`grid size-4 shrink-0 place-items-center rounded-[3px] border ${off ? "border-border bg-background" : "border-primary bg-primary text-primary-foreground"}`}
+                      className={`grid size-4 shrink-0 place-items-center border-2 ${off ? "border-border bg-background" : "border-border bg-primary text-primary-foreground"}`}
                     >
                       {!off && (
                         <svg className="size-3" viewBox="0 0 16 16" fill="none">
@@ -883,7 +956,7 @@ function ChartCard({
             </div>
             )}
             {visibleStats.length > 0 && (
-              <dl className="mt-2 grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-x-4 border-t pt-2 text-xs">
+              <dl className="mt-2 grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-x-4 border-t-2 border-border pt-2 text-xs">
                 <div className="contents">
                   <span aria-hidden="true" />
                   <span className="text-right font-medium text-muted-foreground">
@@ -923,14 +996,14 @@ function ChartCard({
             {chart.series.length > 1 && (
             <div className="mt-2 flex justify-end gap-3 text-xs">
               <button
-                className="font-medium text-primary underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
+                className="min-h-6 py-1 font-mono font-bold text-foreground underline decoration-2 underline-offset-2 hover:bg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 onClick={() => setHidden(new Set())}
                 type="button"
               >
                 Tampilkan semua
               </button>
               <button
-                className="font-medium text-primary underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
+                className="min-h-6 py-1 font-mono font-bold text-foreground underline decoration-2 underline-offset-2 hover:bg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 onClick={() =>
                   setHidden(new Set(chart.series.map((series) => series.key)))
                 }

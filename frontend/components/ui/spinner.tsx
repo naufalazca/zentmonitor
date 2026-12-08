@@ -22,7 +22,7 @@ export function LoadingState({
     <div
       aria-busy="true"
       className={cn(
-        "flex flex-col items-center justify-center gap-3 rounded-xl border border-border bg-card p-10 text-sm text-muted-foreground shadow-sm",
+        "flex flex-col items-center justify-center gap-3 rounded-none border-2 border-border bg-card p-10 font-mono text-sm text-muted-foreground shadow-brutal",
         className
       )}
       role="status"

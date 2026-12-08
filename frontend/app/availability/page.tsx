@@ -147,12 +147,12 @@ function StatTile({
 }) {
   return (
     <div
-      className={`relative animate-in overflow-hidden rounded-xl border border-border bg-card p-4 duration-500 fill-mode-both fade-in slide-in-from-bottom-3 ${EASE_OUT}`}
+      className={`relative animate-in overflow-hidden border-2 border-border bg-card shadow-brutal p-4 duration-500 fill-mode-both fade-in slide-in-from-bottom-3 ${EASE_OUT}`}
       style={{ animationDelay: `${delay}ms` }}
     >
       <span
         aria-hidden="true"
-        className={`absolute inset-x-0 top-0 h-px ${accent}`}
+        className={`absolute inset-x-0 top-0 h-1.5 ${accent}`}
       />
       <div className="flex items-center justify-between gap-2">
         <p className="font-mono text-[11px] tracking-widest text-muted-foreground uppercase">
@@ -162,7 +162,7 @@ function StatTile({
           {icon}
         </span>
       </div>
-      <p className="mt-2 font-mono text-2xl font-semibold tracking-tight tabular-nums">
+      <p className="mt-2 font-heading text-3xl leading-none tracking-tight tabular-nums">
         {children}
       </p>
       {hint ? (
@@ -200,7 +200,7 @@ function OutageList({
   // duplication. This section is only today's individual down spans.
   if (down.length === 0) return null
   return (
-    <div className="mt-3 border-t border-border/60 pt-3">
+    <div className="mt-3 border-t-2 border-border pt-3">
       <ul className="space-y-1.5">
         {down.map((segment, index) => (
           <SegmentRow
@@ -232,10 +232,10 @@ function DeviceCard({
   const tone = toneOf(row.current_status)
   return (
     <li
-      className={`group relative rounded-xl border bg-card px-4 py-3.5 transition-[border-color,box-shadow] duration-300 ${EASE_OUT} hover:shadow-lg ${
+      className={`group relative border-2 bg-card px-4 py-3.5 shadow-brutal transition-[transform,box-shadow] duration-150 hover:-translate-y-0.5 ${
         tone === "down"
-          ? "border-destructive/30 hover:border-destructive/50 hover:shadow-destructive/10"
-          : "border-border hover:border-primary/40 hover:shadow-primary/10"
+          ? "border-destructive"
+          : "border-border"
       } ${cardEntrance}`}
       style={{ animationDelay: `${Math.min(index * 40, 320)}ms` }}
     >
@@ -249,13 +249,13 @@ function DeviceCard({
               />
               <span
                 aria-hidden="true"
-                className={`relative inline-flex size-2.5 rounded-full ${toneDot.down}`}
+                className={`relative inline-flex size-2.5 rounded-none ${toneDot.down}`}
               />
             </span>
           ) : (
             <span
               aria-hidden="true"
-              className={`size-2.5 shrink-0 rounded-full ${toneDot[tone]}`}
+              className={`size-2.5 shrink-0 rounded-none ${toneDot[tone]}`}
             />
           )}
           <div className="min-w-0">
@@ -301,7 +301,7 @@ function DeviceCard({
           ) : (
             <>
               <p
-                className={`font-mono text-xl leading-none font-semibold tabular-nums ${toneText[tone]}`}
+                className={`font-heading text-2xl leading-none tabular-nums ${toneText[tone]}`}
               >
                 {row.uptime_pct === null ? (
                   "—"
@@ -440,7 +440,7 @@ function AvailabilityContent() {
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {[0, 1, 2, 3].map((i) => (
               <div
-                className="h-[92px] animate-pulse rounded-xl border border-border bg-card/50"
+                className="h-[92px] animate-pulse border-2 border-border bg-card shadow-brutal/50"
                 key={i}
               />
             ))}
@@ -448,7 +448,7 @@ function AvailabilityContent() {
           <div className="space-y-3">
             {[0, 1, 2, 3, 4, 5].map((i) => (
               <div
-                className="h-32 animate-pulse rounded-xl border border-border bg-card/50"
+                className="h-32 animate-pulse border-2 border-border bg-card shadow-brutal/50"
                 key={i}
               />
             ))}
@@ -457,7 +457,7 @@ function AvailabilityContent() {
         </div>
       ) : devices.length === 0 ? (
         <div
-          className={`mx-auto w-full max-w-6xl rounded-xl border border-dashed border-border bg-card/50 p-10 text-center ${cardEntrance}`}
+          className={`mx-auto w-full max-w-6xl rounded-none border-2 border-dashed border-border bg-card p-10 text-center ${cardEntrance}`}
         >
           <Server
             aria-hidden="true"

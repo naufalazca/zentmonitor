@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { RefreshCw } from "lucide-react"
+import { RefreshCw, Clock3 } from "lucide-react"
 
 import {
   fetchAvailableMetrics,
@@ -15,13 +15,6 @@ import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { LoadingText } from "@/components/ui/spinner"
 import { Checkbox } from "@/components/ui/checkbox"
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 
 import { Card, StatCard, statCardGrid, StatusPills } from "./card"
 import {
@@ -389,48 +382,72 @@ export function Graph() {
   const controls = (
     <Card className="p-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div className="grid max-w-xl flex-1 gap-2 text-sm font-medium">
-          <span id="graph-device-label">Device</span>
-          <Select
-            value={targetId}
-            onValueChange={(value) => {
-              const next = value ?? ""
-              targetIdRef.current = next
-              setTargetId(next)
-              interfacesTouched.current = false
-              setSelectedInterfaces([])
-              void load("device")
-            }}
-          >
-            <SelectTrigger
-              className="min-h-11 w-full"
-              aria-labelledby="graph-device-label"
-            >
-              <SelectValue>
-                {devices.find((device) => device.id === targetId)?.name ??
-                  "Pilih device"}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {devices.map((device) => (
-                <SelectItem key={device.id} value={device.id}>
+        <fieldset className="min-w-0 flex-1 text-sm font-medium">
+          <legend id="graph-device-label">Device</legend>
+          {/* Native radios keep arrow-key selection and one tab stop for free;
+              the pills are only the visual skin. Status dot is mirrored by
+              sr-only text so colour never carries state alone. */}
+          <div className="mt-2 flex flex-wrap gap-2">
+            {devices.map((device) => {
+              const active = device.id === targetId
+              return (
+                <label
+                  className={`inline-flex min-h-11 cursor-pointer items-center gap-2 border-2 border-border px-3.5 text-sm font-semibold transition-colors duration-100 select-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:outline-none ${
+                    active
+                      ? "bg-primary text-primary-foreground shadow-brutal-sm"
+                      : "bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
+                  }`}
+                  key={device.id}
+                >
+                  <input
+                    checked={active}
+                    className="sr-only"
+                    name="graph-device"
+                    onChange={() => {
+                      targetIdRef.current = device.id
+                      setTargetId(device.id)
+                      interfacesTouched.current = false
+                      setSelectedInterfaces([])
+                      void load("device")
+                    }}
+                    type="radio"
+                    value={device.id}
+                  />
+                  <span
+                    aria-hidden="true"
+                    className={`size-2 shrink-0 rounded-none ${
+                      device.status === "up"
+                        ? "bg-success"
+                        : device.status === "down"
+                          ? "bg-destructive"
+                          : "bg-muted-foreground/40"
+                    }`}
+                  />
                   {device.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+                  <span className="sr-only">
+                    ,{" "}
+                    {device.status === "up"
+                      ? "Online"
+                      : device.status === "down"
+                        ? "Offline"
+                        : "Tidak diketahui"}
+                  </span>
+                </label>
+              )
+            })}
+          </div>
+        </fieldset>
       </div>
       <div className="mt-5">
         {availableGroups.some(({ group }) => group === "olt") && (
-          <div className="mt-4 border-t pt-4">
+          <div className="mt-4 border-t-2 border-border pt-4">
             <label
               className="grid gap-2 text-sm font-medium"
               htmlFor="onu-search"
             >
               Cari ONU
               <input
-                className="min-h-11 rounded-lg border border-transparent bg-input/50 px-3.5 py-2 text-sm font-normal transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none"
+                className="min-h-11 w-full border-2 border-border bg-card px-3.5 py-2 text-sm transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none"
                 id="onu-search"
                 placeholder="Filter RX Power berdasarkan nama ONU"
                 type="search"
@@ -441,8 +458,13 @@ export function Graph() {
           </div>
         )}
         {availableGroups.some(({ group }) => group === "interfaces") && (
-          <div className="mt-4 border-t pt-4">
-              <p className="text-sm font-medium">Interface ditampilkan</p>
+          <div className="mt-4 border-t-2 border-border pt-4">
+              <div className="flex items-center gap-2">
+                <p className="text-sm font-medium">Interface ditampilkan</p>
+                <span className="rounded-none border-2 border-border bg-muted px-2 py-0.5 font-mono text-[10px] text-muted-foreground tabular-nums">
+                  {selectedInterfaces.length}/{interfaces.length}
+                </span>
+              </div>
               <div className="mt-3 flex flex-wrap gap-2">
                 {interfaces.map(([id, label]) => {
                   const active = selectedInterfaces.includes(id)
@@ -452,7 +474,7 @@ export function Graph() {
                   // of cards for the same interfaces only repeated them.
                   return (
                     <label
-                      className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm transition-colors select-none focus-within:ring-2 focus-within:ring-ring focus-within:outline-none ${active ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted"}`}
+                      className={`inline-flex min-h-11 cursor-pointer items-center gap-2 border-2 border-border px-3.5 text-sm font-semibold transition-colors duration-100 select-none focus-within:ring-2 focus-within:ring-ring focus-within:outline-none ${active ? "bg-primary text-primary-foreground shadow-brutal-sm" : "bg-card text-muted-foreground hover:bg-muted hover:text-foreground"}`}
                       key={id}
                     >
                       <Checkbox
@@ -469,17 +491,17 @@ export function Graph() {
                       {label}
                       {status ? (
                         <span
-                          className={`inline-flex items-center gap-1.5 text-xs font-medium ${status.up ? "text-success" : "text-destructive"}`}
+                          className={`inline-flex items-center gap-1.5 rounded-none border border-border px-1.5 py-0.5 text-[11px] font-semibold ${status.up ? "bg-success/15 text-success" : "bg-destructive/15 text-destructive"}`}
                         >
                           <span
                             aria-hidden="true"
-                            className="size-1.5 rounded-full bg-current"
+                            className="size-1.5 rounded-none bg-current"
                           />
                           {status.up ? "UP" : "DOWN"}
                         </span>
                       ) : null}
                       {speed ? (
-                        <span className="font-mono text-xs text-muted-foreground tabular-nums">
+                        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
                           {formatSpeed(speed.speed)}
                         </span>
                       ) : null}
@@ -490,8 +512,10 @@ export function Graph() {
             </div>
           )}
         {(hasReachable || healthStates.length > 0) && (
-          <div className="mt-4 border-t pt-4">
+          <div className="mt-4 border-t-2 border-border pt-4">
+            <p className="text-sm font-medium">Status</p>
             <StatusPills
+              className="mt-3"
               pills={[
                 ...healthStates.map(({ label, value, text }) => {
                   const ok = value === 1
@@ -517,7 +541,8 @@ export function Graph() {
               ]}
             />
             {stateFreshness && (
-              <p className="mt-2 text-xs text-muted-foreground">
+              <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
+                <Clock3 aria-hidden="true" className="size-3.5" />
                 {stateFreshness}
               </p>
             )}
@@ -578,7 +603,11 @@ export function Graph() {
     oltCards.length > 0 ? (
       <div className={statCardGrid}>
         {oltCards.map((card) => (
-          <StatCard key={card.label} label={card.label} value={card.value} />
+          <StatCard
+            key={card.label}
+            label={card.label}
+            value={card.value}
+          />
         ))}
       </div>
     ) : null
@@ -604,9 +633,9 @@ export function Graph() {
               valueClassName={pct >= 75 ? undefined : "text-success"}
             >
               <div className="mt-3">
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                <div className="h-2 w-full overflow-hidden border-2 border-border bg-muted">
                   <div
-                    className={`h-full rounded-full transition-[width] duration-500 ${
+                    className={`h-full transition-[width] duration-500 ${
                       pct >= 90
                         ? "bg-destructive"
                         : pct >= 75
@@ -630,10 +659,10 @@ export function Graph() {
     <section className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">
+          <h1 className="font-heading text-4xl leading-none uppercase tracking-tight">
             Sensor
           </h1>
-          <p className="mt-2 text-sm text-muted-foreground">
+          <p className="mt-3 font-mono text-xs text-muted-foreground">
             {selectedDevice
               ? `${selectedDevice.name} · ${availableGroups.length} grup sensor`
               : "Pilih device untuk melihat sensor."}

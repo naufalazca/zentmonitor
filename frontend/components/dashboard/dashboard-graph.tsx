@@ -579,7 +579,7 @@ export function DashboardGraph({
   const downOnly = !anyChart && views.some((view) => view.down)
 
   return (
-    <section className="rounded-xl border border-border bg-card p-6">
+    <section className="rounded-none border-2 border-border bg-card p-6 shadow-brutal">
       {editing && (configured.length > 0 || !devices.length) && (
         <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
           {configured.length > 0 && (
@@ -628,7 +628,7 @@ export function DashboardGraph({
                 <p className="flex items-center gap-2 text-sm font-medium text-destructive">
                   <span
                     aria-hidden="true"
-                    className="size-2 shrink-0 rounded-full bg-destructive"
+                    className="size-2 shrink-0 rounded-none bg-destructive"
                   />
                   Device down sepanjang rentang ini.
                 </p>
@@ -650,7 +650,7 @@ export function DashboardGraph({
               <p className="flex items-center gap-2 text-sm font-medium text-destructive">
                 <span
                   aria-hidden="true"
-                  className="size-2 shrink-0 rounded-full bg-destructive"
+                  className="size-2 shrink-0 rounded-none bg-destructive"
                 />
                 Device down sepanjang rentang ini — tidak ada sampel yang
                 dikirim.
@@ -738,7 +738,7 @@ export function DashboardGraph({
 
             return (
               <div
-                className="rounded-lg border border-border p-4"
+                className="border-2 border-border bg-background p-4"
                 key={entry.deviceId}
               >
                 <div className="flex items-center justify-between gap-2">
@@ -779,7 +779,7 @@ export function DashboardGraph({
                               const active = pendingMetrics.includes(metric.name)
                               return (
                                 <label
-                                  className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm transition-colors focus-within:ring-2 focus-within:ring-ring focus-within:outline-none ${active ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted"}`}
+                                  className={`inline-flex min-h-11 cursor-pointer items-center gap-2 border-2 px-3 text-sm font-medium transition-colors focus-within:ring-2 focus-within:ring-ring focus-within:outline-none ${active ? "border-border bg-primary text-primary-foreground shadow-brutal-sm" : "border-border bg-card hover:bg-muted"}`}
                                   key={metric.name}
                                 >
                                   <Checkbox
@@ -830,7 +830,7 @@ export function DashboardGraph({
                     <div className="mt-3 flex flex-wrap gap-2">
                       {view!.interfaceChoices.map((item) => (
                         <label
-                          className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border px-3 text-sm transition-colors focus-within:ring-2 focus-within:ring-ring focus-within:outline-none hover:bg-muted"
+                          className="inline-flex min-h-11 cursor-pointer items-center gap-2 border-2 border-border bg-card px-3 text-sm font-medium transition-colors focus-within:ring-2 focus-within:ring-ring focus-within:outline-none hover:bg-muted"
                           key={item.id}
                         >
                           <Checkbox
