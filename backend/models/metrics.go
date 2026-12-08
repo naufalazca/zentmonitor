@@ -755,6 +755,66 @@ type statusSpan struct {
 	end    time.Time
 }
 
+// availabilityGapFactor caps a single sample's claimed duration at twice its
+// polling cadence.
+//
+// maxCadenceFactor bounds how much coarser than the configured interval a
+// sample's own spacing may be before it stops counting as cadence at all.
+//
+// minRepeatedCadence is how many times a gap must occur before it is accepted
+// as a cadence: a real hole in the data is a one-off, a cadence repeats.
+const (
+	maxCadenceFactor   = 10
+	minRepeatedCadence = 3
+)
+
+// cadenceSet counts the gap between consecutive samples, bucketed to the
+// second (polling jitter is sub-second, exact nanoseconds never repeat).
+//
+// Target interval history is not stored, so a range that spans a cadence change
+// is judged entirely by the current interval: migration 00020 rewrote every
+// target from 300s to 60s, and every legacy sample then capped at 2x60s, which
+// collapsed fully-observed days to "unknown" (AJN ALALAK / AJN ANJIR measured
+// 40% coverage for 01-07 Dec 2026). Counting the gaps lets the walker use the
+// cadence the samples were actually written at, per pair, without turning a
+// real outage into uptime.
+func cadenceSet(samples []upSample, interval time.Duration) map[time.Duration]int {
+	set := make(map[time.Duration]int, 4)
+	if interval <= 0 {
+		return set
+	}
+	ceiling := maxCadenceFactor * interval
+	for i := 1; i < len(samples); i++ {
+		if d := samples[i].ts.Sub(samples[i-1].ts); d > 0 && d <= ceiling {
+			set[d.Round(time.Second)]++
+		}
+	}
+	return set
+}
+
+// sampleGap is how long sample i may claim: availabilityGapFactor times the
+// cadence it was written at, taking the coarser of its two neighbours when that
+// gap is a repeating cadence. Never below 2x the configured interval.
+func sampleGap(samples []upSample, i int, interval time.Duration, cadences map[time.Duration]int, fallback time.Duration) time.Duration {
+	best := interval
+	take := func(d time.Duration) {
+		d = d.Round(time.Second)
+		if d > best && cadences[d] >= minRepeatedCadence {
+			best = d
+		}
+	}
+	if i > 0 {
+		take(samples[i].ts.Sub(samples[i-1].ts))
+	}
+	if i+1 < len(samples) {
+		take(samples[i+1].ts.Sub(samples[i].ts))
+	}
+	if best <= 0 {
+		return fallback
+	}
+	return time.Duration(availabilityGapFactor) * best
+}
+
 // walkStatus walks the sample timeline and returns spans that exactly tile
 // [from,to). Every part not covered by a sample within 2x interval is unknown.
 func walkStatus(samples []upSample, from, to time.Time, interval time.Duration) []statusSpan {
@@ -764,7 +824,8 @@ func walkStatus(samples []upSample, from, to time.Time, interval time.Duration) 
 	if interval <= 0 {
 		interval = defaultAvailabilityInterval
 	}
-	maxGap := time.Duration(availabilityGapFactor) * interval
+	cadences := cadenceSet(samples, interval)
+	fallbackGap := time.Duration(availabilityGapFactor) * interval
 	var spans []statusSpan
 	cursor := from
 	for i, s := range samples {
@@ -783,7 +844,7 @@ func walkStatus(samples []upSample, from, to time.Time, interval time.Duration) 
 		if !start.Before(to) {
 			break
 		}
-		end := s.ts.Add(maxGap)
+		end := s.ts.Add(sampleGap(samples, i, interval, cadences, fallbackGap))
 		if end.After(to) {
 			end = to
 		}
