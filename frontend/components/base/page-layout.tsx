@@ -11,7 +11,7 @@ export function PageLayout({ children }: { children: React.ReactNode }) {
       <Header />
       <div className="flex">
         <Sidebar />
-        <main className="min-w-0 flex-1 px-6 py-8 sm:px-8 lg:px-10">
+        <main className="min-w-0 flex-1 px-4 py-8 sm:px-8 lg:px-10">
           <div className="mx-auto w-full max-w-[1600px] space-y-8">
             {children}
           </div>
@@ -40,8 +40,12 @@ export function PageHeader({
       )}
     >
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        <p className="mt-2 text-sm text-muted-foreground">{description}</p>
+        <h1 className="font-heading text-3xl leading-none uppercase tracking-tight">
+          {title}
+        </h1>
+        <p className="mt-2 font-mono text-xs text-muted-foreground">
+          {description}
+        </p>
       </div>
       {actions ? (
         <div className="flex flex-wrap items-center gap-2">{actions}</div>

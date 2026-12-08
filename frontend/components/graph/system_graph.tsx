@@ -136,29 +136,29 @@ export function SystemCardGrid({ cards }: { cards: SystemCard[] }) {
   if (!cards.length) return null
   return (
     <Card
-      className={`grid divide-y divide-border ${cols[cards.length] ?? ""} sm:divide-x sm:divide-y-0`}
+      className={`grid divide-y-2 divide-border ${cols[cards.length] ?? ""} sm:divide-x-2 sm:divide-y-0`}
     >
       {cards.map((card) => {
         const status = card.status ? statusLabels[card.status] : null
         return (
           <div className="flex flex-col gap-2 p-4" key={card.key}>
             <div className="flex items-center justify-between gap-2">
-              <p className="truncate text-xs font-medium text-muted-foreground">
+              <p className="truncate font-mono text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
                 {card.label}
               </p>
               {status && (
                 <span
-                  className={`shrink-0 text-xs font-semibold ${status.className}`}
+                  className={`shrink-0 border-2 border-current px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase ${status.className}`}
                 >
                   {status.text}
                 </span>
               )}
             </div>
-            <p className="font-mono text-2xl font-semibold tracking-tight tabular-nums">
+            <p className="font-heading text-3xl leading-none tabular-nums">
               {card.text}
             </p>
             {card.detail && (
-              <p className="text-xs text-muted-foreground tabular-nums">
+              <p className="font-mono text-[11px] text-muted-foreground tabular-nums">
                 {card.detail}
               </p>
             )}

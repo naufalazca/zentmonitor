@@ -32,18 +32,20 @@ const submenus = [
   { label: "Insiden", href: "/incidents", managerOnly: true },
 ]
 
+// Active nav items get the same ink frame + offset shadow as buttons, so
+// "where am I" reads like a pressed stamp rather than a tinted row.
 const itemBase =
-  "relative flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-[current=page]:bg-primary/10 aria-[current=page]:font-semibold aria-[current=page]:text-primary"
+  "relative flex min-h-11 items-center gap-3 rounded-none border-2 border-transparent px-3 text-sm font-semibold text-foreground transition-[background-color,border-color,box-shadow,transform] duration-100 hover:border-border hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-[current=page]:border-border aria-[current=page]:bg-primary aria-[current=page]:text-primary-foreground aria-[current=page]:shadow-brutal-sm"
 
 const subItemBase =
-  "relative flex min-h-10 items-center rounded-md px-3 text-sm font-medium text-foreground transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-[current=page]:bg-muted/70 aria-[current=page]:font-semibold aria-[current=page]:text-primary"
+  "relative flex min-h-10 items-center rounded-none border-2 border-transparent px-3 text-sm font-medium text-foreground transition-colors hover:border-border hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none aria-[current=page]:border-border aria-[current=page]:bg-card aria-[current=page]:font-semibold"
 
 const soonBadge =
-  "ml-auto rounded-full border border-border px-2 py-0.5 font-mono text-[10px] tracking-wide text-muted-foreground uppercase"
+  "ml-auto border-2 border-border bg-card px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-wide text-muted-foreground uppercase"
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
-    <p className="px-3 pb-2 font-mono text-[11px] font-semibold tracking-[0.16em] text-muted-foreground uppercase">
+    <p className="px-3 pb-2 font-mono text-[10px] font-bold tracking-[0.2em] text-muted-foreground uppercase">
       {children}
     </p>
   )
@@ -51,7 +53,7 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
 
 function SoonItem({ icon, label }: { icon: React.ReactNode; label: string }) {
   return (
-    <span className="flex min-h-11 items-center gap-3 rounded-lg px-3 text-sm text-muted-foreground">
+    <span className="flex min-h-11 items-center gap-3 px-3 text-sm text-muted-foreground">
       {icon}
       {label}
       <span className={soonBadge}>Segera</span>
@@ -89,7 +91,8 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
           className={cn(
             itemBase,
             "w-full",
-            deviceActive && "bg-primary/10 font-semibold text-primary"
+            deviceActive &&
+              "border-border bg-primary text-primary-foreground shadow-brutal-sm"
           )}
           onClick={() => setOpen((value) => !value)}
           type="button"
@@ -112,7 +115,7 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
           )}
           inert={!open}
         >
-          <div className="ml-5 overflow-hidden border-l border-border pl-3">
+          <div className="ml-5 overflow-hidden border-l-2 border-border pl-3">
             <div className="space-y-1.5 py-1">
             {submenus
               .filter((item) => !item.managerOnly || canManageIncidents)
@@ -129,7 +132,7 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
                   </Link>
                 ) : (
                   <span
-                    className="flex min-h-10 items-center justify-between rounded-md px-3 text-sm text-muted-foreground"
+                    className="flex min-h-10 items-center justify-between px-3 text-sm text-muted-foreground"
                     key={item.label}
                   >
                     {item.label}
@@ -177,7 +180,7 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
           </Link>
         ) : null}
 
-        <div className="my-4 border-t border-border" />
+        <div className="my-4 border-t-2 border-border" />
         <SectionLabel>Pemantauan</SectionLabel>
         {canManageUsers ? (
           <Link
@@ -211,7 +214,7 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
         />
       </div>
 
-      <div className="mt-auto border-t border-border pt-4">
+      <div className="mt-auto border-t-2 border-border pt-4">
         {canManageUsers ? (
           <Link
             aria-current={pathname === "/settings" ? "page" : undefined}
@@ -249,7 +252,7 @@ export function Sidebar({ className }: SidebarProps) {
     <>
       <aside
         className={cn(
-          "hidden sticky top-[72px] h-[calc(100svh-72px)] w-64 shrink-0 overflow-y-auto border-r border-sidebar-border bg-sidebar/80 backdrop-blur-xl md:block",
+          "hidden sticky top-[72px] h-[calc(100svh-72px)] w-64 shrink-0 overflow-y-auto border-r-2 border-sidebar-border bg-sidebar md:block",
           className
         )}
       >
@@ -260,7 +263,7 @@ export function Sidebar({ className }: SidebarProps) {
         aria-controls="mobile-sidebar"
         aria-expanded={mobileOpen}
         aria-label="Buka navigasi"
-        className="fixed top-1/2 left-0 z-40 flex -translate-y-1/2 flex-col items-center gap-1.5 rounded-r-lg border border-l-0 border-border bg-background py-3 pr-2 pl-1.5 font-mono text-[10px] font-medium tracking-wide text-muted-foreground uppercase shadow-sm transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:hidden"
+        className="fixed top-1/2 left-0 z-40 flex -translate-y-1/2 flex-col items-center gap-1.5 border-2 border-l-0 border-border bg-primary py-3 pr-2 pl-1.5 font-mono text-[10px] font-bold tracking-wide text-primary-foreground uppercase shadow-brutal-sm transition-colors hover:bg-[color-mix(in_oklch,var(--primary),white_12%)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:hidden"
         onClick={() => setMobileOpen(true)}
         type="button"
       >
@@ -277,14 +280,16 @@ export function Sidebar({ className }: SidebarProps) {
           />
           <aside
             aria-label="Navigasi utama"
-            className="animate-[sidebar-in_0.3s_cubic-bezier(0.16,1,0.3,1)_both] absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r border-sidebar-border bg-sidebar shadow-xl"
+            className="animate-[sidebar-in_0.3s_cubic-bezier(0.16,1,0.3,1)_both] absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r-2 border-sidebar-border bg-sidebar shadow-brutal-lg"
             id="mobile-sidebar"
           >
-            <div className="flex items-center justify-between border-b border-border px-6 py-4">
-              <p className="font-mono text-sm font-semibold">Navigasi</p>
+            <div className="flex items-center justify-between border-b-2 border-border px-6 py-4">
+              <p className="font-heading text-base uppercase tracking-tight">
+                Navigasi
+              </p>
               <button
                 aria-label="Tutup navigasi"
-                className="flex size-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="flex size-9 items-center justify-center border-2 border-border bg-card text-foreground shadow-brutal-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                 onClick={() => setMobileOpen(false)}
                 type="button"
               >

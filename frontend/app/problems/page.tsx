@@ -104,7 +104,7 @@ function ProblemRow({ problem }: { problem: Problem }) {
     <li>
       <button
         aria-expanded={open}
-        className="flex w-full items-start gap-3 px-5 py-4 text-left transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+        className="flex w-full items-start gap-3 px-5 py-4 text-left transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
         onClick={() => setOpen((value) => !value)}
         type="button"
       >
@@ -141,7 +141,7 @@ function ProblemRow({ problem }: { problem: Problem }) {
         </div>
       </button>
       {open && (
-        <div className="border-t border-border bg-muted/30 px-5 py-4 pl-12">
+        <div className="border-t-2 border-border bg-muted px-5 py-4 pl-12">
           <dl className="grid gap-3 text-sm sm:grid-cols-2">
             <div>
               <dt className="font-mono text-[11px] tracking-wide text-muted-foreground uppercase">
@@ -164,7 +164,7 @@ function ProblemRow({ problem }: { problem: Problem }) {
                 Detail
               </dt>
               <dd className="mt-1">
-                <pre className="max-h-64 overflow-auto rounded-md border border-border bg-card p-3 font-mono text-xs break-words whitespace-pre-wrap">
+                <pre className="max-h-64 overflow-auto rounded-none border-2 border-border bg-card p-3 font-mono text-xs break-words whitespace-pre-wrap">
                   {problem.detail || problem.message}
                 </pre>
               </dd>
@@ -237,7 +237,7 @@ function ProblemsContent() {
   if (session && !canView) {
     return (
       <PageLayout>
-        <div className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
+        <div className="border-2 border-border bg-card shadow-brutal p-8 text-center text-sm text-muted-foreground">
           Hanya manager dan superadmin yang dapat melihat log masalah.
         </div>
       </PageLayout>
@@ -272,7 +272,7 @@ function ProblemsContent() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
           aria-label="Sumber masalah"
-          className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-muted/40 p-1"
+          className="inline-flex items-center gap-1 border-2 border-border bg-card p-1 shadow-brutal-sm"
           role="tablist"
         >
           {sourceTabs.map((tab) => {
@@ -289,10 +289,10 @@ function ProblemsContent() {
               <button
                 aria-selected={active}
                 className={cn(
-                  "flex h-7 items-center gap-1.5 rounded-full px-3 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                  "flex h-7 items-center gap-1.5 border-2 border-transparent px-3 font-mono text-xs font-bold uppercase transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
                   active
-                    ? "bg-background text-foreground shadow-sm"
-                    : "text-muted-foreground hover:text-foreground"
+                    ? "border-border bg-primary text-primary-foreground shadow-brutal-sm"
+                    : "text-muted-foreground hover:border-border hover:text-foreground"
                 )}
                 key={tab.value || "all"}
                 onClick={() => {
@@ -360,7 +360,7 @@ function ProblemsContent() {
       {loading && !page ? (
         <LoadingState label="Memuat log masalah…" />
       ) : items.length === 0 ? (
-        <div className="flex flex-col items-center rounded-xl border border-dashed border-border bg-card/50 px-6 py-12 text-center">
+        <div className="flex flex-col items-center rounded-none border-2 border-dashed border-border bg-card px-6 py-12 text-center">
           <CheckCircle2
             aria-hidden="true"
             className="size-6 text-success"
@@ -373,8 +373,8 @@ function ProblemsContent() {
           </p>
         </div>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-border bg-card shadow-sm">
-          <ul className="divide-y divide-border text-sm">
+        <div className="overflow-hidden border-2 border-border bg-card shadow-brutal">
+          <ul className="divide-y-2 divide-border text-sm">
             {items.map((problem) => (
               <ProblemRow key={problem.id} problem={problem} />
             ))}

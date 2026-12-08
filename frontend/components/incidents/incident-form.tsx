@@ -130,7 +130,7 @@ export function IncidentForm({
   )
 
   return (
-    <div className="space-y-3 rounded-lg border border-border/60 p-3">
+    <div className="space-y-3 rounded-none border-2 border-border p-3">
       {devices ? (
         <label className="block text-[11px] text-muted-foreground">
           Device
@@ -184,7 +184,7 @@ export function IncidentForm({
       <label className="block text-[11px] text-muted-foreground">
         RFO
         <textarea
-          className="mt-1 min-h-16 w-full resize-y rounded-lg border border-border bg-input px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30"
+          className="mt-1 min-h-16 w-full resize-y rounded-none border-2 border-border bg-card px-3 py-2 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30"
           placeholder="Penyebab gangguan…"
           value={draft.rfo}
           onChange={(event) => setDraft({ ...draft, rfo: event.target.value })}

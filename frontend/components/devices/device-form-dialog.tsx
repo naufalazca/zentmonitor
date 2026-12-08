@@ -392,7 +392,7 @@ export function DeviceFormDialog({
               </div>
             </div>
             {device && (device.ip_asn || device.as_name || device.country) ? (
-              <div className="rounded-lg border border-border bg-card/50 px-3 py-2 text-sm">
+              <div className="border-2 border-border bg-card px-3 py-2 text-sm">
                 <p className="text-xs text-muted-foreground">Pemilik IP</p>
                 <p>
                   {[device.ip_asn, device.as_name]
@@ -487,7 +487,7 @@ export function DeviceFormDialog({
                     />
                   </div>
                 </div>
-                <div className="rounded-lg border border-border bg-card/50 p-3">
+                <div className="border-2 border-border bg-card p-3">
                   <div className="flex items-center justify-between gap-3">
                     <div>
                       <Label>Penemuan SNMP</Label>
@@ -524,7 +524,7 @@ export function DeviceFormDialog({
                 </div>
                 <div className="grid gap-2">
                   <Label>Grup</Label>
-                  <div className="grid grid-cols-2 gap-x-3 gap-y-2 rounded-lg border border-border bg-card/50 p-3 sm:grid-cols-3">
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-2 border-2 border-border bg-card p-3 sm:grid-cols-3">
                     {groups.map((group) => (
                       <label
                         className="flex items-center gap-2 text-sm capitalize"
@@ -578,7 +578,7 @@ export function DeviceFormDialog({
                     ) : null}
                   </div>
                   {discoveredInterfaces.length ? (
-                    <div className="grid max-h-48 gap-x-3 gap-y-2 overflow-y-auto rounded-lg border border-border bg-card/50 p-3 sm:grid-cols-2">
+                    <div className="grid max-h-48 gap-x-3 gap-y-2 overflow-y-auto border-2 border-border bg-card p-3 sm:grid-cols-2">
                       {discoveredInterfaces.map((item) => (
                         <label
                           className="flex items-center gap-2 text-sm"
@@ -605,7 +605,7 @@ export function DeviceFormDialog({
                       ))}
                     </div>
                   ) : (
-                    <p className="rounded-lg border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
+                    <p className="rounded-none border-2 border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
                       Klik Temukan untuk memuat daftar interface perangkat.
                     </p>
                   )}
@@ -708,7 +708,7 @@ export function DeviceFormDialog({
                 />
               </div>
             </div>
-            <label className="flex items-center justify-between rounded-lg border border-border bg-card/50 px-3 py-2.5 text-sm">
+            <label className="flex items-center justify-between border-2 border-border bg-card px-3 py-2.5 text-sm">
               <span className="font-medium">Aktif</span>
               <Switch
                 checked={form.enabled}
@@ -717,12 +717,12 @@ export function DeviceFormDialog({
             </label>
           </section>
           {warning ? (
-            <p className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning">
+            <p className="rounded-none border-2 border-warning bg-warning/10 px-3 py-2 text-sm text-warning">
               {warning}
             </p>
           ) : null}
           {pendingRemoval ? (
-            <div className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-3 text-sm">
+            <div className="rounded-none border-2 border-destructive bg-destructive/10 px-3 py-3 text-sm">
               <p className="font-medium text-destructive">
                 Hentikan polling &amp; hapus metrics interface ini?
               </p>
@@ -763,14 +763,14 @@ export function DeviceFormDialog({
           ) : null}
           {error ? (
             <p
-              className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive"
+              className="rounded-none border-2 border-destructive bg-destructive/10 px-3 py-2 text-sm text-destructive"
               role="alert"
             >
               {error}
             </p>
           ) : null}
         </div>
-        <DialogFooter className="border-t border-border/60 px-6 py-4">
+        <DialogFooter className="border-t-2 border-border px-6 py-4">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Batal
           </Button>

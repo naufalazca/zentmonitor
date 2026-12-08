@@ -415,13 +415,13 @@ function ChartTooltip({
   )
   return (
     <div
-      className="rounded-[10px] glass px-2.5 py-2 text-xs text-popover-foreground shadow-lg"
+      className="border-2 border-border bg-popover px-2.5 py-2 font-mono text-xs text-popover-foreground shadow-brutal"
       style={{
         maxWidth: "min(280px, calc(100vw - 48px))",
         overflowWrap: "anywhere",
       }}
     >
-      <p className="mb-0.5 font-semibold text-muted-foreground">
+      <p className="mb-1 border-b-2 border-border pb-1 font-bold text-muted-foreground">
         {formatLabel(Number(label))}
       </p>
       {rows.length === 0 ? (
@@ -435,7 +435,7 @@ function ChartTooltip({
             <span className="flex min-w-0 items-center gap-1.5">
               <span
                 aria-hidden="true"
-                className="size-2 shrink-0 rounded-full"
+                className="size-2 shrink-0 border border-border"
                 style={{ backgroundColor: item.color }}
               />
               <span className="truncate">{item.name}</span>
@@ -456,7 +456,13 @@ function ChartTooltip({
 function SeriesSwatch({ color, muted }: { color: string; muted: boolean }) {
   return (
     <svg aria-hidden="true" className="h-2 w-5 shrink-0" viewBox="0 0 20 8">
-      <circle cx="10" cy="4" r="3.5" fill={muted ? "var(--muted-foreground)" : color} />
+      <rect
+        fill={muted ? "var(--muted-foreground)" : color}
+        height="7"
+        width="18"
+        x="1"
+        y="0.5"
+      />
     </svg>
   )
 }
@@ -684,7 +690,11 @@ function ChartCard({
                   data={data}
                   margin={{ top: 34, right: 16, left: 0, bottom: 4 }}
                 >
-                  <CartesianGrid stroke="var(--border)" vertical />
+                  <CartesianGrid
+                    stroke="var(--ink)"
+                    strokeOpacity={0.18}
+                    vertical
+                  />
                   {/* Outage bands sit under the lines: a shaded span reads as
                       "device did not answer" at a glance, where a zero line
                       would read as real traffic. Top of the plot so the band
@@ -770,8 +780,9 @@ function ChartCard({
                       />
                     }
                     cursor={{
-                      stroke: "var(--muted-foreground)",
-                      strokeDasharray: "4 4",
+                      stroke: "var(--foreground)",
+                      strokeOpacity: 0.6,
+                      strokeWidth: 1.5,
                     }}
                     filterNull={false}
                     isAnimationActive={false}
@@ -799,7 +810,7 @@ function ChartCard({
                         key={series.key}
                         name={series.label}
                         stroke={color}
-                        strokeWidth={2}
+                        strokeWidth={2.5}
                         type="linear"
                         yAxisId={series.axis}
                       />
@@ -842,7 +853,7 @@ function ChartCard({
           </div>
         </div>
         {(chart.series.length > 1 || visibleStats.length > 0) && (
-          <div className="border-t px-3 py-2.5 sm:px-4">
+          <div className="border-t-2 border-border bg-muted/50 px-3 py-2.5 sm:px-4">
             {chart.series.length > 1 && (
             <div className="flex flex-wrap gap-x-5 gap-y-2">
               {chart.series.map((series) => {
@@ -851,7 +862,7 @@ function ChartCard({
                 return (
                   <button
                     aria-pressed={!off}
-                    className={`inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-md px-1 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${off ? "text-muted-foreground hover:bg-muted" : "hover:bg-muted"}`}
+                    className={`inline-flex min-h-8 max-w-full items-center gap-1.5 px-1 font-mono text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${off ? "text-muted-foreground hover:bg-muted" : "font-semibold hover:bg-muted"}`}
                     key={series.key}
                     onClick={() => toggle(series.key)}
                     title={series.label}
@@ -859,7 +870,7 @@ function ChartCard({
                   >
                     <span
                       aria-hidden="true"
-                      className={`grid size-4 shrink-0 place-items-center rounded-[3px] border ${off ? "border-border bg-background" : "border-primary bg-primary text-primary-foreground"}`}
+                      className={`grid size-4 shrink-0 place-items-center border-2 ${off ? "border-border bg-background" : "border-border bg-primary text-primary-foreground"}`}
                     >
                       {!off && (
                         <svg className="size-3" viewBox="0 0 16 16" fill="none">
@@ -883,7 +894,7 @@ function ChartCard({
             </div>
             )}
             {visibleStats.length > 0 && (
-              <dl className="mt-2 grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-x-4 border-t pt-2 text-xs">
+              <dl className="mt-2 grid grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-x-4 border-t-2 border-border pt-2 text-xs">
                 <div className="contents">
                   <span aria-hidden="true" />
                   <span className="text-right font-medium text-muted-foreground">
@@ -923,14 +934,14 @@ function ChartCard({
             {chart.series.length > 1 && (
             <div className="mt-2 flex justify-end gap-3 text-xs">
               <button
-                className="min-h-6 py-1 font-medium text-primary underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
+                className="min-h-6 py-1 font-mono font-bold text-foreground underline decoration-2 underline-offset-2 hover:bg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 onClick={() => setHidden(new Set())}
                 type="button"
               >
                 Tampilkan semua
               </button>
               <button
-                className="min-h-6 py-1 font-medium text-primary underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-none"
+                className="min-h-6 py-1 font-mono font-bold text-foreground underline decoration-2 underline-offset-2 hover:bg-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 onClick={() =>
                   setHidden(new Set(chart.series.map((series) => series.key)))
                 }

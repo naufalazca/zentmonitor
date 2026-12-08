@@ -58,14 +58,14 @@ export function MetricRangeControls({
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <div className="inline-flex items-center gap-1 rounded-full border border-border/70 bg-muted/40 p-1 shadow-sm backdrop-blur">
+      <div className="inline-flex flex-wrap items-center gap-1 border-2 border-border bg-card px-1 py-0.5 shadow-brutal-sm">
         <ClockIcon
           className="ml-1.5 size-3.5 shrink-0 text-muted-foreground"
           aria-hidden="true"
         />
         <span
           id={rangeLabelId}
-          className="pl-1 text-xs font-medium text-muted-foreground"
+          className="pl-1 font-mono text-[10px] font-bold tracking-wider text-muted-foreground uppercase"
         >
           Rentang
         </span>
@@ -79,7 +79,7 @@ export function MetricRangeControls({
           <SelectTrigger
             size="sm"
             aria-labelledby={rangeLabelId}
-            className="h-7 rounded-full border-0 bg-transparent px-2.5 text-sm font-semibold shadow-none transition-colors hover:bg-background focus-visible:ring-2 data-[size=sm]:h-7"
+            className="h-7 rounded-none border-0 bg-transparent px-2.5 font-mono text-sm font-bold shadow-none transition-colors hover:bg-muted focus-visible:ring-2 data-[size=sm]:h-7"
           >
             <SelectValue>{rangeLabel}</SelectValue>
           </SelectTrigger>
@@ -91,16 +91,16 @@ export function MetricRangeControls({
             ))}
           </SelectContent>
         </Select>
-        <span className="h-4 w-px bg-border" aria-hidden="true" />
+        <span className="h-5 w-0.5 bg-border" aria-hidden="true" />
         <span
           id={intervalLabelId}
-          className="pl-1 text-xs font-medium text-muted-foreground"
+          className="pl-1 font-mono text-[10px] font-bold tracking-wider text-muted-foreground uppercase"
         >
           Interval
         </span>
         <span
           aria-labelledby={intervalLabelId}
-          className="px-2.5 text-sm font-semibold tabular-nums"
+          className="px-2.5 font-mono text-sm font-bold tabular-nums"
         >
           {intervalSeconds ? formatInterval(intervalSeconds) : "otomatis"}
         </span>

@@ -91,7 +91,7 @@ function CredentialsContent() {
         {loading ? (
           <LoadingState label="Memuat kredensial…" />
         ) : items.length === 0 ? (
-          <div className="rounded-xl bg-card border border-dashed p-12 text-center shadow-sm">
+          <div className="border-2 border-dashed border-border bg-card p-12 text-center">
             <p className="font-medium">Belum ada kredensial OLT</p>
             <p className="mt-2 text-sm text-muted-foreground">
               Tambahkan satu, lalu pilih di device skrip.
@@ -104,8 +104,8 @@ function CredentialsContent() {
             ) : null}
           </div>
         ) : (
-          <div className="overflow-hidden rounded-xl bg-card border border-border shadow-sm">
-            <div className="flex items-center justify-between border-b border-border px-6 py-4">
+          <div className="overflow-hidden border-2 border-border bg-card shadow-brutal">
+            <div className="flex items-center justify-between border-b-2 border-border bg-muted px-6 py-4">
               <h2 className="font-mono text-sm font-semibold">
                 Daftar kredensial
               </h2>
@@ -115,7 +115,7 @@ function CredentialsContent() {
             </div>
             <div className="overflow-x-auto">
               <table className="w-full min-w-[640px] text-left text-sm">
-                <thead className="border-b border-border bg-muted/30 font-mono text-xs uppercase tracking-wider text-muted-foreground">
+                <thead className="border-b-2 border-border bg-muted font-mono text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                   <tr>
                     <th className="px-6 py-3.5 font-medium">Nama</th>
                     <th className="px-6 py-3.5 font-medium">Tipe</th>
@@ -129,15 +129,15 @@ function CredentialsContent() {
                     ) : null}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border/60">
+                <tbody className="divide-y-2 divide-border/40">
                   {items.map((item) => (
                     <tr
                       key={item.id}
-                      className="transition-colors hover:bg-muted/30"
+                      className="transition-colors hover:bg-muted"
                     >
                       <td className="px-6 py-4 font-medium">{item.name}</td>
                       <td className="px-6 py-4">
-                        <span className="rounded-md border border-border px-2 py-1 font-mono text-xs font-medium uppercase">
+                        <span className="rounded-none border-2 border-border px-2 py-1 font-mono text-xs font-medium uppercase">
                           {item.kind || "cdata"}
                         </span>
                       </td>

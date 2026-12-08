@@ -52,13 +52,16 @@ export function buildMetricCards(
 export function MetricCardGrid({ cards }: { cards: MetricCard[] }) {
   if (!cards.length) return null
   return (
-    <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+    <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
       {cards.map((card) => (
-        <Card className="flex flex-col gap-2 p-4" key={card.key}>
-          <p className="truncate text-xs font-medium text-muted-foreground">
+        <Card
+          className="flex flex-col gap-2 border-l-[6px] border-l-primary p-4"
+          key={card.key}
+        >
+          <p className="truncate font-mono text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
             {card.label}
           </p>
-          <p className="font-mono text-2xl font-semibold tracking-tight tabular-nums">
+          <p className="font-heading text-3xl leading-none tabular-nums">
             {card.text}
           </p>
         </Card>

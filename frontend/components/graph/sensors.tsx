@@ -318,7 +318,7 @@ export function SensorGrid({
   const tile = (sensor: Sensor) => {
     return (
       <StatCard
-        className="transition-colors hover:border-primary/40"
+        className="transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-brutal-lg"
         hint={freshnessLabel(sensor.ts, staleAfterMs)}
         key={sensor.key}
         label={<span className="truncate">{sensor.label}</span>}
@@ -347,7 +347,7 @@ export function SensorGrid({
       >
         <button
           aria-label={`${sensor.section ? `${sensor.label} ${sensor.section}` : sensor.label}: ${sensor.spokenText}. Tampilkan grafik.`}
-          className="absolute inset-0 cursor-pointer rounded-xl focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+          className="absolute inset-0 cursor-pointer rounded-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
           onClick={() => onSelect(sensor)}
           type="button"
         />

@@ -90,7 +90,7 @@ function Card({
   children: React.ReactNode
 }) {
   return (
-    <div className="rounded-xl bg-card border border-border p-6">
+    <div className="border-2 border-border bg-card shadow-brutal p-6">
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">{title}</p>
         {icon}
@@ -203,7 +203,7 @@ export function Monitoring() {
 
   if (session && !allowed) {
     return (
-      <div className="rounded-xl border border-border bg-card p-8 text-center text-sm text-muted-foreground">
+      <div className="border-2 border-border bg-card shadow-brutal p-8 text-center text-sm text-muted-foreground">
         Hanya superadmin yang dapat mengakses monitoring.
       </div>
     )
@@ -244,7 +244,7 @@ export function Monitoring() {
         </Alert>
       )}
 
-      <section className="rounded-xl bg-card border border-border p-6">
+      <section className="border-2 border-border bg-card shadow-brutal p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <HardDrive className="size-4 text-muted-foreground" />

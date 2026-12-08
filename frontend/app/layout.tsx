@@ -1,4 +1,4 @@
-import { Geist_Mono, Figtree, Noto_Sans } from "next/font/google"
+import { Archivo_Black, Geist_Mono, Figtree } from "next/font/google"
 
 import "./globals.css"
 import { ThemeProvider } from "@/components/theme-provider"
@@ -13,8 +13,10 @@ export const metadata: Metadata = {
   icons: { icon: companyLogoUrl() },
 }
 
-const notoSansHeading = Noto_Sans({
+// Archivo Black is the neubrutalist display face: heavy, wide, unmistakable.
+const archivoBlack = Archivo_Black({
   subsets: ["latin"],
+  weight: "400",
   variable: "--font-heading",
 })
 
@@ -40,7 +42,7 @@ export default function RootLayout({
         fontMono.variable,
         "font-sans",
         figtree.variable,
-        notoSansHeading.variable
+        archivoBlack.variable
       )}
     >
       <body>

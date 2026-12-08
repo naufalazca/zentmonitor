@@ -4,11 +4,15 @@ import { ChevronDown } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 // Card shell for graph-page stats and non-chart blocks. Keep padding off the
-// shell so chart bodies and stat bodies can own their own spacing.
+// shell so chart bodies and stat bodies can own their own spacing. The hard
+// offset shadow is the neubrutal depth cue; no border radius anywhere.
 function Card({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
-      className={cn("rounded-xl bg-card border border-border", className)}
+      className={cn(
+        "brutal-card rounded-none",
+        className
+      )}
       data-slot="card"
       {...props}
     />
@@ -19,7 +23,7 @@ function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       className={cn(
-        "flex items-baseline justify-between gap-3 rounded-t-xl border-b border-border bg-muted/20 px-5 py-4",
+        "flex items-baseline justify-between gap-3 border-b-2 border-border bg-muted px-5 py-4",
         className
       )}
       data-slot="card-header"
@@ -31,7 +35,10 @@ function CardHeader({ className, ...props }: React.ComponentProps<"div">) {
 function CardTitle({ className, ...props }: React.ComponentProps<"h2">) {
   return (
     <h2
-      className={cn("min-w-0 truncate font-semibold", className)}
+      className={cn(
+        "min-w-0 truncate font-heading text-sm font-normal uppercase tracking-wide",
+        className
+      )}
       data-slot="card-title"
       {...props}
     />
@@ -68,21 +75,21 @@ const statusStyles: Record<
   { card: string; bar: string; badge: string; value: string }
 > = {
   success: {
-    card: "border-success/25 bg-success/[0.07]",
+    card: "border-success bg-success/[0.12]",
     bar: "bg-success",
-    badge: "bg-success/15 text-success",
+    badge: "border-success bg-success/15 text-success",
     value: "text-success",
   },
   destructive: {
-    card: "border-destructive/25 bg-destructive/[0.07]",
+    card: "border-destructive bg-destructive/[0.1]",
     bar: "bg-destructive",
-    badge: "bg-destructive/15 text-destructive",
+    badge: "border-destructive bg-destructive/15 text-destructive",
     value: "text-destructive",
   },
   warning: {
-    card: "border-warning/25 bg-warning/[0.07]",
+    card: "border-warning bg-warning/[0.1]",
     bar: "bg-warning",
-    badge: "bg-warning/15 text-warning",
+    badge: "border-warning bg-warning/15 text-warning",
     value: "text-warning",
   },
 }
@@ -116,7 +123,7 @@ function StatCard({
     <Card
       className={cn(
         "relative overflow-hidden p-5",
-        s ? s.card : "bg-card/60",
+        s ? s.card : "",
         className
       )}
       data-slot="stat-card"
@@ -125,24 +132,24 @@ function StatCard({
       <span
         aria-hidden="true"
         className={cn(
-          "absolute inset-x-0 top-0 h-0.5",
-          s ? s.bar : "bg-primary/40"
+          "absolute inset-x-0 top-0 h-1",
+          s ? s.bar : "bg-primary"
         )}
       />
       <div className="flex items-center justify-between gap-2">
-        <p className="truncate text-xs font-medium text-muted-foreground">
+        <p className="truncate font-mono text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
           {label}
         </p>
         {badge ? (
           <span
             className={cn(
-              "inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold",
-              s ? s.badge : "bg-muted text-muted-foreground"
+              "inline-flex shrink-0 items-center gap-1.5 border px-2 py-0.5 font-mono text-[11px] font-semibold",
+              s ? s.badge : "border-border bg-card text-muted-foreground"
             )}
           >
             <span
               aria-hidden="true"
-              className="size-1.5 rounded-full bg-current"
+              className="size-1.5 rounded-none bg-current"
             />
             {badge}
           </span>
@@ -150,7 +157,7 @@ function StatCard({
       </div>
       <p
         className={cn(
-          "mt-1.5 font-mono text-2xl font-semibold tracking-tight tabular-nums",
+          "mt-1.5 font-heading text-3xl leading-none tracking-tight tabular-nums",
           s?.value,
           valueClassName
         )}
@@ -205,15 +212,15 @@ function StatusPills({
     return (
       <span
         className={cn(
-          "inline-flex min-h-9 items-center gap-2 rounded-full border px-3.5 text-sm",
-          s ? s.card : "border-border bg-card/60 text-muted-foreground"
+          "inline-flex min-h-9 items-center gap-2 border px-3.5 font-mono text-xs font-semibold",
+          s ? s.card : "border-border bg-card text-muted-foreground"
         )}
         key={pill.key}
       >
         <span
           aria-hidden="true"
           className={cn(
-            "size-2 shrink-0 rounded-full",
+            "size-2 shrink-0 rounded-none",
             s ? s.bar : "bg-muted-foreground/40"
           )}
         />
@@ -244,16 +251,16 @@ function StatusPills({
         <details className="group">
           <summary
             className={cn(
-              "inline-flex min-h-9 cursor-pointer list-none items-center gap-2 rounded-full border px-3.5 text-sm select-none [&::-webkit-details-marker]:hidden",
+              "inline-flex min-h-9 cursor-pointer list-none items-center gap-2 border px-3.5 font-mono text-xs font-semibold select-none [&::-webkit-details-marker]:hidden",
               "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
               problems.length
-                ? "border-border bg-card/60 text-muted-foreground hover:bg-muted/60"
-                : "border-success/25 bg-success/[0.07] text-success"
+                ? "border-border bg-card text-muted-foreground hover:bg-muted"
+                : "border-success bg-success/[0.12] text-success"
             )}
           >
             <span
               aria-hidden="true"
-              className="size-2 shrink-0 rounded-full bg-success"
+              className="size-2 shrink-0 rounded-none bg-success"
             />
             {problems.length
               ? `${normal.length} lainnya normal`

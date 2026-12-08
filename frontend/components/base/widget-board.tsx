@@ -179,10 +179,16 @@ export function WidgetBoard({
     <section className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-          <p className="mt-2 text-sm text-muted-foreground">{description}</p>
+          <h1 className="font-heading text-4xl leading-none uppercase tracking-tight">
+            {title}
+          </h1>
+          <p className="mt-3 font-mono text-xs text-muted-foreground">
+            {description}
+          </p>
           {summaryText && (
-            <p className="mt-1 text-xs text-muted-foreground">{summaryText}</p>
+            <p className="mt-1.5 inline-block border-2 border-border bg-tone-yellow px-2 py-0.5 font-mono text-[11px] font-bold text-tone-ink">
+              {summaryText}
+            </p>
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -223,8 +229,10 @@ export function WidgetBoard({
       {before}
 
       {editing && (
-        <div className="rounded-xl bg-card border border-border p-6">
-          <p className="text-sm font-medium">Tambah widget</p>
+        <div className="border-2 border-border bg-card p-6 shadow-brutal">
+          <p className="font-heading text-sm uppercase tracking-wide">
+            Tambah widget
+          </p>
           <div className="mt-4 flex flex-wrap gap-2">
             {addable.length === 0 ? (
               <p className="text-sm text-muted-foreground">
@@ -255,7 +263,7 @@ export function WidgetBoard({
       {loading ? (
         <LoadingState label="Memuat tata letak…" />
       ) : shown.length === 0 ? (
-        <div className="rounded-xl bg-card border border-border px-6 py-12 text-center">
+        <div className="border-2 border-dashed border-border bg-card px-6 py-12 text-center">
           <p className="text-sm text-muted-foreground">
             Belum ada widget. Tambahkan widget untuk memulai.
           </p>
@@ -271,8 +279,8 @@ export function WidgetBoard({
           {shown.map((widget, index) => (
             <div key={widget.id}>
               {editing && (
-                <div className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-4 py-2">
-                  <span className="text-sm font-medium">
+                <div className="mb-2 flex items-center justify-between gap-2 border-2 border-border bg-tone-yellow px-4 py-2 text-tone-ink">
+                  <span className="font-mono text-xs font-bold uppercase">
                     {index + 1}. {name(widget)}
                   </span>
                   <div className="flex items-center gap-1">

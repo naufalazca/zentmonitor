@@ -392,10 +392,10 @@ export function Graph() {
               const active = device.id === targetId
               return (
                 <label
-                  className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border px-3.5 text-sm font-normal transition-[background-color,border-color,color] duration-200 select-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:outline-none ${
+                  className={`inline-flex min-h-11 cursor-pointer items-center gap-2 border-2 border-border px-3.5 text-sm font-semibold transition-colors duration-100 select-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:outline-none ${
                     active
-                      ? "border-primary bg-primary/10 text-primary"
-                      : "text-muted-foreground hover:border-foreground/20 hover:bg-muted/60 hover:text-foreground"
+                      ? "bg-primary text-primary-foreground shadow-brutal-sm"
+                      : "bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
                   }`}
                   key={device.id}
                 >
@@ -415,7 +415,7 @@ export function Graph() {
                   />
                   <span
                     aria-hidden="true"
-                    className={`size-2 shrink-0 rounded-full ${
+                    className={`size-2 shrink-0 rounded-none ${
                       device.status === "up"
                         ? "bg-success"
                         : device.status === "down"
@@ -440,14 +440,14 @@ export function Graph() {
       </div>
       <div className="mt-5">
         {availableGroups.some(({ group }) => group === "olt") && (
-          <div className="mt-4 border-t pt-4">
+          <div className="mt-4 border-t-2 border-border pt-4">
             <label
               className="grid gap-2 text-sm font-medium"
               htmlFor="onu-search"
             >
               Cari ONU
               <input
-                className="min-h-11 rounded-lg border border-transparent bg-input/50 px-3.5 py-2 text-sm font-normal transition-colors focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none"
+                className="min-h-11 w-full border-2 border-border bg-card px-3.5 py-2 text-sm transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none"
                 id="onu-search"
                 placeholder="Filter RX Power berdasarkan nama ONU"
                 type="search"
@@ -458,10 +458,10 @@ export function Graph() {
           </div>
         )}
         {availableGroups.some(({ group }) => group === "interfaces") && (
-          <div className="mt-4 border-t pt-4">
+          <div className="mt-4 border-t-2 border-border pt-4">
               <div className="flex items-center gap-2">
                 <p className="text-sm font-medium">Interface ditampilkan</p>
-                <span className="rounded-full bg-muted px-2 py-0.5 font-mono text-[10px] text-muted-foreground tabular-nums">
+                <span className="rounded-none border-2 border-border bg-muted px-2 py-0.5 font-mono text-[10px] text-muted-foreground tabular-nums">
                   {selectedInterfaces.length}/{interfaces.length}
                 </span>
               </div>
@@ -474,7 +474,7 @@ export function Graph() {
                   // of cards for the same interfaces only repeated them.
                   return (
                     <label
-                      className={`inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-full border px-3.5 text-sm transition-[background-color,border-color,color] duration-200 select-none focus-within:ring-2 focus-within:ring-ring focus-within:outline-none ${active ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:border-foreground/20 hover:bg-muted/60 hover:text-foreground"}`}
+                      className={`inline-flex min-h-11 cursor-pointer items-center gap-2 border-2 border-border px-3.5 text-sm font-semibold transition-colors duration-100 select-none focus-within:ring-2 focus-within:ring-ring focus-within:outline-none ${active ? "bg-primary text-primary-foreground shadow-brutal-sm" : "bg-card text-muted-foreground hover:bg-muted hover:text-foreground"}`}
                       key={id}
                     >
                       <Checkbox
@@ -491,11 +491,11 @@ export function Graph() {
                       {label}
                       {status ? (
                         <span
-                          className={`inline-flex items-center gap-1.5 rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${status.up ? "bg-success/15 text-success" : "bg-destructive/15 text-destructive"}`}
+                          className={`inline-flex items-center gap-1.5 rounded-none border border-border px-1.5 py-0.5 text-[11px] font-semibold ${status.up ? "bg-success/15 text-success" : "bg-destructive/15 text-destructive"}`}
                         >
                           <span
                             aria-hidden="true"
-                            className="size-1.5 rounded-full bg-current"
+                            className="size-1.5 rounded-none bg-current"
                           />
                           {status.up ? "UP" : "DOWN"}
                         </span>
@@ -512,7 +512,7 @@ export function Graph() {
             </div>
           )}
         {(hasReachable || healthStates.length > 0) && (
-          <div className="mt-4 border-t pt-4">
+          <div className="mt-4 border-t-2 border-border pt-4">
             <p className="text-sm font-medium">Status</p>
             <StatusPills
               className="mt-3"
@@ -633,9 +633,9 @@ export function Graph() {
               valueClassName={pct >= 75 ? undefined : "text-success"}
             >
               <div className="mt-3">
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
+                <div className="h-2 w-full overflow-hidden border-2 border-border bg-muted">
                   <div
-                    className={`h-full rounded-full transition-[width] duration-500 ${
+                    className={`h-full transition-[width] duration-500 ${
                       pct >= 90
                         ? "bg-destructive"
                         : pct >= 75
@@ -659,8 +659,10 @@ export function Graph() {
     <section className="space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Sensor</h1>
-          <p className="mt-2 text-sm text-muted-foreground">
+          <h1 className="font-heading text-4xl leading-none uppercase tracking-tight">
+            Sensor
+          </h1>
+          <p className="mt-3 font-mono text-xs text-muted-foreground">
             {selectedDevice
               ? `${selectedDevice.name} · ${availableGroups.length} grup sensor`
               : "Pilih device untuk melihat sensor."}

@@ -2,15 +2,16 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
 
 const alertVariants = cva(
-  "rounded-lg border px-4 py-3 text-sm [&:has(svg)]:pl-3",
+  "rounded-none border-2 px-4 py-3 text-sm font-medium shadow-brutal-sm [&:has(svg)]:pl-3",
   {
     variants: {
       variant: {
-        destructive: "border-destructive/30 bg-destructive/10 text-destructive",
-        warning: "border-warning/40 bg-warning/10 text-warning",
-        info: "border-info/30 bg-info/10 text-info",
-        success: "border-success/30 bg-success/10 text-success",
-        muted: "border-border bg-muted/40 text-muted-foreground",
+        destructive:
+          "border-destructive bg-destructive/10 text-destructive",
+        warning: "border-warning bg-warning/10 text-warning",
+        info: "border-info bg-info/10 text-info",
+        success: "border-success bg-success/10 text-success",
+        muted: "border-border bg-card text-muted-foreground",
       },
     },
     defaultVariants: {
