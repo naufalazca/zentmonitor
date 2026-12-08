@@ -36,6 +36,7 @@ type Poller struct {
 	reloadCh   chan struct{}
 	mu         sync.Mutex
 	previous   map[string]metricSample
+	inFlight   map[string]bool
 
 	running      atomic.Bool
 	lastPollUnix atomic.Int64
@@ -55,6 +56,7 @@ func New(store Store, workers int) *Poller {
 		collectors: collectors(store),
 		reloadCh:   make(chan struct{}, 1),
 		previous:   make(map[string]metricSample),
+		inFlight:   make(map[string]bool),
 	}
 	p.intervalSecs.Store(defaultIntervalSeconds)
 	return p
@@ -80,13 +82,17 @@ func (p *Poller) Run(ctx context.Context) error {
 	tmap := make(map[string]models.Target)
 	next := make(map[string]time.Time)
 	now := time.Now()
+	n := 0
+	// Spread the first round across one interval so startup does not fire
+	// every SNMP walk at the same second, every minute, forever.
 	for _, t := range targets {
 		if !t.Enabled {
 			continue
 		}
 		t = normalize(t)
 		tmap[t.ID] = t
-		next[t.ID] = now
+		next[t.ID] = now.Add(time.Duration(n) * time.Duration(t.IntervalSeconds) / time.Duration(len(targets)))
+		n++
 	}
 	p.trackInterval(tmap)
 
@@ -123,7 +129,20 @@ func (p *Poller) Run(ctx context.Context) error {
 				if next[id].After(tickNow) {
 					continue
 				}
+				p.mu.Lock()
+				busy := p.inFlight[id]
+				p.mu.Unlock()
+				if busy {
+					// A slow poll (long SNMP walk) is still running; a second
+					// concurrent poll would double-sample and break rate
+					// deltas. Skip this tick; next[id] was not advanced, so
+					// the target is retried on the next 1s tick.
+					continue
+				}
 				next[id] = tickNow.Add(time.Duration(t.IntervalSeconds) * time.Second)
+				p.mu.Lock()
+				p.inFlight[id] = true
+				p.mu.Unlock()
 				select {
 				case jobs <- t:
 				case <-ctx.Done():
@@ -151,7 +170,7 @@ func (p *Poller) reload(ctx context.Context, tmap map[string]models.Target, next
 		tmap[t.ID] = t
 		active[t.ID] = t
 		if _, ok := next[t.ID]; !ok {
-			next[t.ID] = now
+			next[t.ID] = now.Add(time.Duration(len(next)) * time.Second)
 		}
 	}
 	for id := range tmap {
@@ -209,6 +228,11 @@ func octetRate(previous metricSample, exists bool, raw float64, ts time.Time) (f
 }
 
 func (p *Poller) pollOne(ctx context.Context, t models.Target) {
+	defer func() {
+		p.mu.Lock()
+		delete(p.inFlight, t.ID)
+		p.mu.Unlock()
+	}()
 	rep := reporterFor(ctx, p.store, t.ID)
 	ctx = withReporter(ctx, rep)
 	c, ok := p.collectors[t.Kind]
@@ -226,6 +250,11 @@ func (p *Poller) pollOne(ctx context.Context, t models.Target) {
 	start := time.Now()
 	ms, err := c.Collect(cctx, t)
 	if err != nil {
+		if ctx.Err() != nil {
+			// Shutdown artefact: the process is exiting, so the walk was
+			// cancelled mid-flight. Not a device problem; do not alarm.
+			return
+		}
 		p.log.Warn("poll failed", "target", t.ID, "kind", t.Kind, "err", err)
 		// The collector may have reported a more specific kind (icmp_failed)
 		// for the same failure; do not double-log it.
@@ -268,6 +297,12 @@ func (p *Poller) pollOne(ctx context.Context, t models.Target) {
 	ictx, icancel := context.WithTimeout(ctx, 30*time.Second)
 	defer icancel()
 	if err := p.store.InsertMetrics(ictx, rates); err != nil {
+		if ctx.Err() != nil {
+			// Shutdown artefact: parent ctx died with the process, the insert
+			// was cancelled, not failed. Reporting it would fake a critical
+			// problem on every deploy.
+			return
+		}
 		p.log.Warn("insert metrics failed", "target", t.ID, "err", err)
 		rep.report(ctx, "store_failed", "critical", "Gagal menyimpan metrik: "+err.Error(), err.Error())
 		return
