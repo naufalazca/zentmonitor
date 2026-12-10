@@ -40,16 +40,32 @@ import {
   type TargetAvailability,
 } from "@/lib/api"
 
-// Every device reads the same fixed window: this calendar month, from local
-// midnight on the 1st through now. Counting back 30 days would straddle into a
-// month the data has no claim on; the backend buckets days in the browser's
-// zone, so the grid cells and date labels are computed once, server-side.
-function reportRange() {
+// The page reads one calendar month at a time; offset 0 = current month,
+// -1 = previous. A past month ends at that month's last local midnight - the
+// data is fixed there, so "now" as the upper bound would be meaningless.
+// The backend buckets days in the browser's zone, so grid cells and date
+// labels are computed once, server-side.
+function monthRange(offset: number) {
   const now = new Date()
-  return {
-    from: new Date(now.getFullYear(), now.getMonth(), 1).toISOString(),
-    to: now.toISOString(),
-  }
+  const from = new Date(now.getFullYear(), now.getMonth() + offset, 1)
+  const end =
+    offset === 0
+      ? now
+      : new Date(now.getFullYear(), now.getMonth() + offset + 1, 1)
+  return { from: from.toISOString(), to: end.toISOString() }
+}
+
+// ponytail: 6 months fixed - one icmp.up sample/min is tiny per month query,
+// so a longer dropdown is only worth it if anyone asks.
+function monthOptions(count: number) {
+  const now = new Date()
+  return Array.from({ length: count }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
+    return {
+      offset: -i,
+      label: d.toLocaleDateString("id-ID", { month: "long", year: "numeric" }),
+    }
+  })
 }
 
 type Tone = "up" | "warn" | "down" | "muted"
@@ -184,23 +200,19 @@ function OutageList({
   editable: boolean
   onRecord: (segment: AvailabilitySegment) => void
 }) {
-  // The card's summary covers the whole window; this list only reports today
-  // (browser-local). Filter by overlap, not by start date: a span that began
-  // yesterday but is still open today is today's downtime.
+  // Historical log: every down span of the selected month, not just today.
   const now = new Date()
-  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const dayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
-  const down = row.segments.filter(
-    (segment) =>
-      segment.status === "down" &&
-      new Date(segment.end) > dayStart &&
-      new Date(segment.start) < dayEnd
-  )
+  const dayStart = new Date(now.getFullYear(), now.getMonth(), 1)
+  const dayEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1)
+  const down = row.segments.filter((segment) => segment.status === "down")
   // Card totals above already carry up/down; listing them again here was pure
   // duplication. This section is only today's individual down spans.
   if (down.length === 0) return null
   return (
     <div className="mt-3 border-t-2 border-border pt-3">
+      <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+        Log gangguan ({down.length} kejadian)
+      </p>
       <ul className="space-y-1.5">
         {down.map((segment, index) => (
           <SegmentRow
@@ -337,6 +349,8 @@ function AvailabilityContent() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [prefill, setPrefill] = useState<Prefill | null>(null)
+  // 0 = current month, -1 = previous, and so on. History goes back 6 months.
+  const [monthOffset, setMonthOffset] = useState(0)
   const fetching = useRef(false)
   const session = useSession()
   const editable = session?.role === "superadmin" || session?.role === "manager"
@@ -347,7 +361,10 @@ function AvailabilityContent() {
     setError("")
     try {
       setReport(
-        await fetchAvailability({ ...reportRange(), tz: browserTimeZone() })
+        await fetchAvailability({
+          ...monthRange(monthOffset),
+          tz: browserTimeZone(),
+        })
       )
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Request failed")
@@ -355,9 +372,10 @@ function AvailabilityContent() {
       setLoading(false)
       fetching.current = false
     }
-  }, [])
+  }, [monthOffset])
 
   useEffect(() => {
+    setLoading(true)
     const timer = window.setTimeout(() => void load(), 0)
     return () => window.clearTimeout(timer)
   }, [load])
@@ -368,12 +386,8 @@ function AvailabilityContent() {
       count + device.segments.filter((s) => s.status === "down").length,
     0
   )
-  const monthLabel = report
-    ? new Date(report.from).toLocaleDateString("id-ID", {
-        month: "long",
-        year: "numeric",
-      })
-    : "—"
+  const months = monthOptions(6)
+  const monthLabel = months.find((m) => m.offset === monthOffset)?.label ?? "—"
   const total = report?.total
 
   const record = (row: TargetAvailability, segment: AvailabilitySegment) => {
@@ -388,16 +402,32 @@ function AvailabilityContent() {
     <PageLayout>
       <PageHeader
         actions={
-          <Button
-            variant="outline"
-            onClick={() => void load()}
-            disabled={loading}
-          >
-            <RefreshCw className={loading ? "size-4 animate-spin" : "size-4"} />
-            Muat ulang
-          </Button>
+          <>
+            <select
+              aria-label="Pilih bulan"
+              className="cursor-pointer border-2 border-border bg-card px-2 py-1.5 text-sm shadow-brutal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              onChange={(e) => setMonthOffset(Number(e.target.value))}
+              value={monthOffset}
+            >
+              {months.map((m) => (
+                <option key={m.offset} value={m.offset}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+            <Button
+              variant="outline"
+              onClick={() => void load()}
+              disabled={loading}
+            >
+              <RefreshCw
+                className={loading ? "size-4 animate-spin" : "size-4"}
+              />
+              Muat ulang
+            </Button>
+          </>
         }
-        description={`Ketersediaan bulan berjalan per device (sejak tanggal 1), dihitung dari sampel polling icmp.up · zona waktu ${browserTimeZone()}.`}
+        description={`Ketersediaan per device untuk bulan terpilih, dihitung dari sampel polling icmp.up · zona waktu ${browserTimeZone()}.`}
         title="Ketersediaan"
       />
       {error ? <Alert variant="destructive">{error}</Alert> : null}
