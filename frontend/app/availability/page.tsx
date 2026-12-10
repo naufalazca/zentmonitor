@@ -200,19 +200,23 @@ function OutageList({
   editable: boolean
   onRecord: (segment: AvailabilitySegment) => void
 }) {
-  // Historical log: every down span of the selected month, not just today.
+  // Historical log: every down span of the selected month. This is the main
+  // history panel of the selected device, so it always renders - the zero
+  // case gets an explicit empty state, not silence.
   const now = new Date()
   const dayStart = new Date(now.getFullYear(), now.getMonth(), 1)
   const dayEnd = new Date(now.getFullYear(), now.getMonth() + 1, 1)
   const down = row.segments.filter((segment) => segment.status === "down")
-  // Card totals above already carry up/down; listing them again here was pure
-  // duplication. This section is only today's individual down spans.
-  if (down.length === 0) return null
   return (
     <div className="mt-3 border-t-2 border-border pt-3">
       <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
         Log gangguan ({down.length} kejadian)
       </p>
+      {down.length === 0 ? (
+        <p className="text-sm text-muted-foreground">
+          Tidak ada gangguan tercatat pada bulan ini.
+        </p>
+      ) : (
       <ul className="space-y-1.5">
         {down.map((segment, index) => (
           <SegmentRow
@@ -226,6 +230,7 @@ function OutageList({
           />
         ))}
       </ul>
+      )}
     </div>
   )
 }
@@ -243,7 +248,7 @@ function DeviceCard({
 }) {
   const tone = toneOf(row.current_status)
   return (
-    <li
+    <div
       className={`group relative border-2 bg-card px-4 py-3.5 shadow-brutal transition-[transform,box-shadow] duration-150 hover:-translate-y-0.5 ${
         tone === "down"
           ? "border-destructive"
@@ -334,7 +339,7 @@ function DeviceCard({
         onRecord={(segment) => onRecord(row, segment)}
         row={row}
       />
-    </li>
+    </div>
   )
 }
 
@@ -351,6 +356,8 @@ function AvailabilityContent() {
   const [prefill, setPrefill] = useState<Prefill | null>(null)
   // 0 = current month, -1 = previous, and so on. History goes back 6 months.
   const [monthOffset, setMonthOffset] = useState(0)
+  // History card shows one device; null = first device once data arrives.
+  const [selectedId, setSelectedId] = useState<string | null>(null)
   const fetching = useRef(false)
   const session = useSession()
   const editable = session?.role === "superadmin" || session?.role === "manager"
@@ -388,6 +395,8 @@ function AvailabilityContent() {
   )
   const months = monthOptions(6)
   const monthLabel = months.find((m) => m.offset === monthOffset)?.label ?? "—"
+  const selected =
+    devices.find((d) => d.target_id === selectedId) ?? devices[0] ?? null
   const total = report?.total
 
   const record = (row: TargetAvailability, segment: AvailabilitySegment) => {
@@ -558,17 +567,42 @@ function AvailabilityContent() {
             <Legend />
           </div>
 
-          <ul className="space-y-3">
-            {devices.map((row, index) => (
-              <DeviceCard
-                editable={editable}
-                index={index}
-                key={row.target_id}
-                onRecord={record}
-                row={row}
-              />
-            ))}
-          </ul>
+          {/* History is one device at a time: a picker above a single card.
+              A full list of cards was too long once the log moved in. */}
+          <div
+            className={`flex animate-in flex-wrap items-center gap-3 duration-500 fill-mode-both fade-in ${EASE_OUT}`}
+            style={{ animationDelay: "300ms" }}
+          >
+            <label
+              className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
+              htmlFor="device-history-picker"
+            >
+              Device
+            </label>
+            <select
+              aria-label="Pilih device"
+              className="max-w-full cursor-pointer truncate border-2 border-border bg-card px-2 py-1.5 text-sm shadow-brutal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              id="device-history-picker"
+              onChange={(e) => setSelectedId(e.target.value)}
+              value={selectedId ?? ""}
+            >
+              {devices.map((d) => (
+                <option key={d.target_id} value={d.target_id}>
+                  {d.name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {selected ? (
+            <DeviceCard
+              editable={editable}
+              index={0}
+              key={selected.target_id}
+              onRecord={record}
+              row={selected}
+            />
+          ) : null}
         </div>
       )}
     </PageLayout>
