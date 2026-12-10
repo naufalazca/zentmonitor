@@ -35,6 +35,8 @@ import { useSession } from "@/hooks/use-session"
 import {
   browserTimeZone,
   fetchAvailability,
+  fetchCorporates,
+  fetchTargets,
   type AvailabilityReport,
   type AvailabilitySegment,
   type TargetAvailability,
@@ -358,6 +360,14 @@ function AvailabilityContent() {
   const [monthOffset, setMonthOffset] = useState(0)
   // History card shows one device; null = first device once data arrives.
   const [selectedId, setSelectedId] = useState<string | null>(null)
+  // Group filter: "all", "none" (devices without a corporate), or a corporate
+  // id. Corporates come from /api/corporates; each target's corporate_id is
+  // joined from /api/targets because availability does not carry it.
+  const [group, setGroup] = useState("all")
+  const [corporateNames, setCorporateNames] = useState<Record<string, string>>(
+    {}
+  )
+  const [targetGroup, setTargetGroup] = useState<Record<string, string>>({})
   const fetching = useRef(false)
   const session = useSession()
   const editable = session?.role === "superadmin" || session?.role === "manager"
@@ -387,6 +397,32 @@ function AvailabilityContent() {
     return () => window.clearTimeout(timer)
   }, [load])
 
+  // Group metadata loads once; a client role gets 403 on /api/corporates, so a
+  // failure falls back to an empty map (picker then only offers "Semua").
+  useEffect(() => {
+    let alive = true
+    void (async () => {
+      const [corps, targets] = await Promise.all([
+        fetchCorporates().catch(() => []),
+        fetchTargets().catch(() => []),
+      ])
+      if (!alive) return
+      setCorporateNames(
+        Object.fromEntries(corps.map((c) => [c.id, c.name] as const))
+      )
+      setTargetGroup(
+        Object.fromEntries(
+          targets
+            .filter((t) => t.corporate_id)
+            .map((t) => [t.id, t.corporate_id as string] as const)
+        )
+      )
+    })()
+    return () => {
+      alive = false
+    }
+  }, [])
+
   const devices = report?.devices ?? []
   const downEvents = devices.reduce(
     (count, device) =>
@@ -395,8 +431,18 @@ function AvailabilityContent() {
   )
   const months = monthOptions(6)
   const monthLabel = months.find((m) => m.offset === monthOffset)?.label ?? "—"
+  const groupOptions = Object.entries(corporateNames)
+    .map(([id, name]) => ({ id, name }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+  const inGroup = (targetId: string) => {
+    if (group === "all") return true
+    const g = targetGroup[targetId]
+    if (group === "none") return !g
+    return g === group
+  }
+  const filtered = devices.filter((d) => inGroup(d.target_id))
   const selected =
-    devices.find((d) => d.target_id === selectedId) ?? devices[0] ?? null
+    filtered.find((d) => d.target_id === selectedId) ?? filtered[0] ?? null
   const total = report?.total
 
   const record = (row: TargetAvailability, segment: AvailabilitySegment) => {
@@ -575,6 +621,30 @@ function AvailabilityContent() {
           >
             <label
               className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
+              htmlFor="group-picker"
+            >
+              Group
+            </label>
+            <select
+              aria-label="Pilih group"
+              className="max-w-full cursor-pointer truncate border-2 border-border bg-card px-2 py-1.5 text-sm shadow-brutal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              id="group-picker"
+              onChange={(e) => {
+                setGroup(e.target.value)
+                setSelectedId(null)
+              }}
+              value={group}
+            >
+              <option value="all">Semua group</option>
+              <option value="none">Tanpa group</option>
+              {groupOptions.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+            <label
+              className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
               htmlFor="device-history-picker"
             >
               Device
@@ -586,13 +656,19 @@ function AvailabilityContent() {
               onChange={(e) => setSelectedId(e.target.value)}
               value={selectedId ?? ""}
             >
-              {devices.map((d) => (
+              {filtered.map((d) => (
                 <option key={d.target_id} value={d.target_id}>
                   {d.name}
                 </option>
               ))}
             </select>
           </div>
+
+          {!selected ? (
+            <p className="text-sm text-muted-foreground">
+              Tidak ada device pada group ini.
+            </p>
+          ) : null}
 
           {selected ? (
             <DeviceCard

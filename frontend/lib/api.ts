@@ -819,6 +819,14 @@ export async function savePageLayout(
   )
 }
 
+// fetchTargets is the raw target list; the availability page joins it onto
+// /api/metrics/availability to get each device's corporate (group) name.
+export async function fetchTargets(): Promise<Target[]> {
+  const body = await get<unknown>("/api/targets")
+  if (!Array.isArray(body)) throw new Error("Invalid API response")
+  return body as Target[]
+}
+
 export async function fetchDevices(): Promise<Device[]> {
   const [targets, metrics] = await Promise.all([
     get<unknown>("/api/targets"),
