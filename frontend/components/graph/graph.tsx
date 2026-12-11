@@ -413,89 +413,67 @@ export function Graph() {
   const controls = (
     <Card className="p-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <fieldset className="min-w-0 flex-1 text-sm font-medium">
-          <legend id="graph-device-label">Device</legend>
-          <div className="mb-3 flex flex-wrap items-center gap-2">
-            <label
-              className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
-              htmlFor="graph-group-picker"
-            >
-              Group
+        {/* Group and device sit side by side as native selects: the picker
+            scales to any fleet size in one row, and device status still shows
+            — the option text spells it out, the pills below spell it live. */}
+        <div className="min-w-0 flex-1 text-sm font-medium">
+          <div className="mb-3 flex flex-wrap items-end gap-x-4 gap-y-3">
+            <label className="grid gap-2" htmlFor="graph-group-picker">
+              <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                Group
+              </span>
+              <select
+                className="min-h-11 cursor-pointer border-2 border-border bg-card px-2.5 py-1.5 text-sm shadow-brutal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                id="graph-group-picker"
+                onChange={(e) => setGroup(e.target.value)}
+                value={group}
+              >
+                <option value="all">Semua group</option>
+                <option value="none">Tanpa group</option>
+                {groupOptions.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name}
+                  </option>
+                ))}
+              </select>
             </label>
-            <select
-              aria-label="Pilih group"
-              className="cursor-pointer border-2 border-border bg-card px-2 py-1.5 text-sm shadow-brutal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              id="graph-group-picker"
-              onChange={(e) => setGroup(e.target.value)}
-              value={group}
-            >
-              <option value="all">Semua group</option>
-              <option value="none">Tanpa group</option>
-              {groupOptions.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          {/* Native radios keep arrow-key selection and one tab stop for free;
-              the pills are only the visual skin. Status dot is mirrored by
-              sr-only text so colour never carries state alone. */}
-          <div className="mt-2 flex flex-wrap gap-2">
-            {visibleDevices.map((device) => {
-              const active = device.id === targetId
-              return (
-                <label
-                  className={`inline-flex min-h-11 cursor-pointer items-center gap-2 border-2 border-border px-3.5 text-sm font-semibold transition-colors duration-100 select-none has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:outline-none ${
-                    active
-                      ? "bg-primary text-primary-foreground shadow-brutal-sm"
-                      : "bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
-                  }`}
-                  key={device.id}
-                >
-                  <input
-                    checked={active}
-                    className="sr-only"
-                    name="graph-device"
-                    onChange={() => {
-                      targetIdRef.current = device.id
-                      setTargetId(device.id)
-                      interfacesTouched.current = false
-                      setSelectedInterfaces([])
-                      void load("device")
-                    }}
-                    type="radio"
-                    value={device.id}
-                  />
-                  <span
-                    aria-hidden="true"
-                    className={`size-2 shrink-0 rounded-none ${
-                      device.status === "up"
-                        ? "bg-success"
-                        : device.status === "down"
-                          ? "bg-destructive"
-                          : "bg-muted-foreground/40"
-                    }`}
-                  />
-                  {device.name}
-                  <span className="sr-only">
-                    ,{" "}
+            <label className="grid gap-2" htmlFor="graph-device-picker">
+              <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                Device
+              </span>
+              <select
+                aria-label="Pilih device"
+                className="min-h-11 cursor-pointer border-2 border-border bg-card px-2.5 py-1.5 text-sm shadow-brutal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                id="graph-device-picker"
+                onChange={(e) => {
+                  targetIdRef.current = e.target.value
+                  setTargetId(e.target.value)
+                  interfacesTouched.current = false
+                  setSelectedInterfaces([])
+                  void load("device")
+                }}
+                value={targetId}
+              >
+                {visibleDevices.map((device) => (
+                  <option key={device.id} value={device.id}>
+                    {device.name}
+                    {" — "}
                     {device.status === "up"
                       ? "Online"
                       : device.status === "down"
                         ? "Offline"
                         : "Tidak diketahui"}
-                  </span>
-                </label>
-              )
-            })}
+                  </option>
+                ))}
+              </select>
+            </label>
           </div>
           {!visibleDevices.length && (
             <p className="mt-2 text-sm text-muted-foreground">
               Tidak ada device pada group ini.
             </p>
           )}
-        </fieldset>
+        </div>
       </div>
       <div className="mt-5">
         {availableGroups.some(({ group }) => group === "olt") && (
