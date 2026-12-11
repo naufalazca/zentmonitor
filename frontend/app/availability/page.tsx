@@ -424,11 +424,6 @@ function AvailabilityContent() {
   }, [])
 
   const devices = report?.devices ?? []
-  const downEvents = devices.reduce(
-    (count, device) =>
-      count + device.segments.filter((s) => s.status === "down").length,
-    0
-  )
   const months = monthOptions(6)
   const monthLabel = months.find((m) => m.offset === monthOffset)?.label ?? "—"
   const groupOptions = Object.entries(corporateNames)
@@ -443,7 +438,17 @@ function AvailabilityContent() {
   const filtered = devices.filter((d) => inGroup(d.target_id))
   const selected =
     filtered.find((d) => d.target_id === selectedId) ?? filtered[0] ?? null
-  const total = report?.total
+  // Stat cards follow the selected device, not the global report total —
+  // the picker above them is the scope the user chose to look at.
+  const total = selected
+    ? {
+        ...selected,
+        downtime_pct: null,
+      }
+    : undefined
+  const downEvents = selected
+    ? selected.segments.filter((s) => s.status === "down").length
+    : 0
 
   const record = (row: TargetAvailability, segment: AvailabilitySegment) => {
     setPrefill({
@@ -565,7 +570,7 @@ function AvailabilityContent() {
                   : undefined
               }
               icon={<Activity className="size-3.5" />}
-              label="Uptime total"
+              label="Uptime device"
             >
               {total?.uptime_pct == null ? (
                 "—"
@@ -582,7 +587,7 @@ function AvailabilityContent() {
                   : undefined
               }
               icon={<TrendingDown className="size-3.5" />}
-              label="Total down"
+              label="Down device"
             >
               {formatDuration(total?.down_seconds ?? 0)}
             </StatTile>
@@ -602,7 +607,7 @@ function AvailabilityContent() {
               icon={<Server className="size-3.5" />}
               label="Device"
             >
-              {devices.length}
+              {filtered.length}
             </StatTile>
           </div>
 

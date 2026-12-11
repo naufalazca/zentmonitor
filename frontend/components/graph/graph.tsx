@@ -5,6 +5,7 @@ import { RefreshCw, Clock3 } from "lucide-react"
 
 import {
   fetchAvailableMetrics,
+  fetchCorporates,
   fetchDevices,
   fetchMetrics,
   type Device,
@@ -58,6 +59,12 @@ export function Graph() {
   const [devices, setDevices] = useState<Device[]>([])
   const [targetId, setTargetId] = useState("")
   const [available, setAvailable] = useState<MetricGroup[]>([])
+  // Group filter mirrors the availability page: "all", "none", or a corporate
+  // id, resolved from /api/corporates + each device's corporate_id.
+  const [group, setGroup] = useState("all")
+  const [corporateNames, setCorporateNames] = useState<Record<string, string>>(
+    {}
+  )
   const [selectedInterfaces, setSelectedInterfaces] = useState<string[]>([])
   const [onuSearch, setOnuSearch] = useState("")
   const [points, setPoints] = useState<Metric[]>([])
@@ -98,6 +105,17 @@ export function Graph() {
         const nextDevices = await fetchDevices()
         if (id !== requestId.current) return
         setDevices(nextDevices)
+        // Group names load with the devices; a client role gets 403 on
+        // /api/corporates, so the filter degrades to "Semua" (availability
+        // page does the same fallback).
+        void fetchCorporates()
+          .then((corps) => {
+            if (id !== requestId.current) return
+            setCorporateNames(
+              Object.fromEntries(corps.map((c) => [c.id, c.name] as const))
+            )
+          })
+          .catch(() => {})
         if (!targetIdRef.current) {
           const first = nextDevices[0]?.id ?? ""
           targetIdRef.current = first
@@ -379,16 +397,52 @@ export function Graph() {
       )
     : null
 
+  // Group filter before the radio row, same shape as the availability picker:
+  // a device with no corporate only appears under "Tanpa group".
+  const groupOptions = Object.entries(corporateNames)
+    .map(([id, name]) => ({ id, name }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+  const inGroup = (device: Device) => {
+    if (group === "all") return true
+    const g = device.corporate_id ?? null
+    if (group === "none") return !g
+    return g === group
+  }
+  const visibleDevices = devices.filter(inGroup)
+
   const controls = (
     <Card className="p-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <fieldset className="min-w-0 flex-1 text-sm font-medium">
           <legend id="graph-device-label">Device</legend>
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <label
+              className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
+              htmlFor="graph-group-picker"
+            >
+              Group
+            </label>
+            <select
+              aria-label="Pilih group"
+              className="cursor-pointer border-2 border-border bg-card px-2 py-1.5 text-sm shadow-brutal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              id="graph-group-picker"
+              onChange={(e) => setGroup(e.target.value)}
+              value={group}
+            >
+              <option value="all">Semua group</option>
+              <option value="none">Tanpa group</option>
+              {groupOptions.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+          </div>
           {/* Native radios keep arrow-key selection and one tab stop for free;
               the pills are only the visual skin. Status dot is mirrored by
               sr-only text so colour never carries state alone. */}
           <div className="mt-2 flex flex-wrap gap-2">
-            {devices.map((device) => {
+            {visibleDevices.map((device) => {
               const active = device.id === targetId
               return (
                 <label
@@ -436,6 +490,11 @@ export function Graph() {
               )
             })}
           </div>
+          {!visibleDevices.length && (
+            <p className="mt-2 text-sm text-muted-foreground">
+              Tidak ada device pada group ini.
+            </p>
+          )}
         </fieldset>
       </div>
       <div className="mt-5">
