@@ -1,0 +1,106 @@
+# API Reference
+
+REST API served by the Go binary on the same origin as the UI (`/api`). Auth is
+per-user JWT with three roles: `superadmin` (full access), `manager`
+(create/read/update, no delete), `client` (read-only, scoped to its
+`corporate_id`).
+
+## Auth
+
+Every `/api` route except `/api/login` and `/api/settings/logo` requires
+`Authorization: Bearer <token>`; `/healthz` and the static UI stay public. The
+browser stores the token in `sessionStorage` and sends it on every API call.
+
+```bash
+curl -i localhost:8080/api/targets                                   # 401
+TOKEN=$(curl -s -X POST localhost:8080/api/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"change-me"}' | jq -r .token)
+curl -H "Authorization: Bearer $TOKEN" localhost:8080/api/targets    # 200
+```
+
+Only `Bearer` is accepted; `-u admin:pass` (Basic) returns 401. Failed logins
+are rate-limited per client IP: 3 failures → 5 min ban, then 15 min, then
+60 min, then permanent (cleared by a restart).
+
+## Endpoints
+
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/healthz` | liveness (public) |
+| POST | `/api/login` | exchange `{username,password}` for a JWT (200 / 401) |
+| GET/POST | `/api/targets` | list / create targets (create: superadmin, manager) |
+| GET/PUT/DELETE | `/api/targets/{id}` | read / update (superadmin, manager) / delete (superadmin) |
+| GET | `/api/metrics?target_id=&metric=&from=&to=&limit=&bucket_seconds=` | time-series as `{points, stats}` (RFC3339 times; `bucket_seconds` 60/300/600, response header `X-Effective-Bucket-Seconds` reports the bucket actually used; `target_id` required unless the caller is a corporate-scoped client) |
+| GET | `/api/metrics/latest?target_id=` | latest value per metric |
+| GET | `/api/metrics/available?target_id=` | metrics grouped for the sensor board (system/cpu/memory/interfaces/health/olt/other) |
+| GET | `/api/metrics/availability?from=&to=&tz=` | per-device uptime breakdown (max 32 days, clamped to now; `tz` IANA zone for day buckets) |
+| GET | `/api/metrics/traffic.pdf?target_id=&from=&to=&interfaces=&tz=` | traffic usage PDF (download/upload bytes per interface over the window; `interfaces` is a CSV of ifIndex values, empty = all) |
+| GET | `/api/monitoring` | server/database/poller health snapshot (always 200; superadmin only) |
+| GET/POST | `/api/olt-credentials` | list / create OLT credentials (superadmin, manager) |
+| GET/PUT/DELETE | `/api/olt-credentials/{id}` | read / update / delete (delete: superadmin) |
+| GET | `/api/incidents?from=&to=` | incidents overlapping the window (superadmin, manager) |
+| POST | `/api/incidents` | create an operator RFO incident (superadmin, manager) |
+| PUT | `/api/incidents/{id}` | update times/RFO, including closing an ongoing outage (superadmin, manager) |
+| GET | `/api/incidents/{id}/pdf?tz=` | one-page RFO report PDF (superadmin, manager) |
+| GET | `/api/problems?source=&severity=&status=&target_id=&from=&to=&limit=&offset=` | problem-only log: poller failures + app 5xx/panics (superadmin, manager; default limit 25, max 100; `status` filter includes open counts as `open_poller`/`open_app`) |
+| GET | `/api/settings/company` | publisher name + logo availability |
+| POST | `/api/settings/logo` | upload PNG/JPEG logo, max 5 MB (superadmin) |
+| GET/PUT | `/api/page-layouts/{page}` | per-user widget layout for `dashboard` (superadmin may pass `?user_id=`; save is superadmin only) |
+| POST | `/api/discover` | one-shot SNMP discovery (superadmin, manager); always 200, `ok:false` on failure |
+| GET/POST/DELETE | `/api/users` | user management (superadmin only) |
+| GET/POST/PUT/DELETE | `/api/corporates` | corporate management (list: manager; writes: superadmin) |
+
+Source of truth: `backend/controllers/router.go` (`NewRouter`).
+
+## Examples
+
+Create an ICMP target.
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -X POST localhost:8080/api/targets \
+  -H 'Content-Type: application/json' -d '{
+  "name":"loopback","kind":"icmp","config":{"host":"127.0.0.1","count":4},
+  "interval_seconds":300,"timeout_seconds":5
+}'
+```
+
+Script target (uses `scripts/example_metric.py`):
+
+```json
+{"name":"example","kind":"script","config":{"path":"scripts/example_metric.py"},"interval_seconds":10}
+```
+
+SNMP target (v2c, generic OIDs):
+
+```json
+{"name":"lab","kind":"snmp","config":{
+  "host":"10.0.0.1","port":161,"version":"2c","community":"public",
+  "oids":[{"name":"sysUpTime","oid":"1.3.6.1.2.1.1.3.0"}]
+}}
+```
+
+SNMP target using a vendor profile and a group/interface selection:
+
+```json
+{"name":"router","kind":"snmp","config":{
+  "host":"10.0.0.2","version":"2c","community":"public","profile":"mikrotik",
+  "groups":["system","health"],"interfaces":["1","2"],
+  "interface_labels":{"1":"uplink","2":"lan"}
+}}
+```
+
+Create an OLT credential, then a script target that uses it:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" -X POST localhost:8080/api/olt-credentials \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"olt-1","kind":"cdata","host":"160.25.54.xx","port":10xx,"username":"xxxxxxs","password":"xxxxx"}'
+
+curl -H "Authorization: Bearer $TOKEN" -X POST localhost:8080/api/targets \
+  -H 'Content-Type: application/json' -d '{
+  "name":"OLT-CDATA","kind":"script",
+  "config":{"path":"/scripts/olt_cdata/cdata.py","credential_id":"<uuid>"},
+  "interval_seconds":360,"timeout_seconds":300
+}'
+```
