@@ -72,12 +72,6 @@ func TestFormatDuration(t *testing.T) {
 	}
 }
 
-func TestFormatPct(t *testing.T) {
-	if got := formatPct(12.345); got != "12.35%" {
-		t.Fatalf("formatPct = %q", got)
-	}
-}
-
 // buildIncidentPDF must render a valid PDF from plain data, with no logo file
 // present and no database. This is a smoke test for the layout path.
 func TestBuildIncidentPDF(t *testing.T) {

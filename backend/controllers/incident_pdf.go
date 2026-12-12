@@ -159,10 +159,12 @@ func displayLocation(tz string) *time.Location {
 	return time.Local
 }
 
-// buildIncidentPDF lays out a clean one-page RFO report: brand header, a status
-// badge, a metadata grid, impact stat cards, and the RFO note box. Text falls
-// back to ASCII-safe if the core font cannot encode a rune (gofpdf's built-in
-// fonts are Latin-1 only).
+// buildIncidentPDF lays out a minimalist RFO report: document kicker, device
+// title with a single status chip, a hairline detail grid, impact figures on
+// one baseline, the RFO narrative as unboxed pull text, and a numbered action
+// log whose photos sit in fixed frames. Ink-on-white throughout — the status
+// chip is the only color in the document. Text falls back to ASCII-safe if the
+// core font cannot encode a rune (gofpdf's built-in fonts are Latin-1 only).
 func buildIncidentPDF(rep pdfReport) ([]byte, error) {
 	pdf := gofpdf.New("P", "mm", "A4", "")
 	pdf.SetMargins(16, 16, 16)
@@ -177,16 +179,14 @@ func buildIncidentPDF(rep pdfReport) ([]byte, error) {
 		width = 178.0
 	)
 
-	// Palette: quiet neutral surfaces with one accent, so the report reads as a
-	// document rather than a default template.
-	navyR, navyG, navyB := 30, 41, 59
-	greyR, greyG, greyB := 100, 116, 139
-	accentR, accentG, accentB := 37, 99, 235
-	borderR, borderG, borderB := 226, 232, 240
+	// Ink-on-white palette: near-black text, mid-grey labels, hairline rules.
+	inkR, inkG, inkB := 24, 24, 27
+	greyR, greyG, greyB := 113, 113, 122
+	faintR, faintG, faintB := 228, 228, 231
 
 	pdf.SetFooterFunc(func() {
 		pdf.SetY(-16)
-		pdf.SetDrawColor(borderR, borderG, borderB)
+		pdf.SetDrawColor(faintR, faintG, faintB)
 		pdf.SetLineWidth(0.2)
 		pdf.Line(left, pdf.GetY(), right, pdf.GetY())
 		pdf.SetY(-13)
@@ -202,214 +202,231 @@ func buildIncidentPDF(rep pdfReport) ([]byte, error) {
 	// --- Brand header: logo + publisher name ---
 	headerBottom := pdfBrandHeader(pdf, rep.Company, "Laporan Gangguan - Reason For Outage", rep.LogoPath)
 
-	// Accent rule under the header.
-	yy := headerBottom + 4
-	pdf.SetDrawColor(accentR, accentG, accentB)
-	pdf.SetLineWidth(0.7)
-	pdf.Line(left, yy, right, yy)
-	pdf.SetLineWidth(0.2)
+	yy := headerBottom + 10
 
-	// --- Title + status badge ---
-	yy += 9
+	// --- Kicker, then title with the status chip on the same baseline ---
 	pdf.SetXY(left, yy)
-	pdf.SetFont("Helvetica", "B", 20)
-	pdf.SetTextColor(navyR, navyG, navyB)
-	pdf.CellFormat(width-46, 10, safeText(pdf, "Laporan Gangguan"), "", 0, "L", false, 0, "")
+	pdf.SetFont("Helvetica", "", 8.5)
+	pdf.SetTextColor(greyR, greyG, greyB)
+	pdf.CellFormat(width, 4, safeText(pdf, "LAPORAN GANGGUAN / REASON FOR OUTAGE"), "", 2, "L", false, 0, "")
 
-	badge := "BERLANGSUNG"
-	bcR, bcG, bcB := 217, 119, 6
+	yy += 8
+	pdf.SetXY(left, yy)
+	pdf.SetFont("Helvetica", "B", 21)
+	pdf.SetTextColor(inkR, inkG, inkB)
+	pdf.CellFormat(width-42, 10, safeText(pdf, rep.Target.Name), "", 0, "L", false, 0, "")
+
+	chipR, chipG, chipB := 180, 83, 9
+	chipBgR, chipBgG, chipBgB := 254, 243, 199
+	chip := "Berlangsung"
 	if !rep.Ongoing {
-		badge = "SELESAI"
-		bcR, bcG, bcB = 22, 163, 74
+		chip = "Selesai"
+		chipR, chipG, chipB = 21, 128, 61
+		chipBgR, chipBgG, chipBgB = 220, 252, 231
 	}
-	pdf.SetFont("Helvetica", "B", 8)
-	bw := pdf.GetStringWidth(badge) + 10
-	bx := right - bw
-	by := yy + 1.7
-	pdf.SetFillColor(bcR, bcG, bcB)
-	pdf.RoundedRect(bx, by, bw, 7, 3.5, "1234", "F")
-	pdf.SetXY(bx, by)
-	pdf.SetTextColor(255, 255, 255)
-	pdf.CellFormat(bw, 7, badge, "", 0, "C", false, 0, "")
+	pdf.SetFont("Helvetica", "B", 8.5)
+	cw := pdf.GetStringWidth(safeText(pdf, chip)) + 9
+	cx := right - cw
+	cy := yy + 2.4
+	pdf.SetFillColor(chipBgR, chipBgG, chipBgB)
+	pdf.RoundedRect(cx, cy, cw, 6.5, 3.25, "1234", "F")
+	pdf.SetXY(cx, cy)
+	pdf.SetTextColor(chipR, chipG, chipB)
+	pdf.CellFormat(cw, 6.5, safeText(pdf, chip), "", 0, "C", false, 0, "")
 
+	// Host line: the identifier a technician needs when standing at the device.
 	yy += 11
+	host := targetHostString(rep.Target)
+	if host == "" {
+		host = rep.Target.Name
+	}
 	pdf.SetXY(left, yy)
 	pdf.SetFont("Helvetica", "", 10)
 	pdf.SetTextColor(greyR, greyG, greyB)
-	pdf.CellFormat(width, 5, safeText(pdf, "Reason For Outage (RFO)"), "", 2, "L", false, 0, "")
+	pdf.CellFormat(width, 5, safeText(pdf, host), "", 2, "L", false, 0, "")
 
-	// --- Section: incident detail grid ---
-	yy += 6
-	sectionHead(pdf, left, right, width, yy, "DETAIL INSIDEN", accentR, accentG, accentB, borderR, borderG, borderB)
-	yy = pdf.GetY() + 3
+	// The single strong rule of the document closes the masthead.
+	yy += 8
+	pdf.SetDrawColor(inkR, inkG, inkB)
+	pdf.SetLineWidth(0.6)
+	pdf.Line(left, yy, right, yy)
+	pdf.SetLineWidth(0.2)
 
-	colW := (width - 10) / 2
-	rightX := left + colW + 10
+	// --- Detail grid: label-over-value pairs, two columns, hairline rows ---
+	yy += 5
+	sectionHead(pdf, left, right, width, yy, "DETAIL INSIDEN", inkR, inkG, inkB, faintR, faintG, faintB)
+	yy = pdf.GetY() + 4
+
+	colW := (width - 14) / 2
+	rightX := left + colW + 14
 	field := func(x, fy float64, label, value string) float64 {
 		pdf.SetXY(x, fy)
-		pdf.SetFont("Helvetica", "B", 7.5)
+		pdf.SetFont("Helvetica", "", 7.5)
 		pdf.SetTextColor(greyR, greyG, greyB)
-		pdf.CellFormat(colW, 4, strings.ToUpper(safeText(pdf, label)), "", 2, "L", false, 0, "")
-		pdf.SetXY(x, fy+4)
+		pdf.CellFormat(colW, 3.8, safeText(pdf, label), "", 2, "L", false, 0, "")
+		pdf.SetXY(x, fy+4.4)
 		pdf.SetFont("Helvetica", "", 10.5)
-		pdf.SetTextColor(navyR, navyG, navyB)
+		pdf.SetTextColor(inkR, inkG, inkB)
 		pdf.MultiCell(colW, 5.2, safeText(pdf, value), "", "L", false)
 		return pdf.GetY()
 	}
+	// row draws its hairline first, then lays the pair of fields on top of it.
 	row := func(l1, v1, l2, v2 string) {
-		y1 := field(left, yy, l1, v1)
+		pdf.SetDrawColor(faintR, faintG, faintB)
+		pdf.Line(left, yy, right, yy)
+		y1 := field(left, yy+2.5, l1, v1)
 		y2 := y1
 		if l2 != "" {
-			y2 = field(rightX, yy, l2, v2)
+			y2 = field(rightX, yy+2.5, l2, v2)
 		}
 		if y2 > y1 {
 			yy = y2
 		} else {
 			yy = y1
 		}
-		yy += 3.5
+		yy += 3
 	}
 
-	host := targetHostString(rep.Target)
-	if host == "" {
-		host = rep.Target.Name
-	}
 	endLabel := formatIDTime(rep.End.In(rep.Loc))
 	if rep.Ongoing {
 		endLabel = "Masih berlangsung (per " + formatIDTime(rep.Now.In(rep.Loc)) + ")"
 	}
 
-	// Incident id leads the block, then a clean two-column detail grid.
-	yy = field(left, yy, "ID Insiden", rep.Incident.ID) + 3.5
-	row("Device", rep.Target.Name, "Host", host)
-	row("Mulai", formatIDTime(rep.Incident.StartedAt.In(rep.Loc)), "Akhir", endLabel)
+	row("ID Insiden", rep.Incident.ID, "Device", rep.Target.Name)
+	row("Waktu Mulai", formatIDTime(rep.Incident.StartedAt.In(rep.Loc)), "Waktu Selesai", endLabel)
+	pdf.SetDrawColor(faintR, faintG, faintB)
+	pdf.Line(left, yy, right, yy)
+	yy += 6
 
-	// --- Section: impact stat cards ---
-	yy += 3
-	sectionHead(pdf, left, right, width, yy, "RINGKASAN DAMPAK", accentR, accentG, accentB, borderR, borderG, borderB)
-	yy = pdf.GetY() + 4
+	// --- Impact: the one figure an operator is asked about, total downtime ---
+	sectionHead(pdf, left, right, width, yy, "DAMPAK", inkR, inkG, inkB, faintR, faintG, faintB)
+	yy = pdf.GetY() + 5
 
-	downStr := formatDurationFormal(time.Duration(rep.Summary.DownSeconds) * time.Second)
-	unkStr := formatDurationFormal(time.Duration(rep.Summary.UnknownSeconds) * time.Second)
-	winStr := formatDurationFormal(rep.End.Sub(rep.Incident.StartedAt))
-	pctStr := "—"
-	if rep.Summary.DowntimePct != nil {
-		pctStr = formatPct(*rep.Summary.DowntimePct)
-	}
-	// A quiet stat strip on one baseline: label above, value below, separated by
-	// hairlines. No filled boxes, so it reads as a document table, not widgets.
-	stats := []struct{ label, value, sub string }{
-		{"Durasi Jendela", winStr, "rentang insiden"},
-		{"Total Downtime", downStr, pctStr + " dari waktu teramati"},
-		{"Tidak Teramati", unkStr, "celah data sampling"},
-	}
-	colGap := 8.0
-	colW2 := (width - 2*colGap) / 3
-	statTop := pdf.GetY() + 5
-	for i, c := range stats {
-		x := left + float64(i)*(colW2+colGap)
-		if i > 0 {
-			pdf.SetDrawColor(borderR, borderG, borderB)
-			pdf.SetLineWidth(0.2)
-			pdf.Line(x-colGap/2, statTop, x-colGap/2, statTop+15)
-		}
-		pdf.SetXY(x, statTop)
-		pdf.SetFont("Helvetica", "B", 7.5)
-		pdf.SetTextColor(greyR, greyG, greyB)
-		pdf.CellFormat(colW2, 4, strings.ToUpper(safeText(pdf, c.label)), "", 2, "L", false, 0, "")
-		pdf.SetXY(x, statTop+4.5)
-		pdf.SetFont("Helvetica", "B", 16)
-		pdf.SetTextColor(navyR, navyG, navyB)
-		pdf.CellFormat(colW2, 8, safeText(pdf, c.value), "", 2, "L", false, 0, "")
-		pdf.SetXY(x, statTop+13)
-		pdf.SetFont("Helvetica", "", 7.5)
-		pdf.SetTextColor(greyR, greyG, greyB)
-		pdf.CellFormat(colW2, 4, safeText(pdf, c.sub), "", 0, "L", false, 0, "")
-	}
-	statBottom := statTop + 17
-	yy = statBottom + 9
+	pdf.SetXY(left, yy)
+	pdf.SetFont("Helvetica", "", 7.5)
+	pdf.SetTextColor(greyR, greyG, greyB)
+	pdf.CellFormat(width, 4, safeText(pdf, "Total Downtime"), "", 2, "L", false, 0, "")
+	pdf.SetXY(left, yy+4.5)
+	pdf.SetFont("Helvetica", "B", 15)
+	pdf.SetTextColor(inkR, inkG, inkB)
+	pdf.CellFormat(width, 8, safeText(pdf, formatDurationFormal(time.Duration(rep.Summary.DownSeconds)*time.Second)), "", 2, "L", false, 0, "")
+	yy += 20
 
-	// --- Section: RFO note ---
-	sectionHead(pdf, left, right, width, yy, "REASON FOR OUTAGE", accentR, accentG, accentB, borderR, borderG, borderB)
-	yy = pdf.GetY() + 4
+	// --- RFO narrative: pull text, deliberately unboxed ---
+	sectionHead(pdf, left, right, width, yy, "REASON FOR OUTAGE", inkR, inkG, inkB, faintR, faintG, faintB)
+	yy = pdf.GetY() + 5
 
-	// A plain bordered note panel: no rounded fill or side bar, just a hairline
-	// box so the operator's text reads as content, not a callout.
-	rfo := safeText(pdf, rep.Incident.RFO)
 	pdf.SetFont("Helvetica", "", 11)
-	lines := pdf.SplitLines([]byte(rfo), width-10)
-	boxH := float64(len(lines))*6.2 + 7
-	if boxH < 16 {
-		boxH = 16
+	for _, ln := range pdf.SplitLines([]byte(safeText(pdf, rep.Incident.RFO)), width-12) {
+		if yy+6.2 > 265 {
+			pdf.AddPage()
+			yy = 20
+		}
+		pdf.SetXY(left, yy)
+		pdf.Cell(width-12, 6.2, string(ln))
+		yy += 6.2
 	}
-	pdf.SetDrawColor(borderR, borderG, borderB)
-	pdf.SetLineWidth(0.2)
-	pdf.Rect(left, yy, width, boxH, "D")
-	pdf.SetXY(left+5, yy+3.5)
-	pdf.SetTextColor(navyR, navyG, navyB)
-	pdf.MultiCell(width-10, 6.2, rfo, "", "L", false)
-	yy += boxH + 9
+	yy += 5
 
-	// --- Section: team actions, oldest first, each optionally with its photo ---
+	// --- Action log: numbered entries, each optionally with its photo ---
 	if len(rep.Actions) > 0 {
-		sectionHead(pdf, left, right, width, yy, "TINDAKAN TIM", accentR, accentG, accentB, borderR, borderG, borderB)
-		yy = pdf.GetY() + 4
+		drawHead := func() {
+			sectionHead(pdf, left, right, width, yy, "TINDAKAN TIM", inkR, inkG, inkB, faintR, faintG, faintB)
+			yy = pdf.GetY() + 5
+		}
+		// The heading needs its first entry beneath it: if the remaining space
+		// cannot hold that entry (text + photo), start on a fresh page instead
+		// of stranding the heading above blank space.
+		headH := 9.0 // heading line + rule + gap
+		first := rep.Actions[0]
+		need := headH + 12
+		if p, ok := rep.Photos[first.ID]; ok {
+			_, ph := incidentPhotoSize(pdf, p, first.ID)
+			need += ph + 5
+		}
+		if yy+need > 277 {
+			pdf.AddPage()
+			yy = 20
+		}
+		drawHead()
 
+		const indent = 9.0
+		colX := left + indent + 1
+		colW := width - indent - 1
 		for i, act := range rep.Actions {
-			name := "-"
-			if act.DoneByName != nil && *act.DoneByName != "" {
-				name = *act.DoneByName
+			_, hasPhoto := rep.Photos[act.ID]
+			// Estimate the whole entry's height up front so text and photo
+			// land on the same page: an entry stranded above a blank
+			// remainder while its photo jumps ahead reads as broken layout.
+			textH := float64(len(pdf.SplitLines([]byte(safeText(pdf, act.Action)), colW))) * 5.2
+			entryH := textH + 4 + 2.5
+			photoW, photoH := 0.0, 0.0
+			if hasPhoto {
+				photoW, photoH = incidentPhotoSize(pdf, rep.Photos[act.ID], act.ID)
+				entryH += photoH + 5
+			} else {
+				entryH += 6.5 // photo note line
+			}
+			if yy+entryH > 277 {
+				pdf.AddPage()
+				yy = 20
+				drawHead()
 			}
 
+			// Number in the margin, action text in the column.
 			pdf.SetXY(left, yy)
-			pdf.SetFont("Helvetica", "", 10.5)
-			pdf.SetTextColor(navyR, navyG, navyB)
-			pdf.MultiCell(width, 5.2, safeText(pdf, fmt.Sprintf("%d. %s", i+1, act.Action)), "", "L", false)
+			pdf.SetFont("Helvetica", "B", 10.5)
+			pdf.SetTextColor(inkR, inkG, inkB)
+			pdf.Cell(indent, 5.2, fmt.Sprintf("%d.", i+1))
+			pdf.SetX(colX)
+			pdf.MultiCell(colW, 5.2, safeText(pdf, act.Action), "", "L", false)
 			yy = pdf.GetY()
 
-			pdf.SetXY(left, yy)
-			pdf.SetFont("Helvetica", "", 7.5)
+			pdf.SetX(colX)
+			pdf.SetFont("Helvetica", "", 8)
 			pdf.SetTextColor(greyR, greyG, greyB)
-			pdf.CellFormat(width, 4, safeText(pdf, "- "+name+" , "+formatIDTime(act.CreatedAt.In(rep.Loc))), "", 2, "L", false, 0, "")
-			yy = pdf.GetY() + 2
+			pdf.CellFormat(colW, 4, safeText(pdf, formatIDTime(act.CreatedAt.In(rep.Loc))), "", 2, "L", false, 0, "")
+			yy = pdf.GetY() + 2.5
 
-			_, hasPhoto := rep.Photos[act.ID]
-			if act.PhotoKey != nil && !hasPhoto {
-				// The action carries a photo but its bytes failed to load, so
-				// say so instead of leaving a silent gap in the narrative.
-				pdf.SetXY(left, yy)
+			switch {
+			case hasPhoto && photoW > 0:
+				px := colX + (colW-photoW)/2
+				pdf.SetDrawColor(faintR, faintG, faintB)
+				pdf.SetLineWidth(0.2)
+				pdf.Rect(px, yy, photoW, photoH, "D")
+				pdf.Image(act.ID, px, yy, photoW, photoH, false, "jpg", 0, "")
+				yy += photoH + 5
+			case act.PhotoKey == nil:
+				// No photo attached: say so plainly instead of leaving the
+				// reader guessing whether evidence was dropped.
+				pdf.SetXY(colX, yy)
 				pdf.SetFont("Helvetica", "I", 7.5)
 				pdf.SetTextColor(greyR, greyG, greyB)
-				pdf.CellFormat(width, 4, safeText(pdf, "(foto tidak dapat dimuat)"), "", 2, "L", false, 0, "")
-				yy = pdf.GetY() + 2
+				pdf.CellFormat(colW, 4, safeText(pdf, "Tidak ada foto."), "", 2, "L", false, 0, "")
+				yy = pdf.GetY() + 2.5
+			default:
+				// The action carries a photo but its bytes failed to load, so
+				// say so instead of leaving a silent gap in the narrative.
+				pdf.SetXY(colX, yy)
+				pdf.SetFont("Helvetica", "I", 7.5)
+				pdf.SetTextColor(greyR, greyG, greyB)
+				pdf.CellFormat(colW, 4, safeText(pdf, "Foto tidak dapat dimuat."), "", 2, "L", false, 0, "")
+				yy = pdf.GetY() + 2.5
 			}
-			if hasPhoto {
-				data := rep.Photos[act.ID]
-				opts := gofpdf.ImageOptions{ImageType: "jpg"}
-				info := pdf.RegisterImageOptionsReader(act.ID, opts, bytes.NewReader(data))
-				// Keep ~40mm of room before starting a photo; a taller image
-				// would straddle the footer otherwise.
-				w := 60.0
-				h := w * float64(info.Height()) / float64(info.Width())
-				if pdf.GetY()+h > 277 {
-					pdf.AddPage()
-				}
-				pdf.Image(act.ID, left, pdf.GetY(), w, h, false, "jpg", 0, "")
-				yy = pdf.GetY() + h + 3
-			} else {
-				yy += 1
+			if !hasPhoto && i < len(rep.Actions)-1 {
+				pdf.SetDrawColor(faintR, faintG, faintB)
+				pdf.Line(colX, yy, right, yy)
+				yy += 4.5
 			}
 		}
-		yy += 6
 	}
 
 	// --- Disclaimer ---
-	pdf.SetFont("Helvetica", "I", 8)
+	pdf.SetFont("Helvetica", "", 7.5)
 	pdf.SetTextColor(greyR, greyG, greyB)
-	pdf.SetXY(left, yy)
+	pdf.SetXY(left, yy+4)
 	pdf.MultiCell(width, 4,
-		safeText(pdf, "Downtime dihitung dari sampel ketersediaan di dalam jendela insiden. "+
-			"Waktu tanpa sampel dilaporkan sebagai tidak teramati, bukan downtime."),
+		safeText(pdf, "Downtime dihitung dari sampel ketersediaan di dalam jendela insiden."),
 		"", "L", false)
 
 	var buf bytes.Buffer
@@ -417,6 +434,29 @@ func buildIncidentPDF(rep pdfReport) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+// incidentPhotoSize registers one photo and returns its placed size: full
+// action-column width (168mm), tall screenshots capped at 130mm so a portrait
+// capture cannot swallow the page, aspect ratio always preserved. Calling this
+// before layout lets an entry keep its text and photo on the same page.
+func incidentPhotoSize(pdf *gofpdf.Fpdf, data []byte, name string) (float64, float64) {
+	const (
+		colW = 168.0
+		maxH = 130.0
+	)
+	info := pdf.RegisterImageOptionsReader(name, gofpdf.ImageOptions{ImageType: "jpg"}, bytes.NewReader(data))
+	if info.Width() <= 0 || info.Height() <= 0 {
+		return 0, 0
+	}
+	scale := colW / float64(info.Width())
+	w := colW
+	h := float64(info.Height()) * scale
+	if h > maxH {
+		h = maxH
+		w = float64(info.Width()) * (maxH / float64(info.Height()))
+	}
+	return w, h
 }
 
 // sectionHead draws an uppercase accent label with a hairline rule beneath it,
@@ -531,10 +571,6 @@ func formatDuration(d time.Duration) string {
 		parts = append(parts, strconv.FormatInt(secs, 10)+" dtk")
 	}
 	return strings.Join(parts, " ")
-}
-
-func formatPct(v float64) string {
-	return fmt.Sprintf("%.2f%%", v)
 }
 
 func targetHostString(t models.Target) string {
