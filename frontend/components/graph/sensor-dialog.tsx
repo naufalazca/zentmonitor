@@ -44,7 +44,15 @@ export function SensorDialog({
   targetId: string
   onClose: () => void
 }) {
-  const [rangeMs, setRangeMs] = useState<number>(RANGE_OPTIONS[0].value)
+  // A catalog tile (ts "") means the device reported nothing in the live window,
+  // so its history is almost certainly an outage older than an hour: open on the
+  // widest range instead of the one-hour default that would show only a gap.
+  // graph.tsx remounts this dialog per sensor, so the initial value is enough.
+  const [rangeMs, setRangeMs] = useState<number>(
+    sensor && !sensor.ts
+      ? RANGE_OPTIONS[RANGE_OPTIONS.length - 1].value
+      : RANGE_OPTIONS[0].value
+  )
   // One state keyed by the request identity: loading is simply "the stored
   // result is for a different sensor/range", so the effect never sets state
   // synchronously and a rapid range click cannot show stale data as current.
@@ -103,14 +111,24 @@ export function SensorDialog({
         for (const item of kept)
           if (sensor.strip)
             item.label = item.label.replace(` · ${sensor.strip}`, "")
+        // The sensor itself has no row in the range (typical for a device that
+        // went down before the window opened): chart its reachability line
+        // instead of a blank "no data" panel, so the outage is still visible
+        // and its duration readable.
+        const fallback = !kept.length && sensor.series[0]?.metric !== "icmp.up"
+        const shown = fallback
+          ? chart.series.filter((item) => item.metric === "icmp.up")
+          : kept
         setLoaded({
           key,
-          spec: kept.length
+          spec: shown.length
             ? {
-                name: sensor.section
-                  ? `${sensor.label} · ${sensor.section}`
-                  : sensor.label,
-                chart: { data: chart.data, series: kept },
+                name: fallback
+                  ? `${sensor.label} · Reachability`
+                  : sensor.section
+                    ? `${sensor.label} · ${sensor.section}`
+                    : sensor.label,
+                chart: { data: chart.data, series: shown },
                 down: downSpans(result.points, to.getTime()),
               }
             : null,

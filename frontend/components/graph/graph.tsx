@@ -357,8 +357,15 @@ export function Graph() {
   // Live tile board: one sensor per series, no history rendered on the page.
   const sensors = useMemo(
     () =>
-      buildSensors(points, metricGroups, selectedInterfaces, onuSearch),
-    [points, metricGroups, selectedInterfaces, onuSearch]
+      buildSensors(
+        points,
+        metricGroups,
+        selectedInterfaces,
+        onuSearch,
+        available,
+        interfaces
+      ),
+    [points, metricGroups, selectedInterfaces, onuSearch, available, interfaces]
   )
   const sensorGroups = useMemo(
     () => new Map(available.map((group) => [group.group, group.label])),
@@ -723,7 +730,10 @@ export function Graph() {
       {memoryWidget}
       {oltWidget}
       {sensorsWidget}
+      {/* Remounted per sensor: the dialog seeds its range from the sensor's own
+          freshness, so a picked tile must never inherit the previous one's. */}
       <SensorDialog
+        key={selectedSensor?.key ?? "none"}
         onClose={() => setSelectedSensor(null)}
         sensor={selectedSensor}
         targetId={targetId}

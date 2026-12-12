@@ -1,4 +1,4 @@
-import { type Metric } from "@/lib/api"
+import { type Metric, type MetricGroup } from "@/lib/api"
 
 import { StatCard, statCardGrid } from "./card"
 import {
@@ -187,6 +187,115 @@ function pingSensor(points: Metric[]): Sensor | null {
   }
 }
 
+// A down device writes only icmp.* (SNMP enrichment is gated behind the ping),
+// so the live window cannot name its sensors and the board went blank exactly
+// when its history was what the operator wanted to open. The catalog keeps every
+// metric name the device ever reported, so a placeholder tile per catalog sensor
+// keeps the path into the history charts alive during an outage.
+function placeholderSensors(
+  available: MetricGroup[],
+  live: Sensor[],
+  selected: Set<string>,
+  interfaces: [string, string][],
+  onuSearch: string
+): Sensor[] {
+  const groupOf = new Map<string, string>()
+  const displayOf = new Map<string, string>()
+  for (const group of available)
+    for (const metric of group.metrics) {
+      groupOf.set(metric.name, group.group)
+      displayOf.set(metric.name, metric.display)
+    }
+  const covered = new Set(
+    live.flatMap((sensor) =>
+      sensor.series.map((line) => `${line.metric}|${line.seriesId}`)
+    )
+  )
+  const empty = (
+    key: string,
+    group: string,
+    label: string,
+    series: SensorLine[],
+    section?: string
+  ): Sensor => ({
+    key,
+    group,
+    label,
+    valueLines: [{ text: "—" }],
+    spokenText: "Tidak ada data",
+    series,
+    section,
+    ts: "",
+  })
+  const out: Sensor[] = []
+
+  // Reachability is the one series every metric's history is anchored on (the
+  // red down band comes from icmp.up), so it must be tappable even when the
+  // poller stopped writing anything at all. Without it a fully silent device
+  // leaves no tile that can show why the rest is empty.
+  if (!live.some((sensor) => sensor.key === "icmp.up"))
+    out.push(
+      empty("catalog|icmp.up", "system", "Reachability", [
+        { metric: "icmp.up", seriesId: "" },
+      ])
+    )
+
+  // Interfaces: one Traffic tile per monitored interface whose octet counters
+  // are still in the catalog. Power/temperature are per-SFP and the catalog has
+  // no labels, so a placeholder for those would invent tiles for ports that
+  // never had a module.
+  const octets = [...groupOf.keys()].filter((name) =>
+    /^if(In|Out)Octets$/.test(name)
+  )
+  // No configured interface list (legacy device) and no live points to derive
+  // one from: fall back to one tile per octet metric, seriesId empty, which the
+  // dialog treats as "every line of this metric".
+  const ports: [string, string][] = interfaces.length
+    ? interfaces
+    : [["", ""]]
+  for (const [id, name] of ports) {
+    if (id && !selected.has(id)) continue
+    const series = octets
+      .filter((metric) => !covered.has(`${metric}|${id}`))
+      .map((metric) => ({ metric, seriesId: id }))
+    if (!series.length) continue
+    out.push(
+      empty(
+        `interface|catalog|${id}`,
+        "interfaces",
+        "Traffic",
+        series,
+        name || undefined
+      )
+    )
+  }
+
+  const byGroup = new Map<string, string[]>()
+  for (const [metric, group] of groupOf) {
+    const target = groupFor(metric, groupOf)
+    if (!target || target === "interfaces") continue
+    if (target === "olt" && onuSearch.trim()) continue
+    // A named gauge's seriesId is its name, so match on the metric prefix: any
+    // live line of this metric already owns a tile.
+    if ([...covered].some((line) => line.startsWith(`${metric}|`))) continue
+    byGroup.set(target, [...(byGroup.get(target) ?? []), metric])
+  }
+  for (const group of sensorGroupOrder) {
+    const metrics = byGroup.get(group)
+    if (!metrics) continue
+    for (const metric of metrics.sort())
+      out.push(
+        empty(
+          `catalog|${metric}`,
+          group,
+          displayOf.get(metric) || metric,
+          [{ metric, seriesId: "" }]
+        )
+      )
+  }
+  return out
+}
+
 // buildSensors follows the chart builders' grouping (see graph.tsx) but keeps
 // only the last finite sample per series: the tile is "sekarang", history is
 // fetched on demand. Interface points are bucketed per interface per category
@@ -196,7 +305,9 @@ export function buildSensors(
   points: Metric[],
   groupOf: Map<string, string>,
   selectedInterfaces: string[],
-  onuSearch: string
+  onuSearch: string,
+  available: MetricGroup[] = [],
+  interfaces: [string, string][] = []
 ): Sensor[] {
   const selected = new Set(selectedInterfaces)
   const query = onuSearch.trim().toLowerCase()
@@ -296,6 +407,15 @@ export function buildSensors(
       .sort((a, b) => a.label.localeCompare(b.label, "id-ID"))
     sensors.push(...groupSensors)
   }
+  // Catalog-only tiles are only worth drawing when the live window has NOTHING
+  // but icmp.*: that is the outage case. On a live device the catalog is
+  // unbounded, so it still names metrics/config the poller stopped reporting —
+  // rendering those would litter the board with permanent "—" tiles.
+  const starved = !points.some((point) => !point.metric.startsWith("icmp."))
+  if (starved)
+    sensors.push(
+      ...placeholderSensors(available, sensors, selected, interfaces, onuSearch)
+    )
   return sensors
 }
 
@@ -316,14 +436,23 @@ export function SensorGrid({
   if (!sensors.length) return null
 
   const tile = (sensor: Sensor) => {
+    // ts === "" marks a catalog placeholder: the device has this sensor, but it
+    // reported nothing in the live window. Say so instead of "Diperbarui".
+    const empty = !sensor.ts
     return (
       <StatCard
         className="transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-brutal-lg"
-        hint={freshnessLabel(sensor.ts, staleAfterMs)}
+        hint={empty ? "Tidak ada data · buka untuk riwayat" : freshnessLabel(sensor.ts, staleAfterMs)}
         key={sensor.key}
-        label={<span className="truncate">{sensor.label}</span>}
+        label={
+          <span className={empty ? "truncate text-muted-foreground" : "truncate"}>
+            {sensor.label}
+          </span>
+        }
         value={
-          sensor.valueLines.length > 1 ? (
+          empty ? (
+            <span className="text-muted-foreground">—</span>
+          ) : sensor.valueLines.length > 1 ? (
             <span className="flex flex-col gap-0.5 text-xl">
               {sensor.valueLines.map((line) => (
                 <span
