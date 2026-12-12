@@ -188,19 +188,30 @@ function interfaceChoicesFor(
     string,
     string
   >
+  // The poller label is the freshest name (ifDescr + ifAlias), so it beats the
+  // description stored when the device was discovered.
+  const fresh = new Map<string, string>()
+  for (const point of points) {
+    const idx = point.labels?.ifIndex
+    const name = point.labels?.name
+    if (idx === undefined || typeof name !== "string" || !name) continue
+    fresh.set(String(idx), name)
+  }
+  const labelFor = (id: string) =>
+    fresh.get(id) || labels[id] || `Interface ${id}`
   const configured = (device?.config?.interfaces ?? []).map((choice) => ({
     id: String(choice),
-    label: labels[String(choice)] || `Interface ${String(choice)}`,
+    label: labelFor(String(choice)),
   }))
   const fromPoints = [
     ...new Set(points.map((point) => String(point.labels?.ifIndex ?? ""))),
   ]
     .filter(Boolean)
-    .map((id) => ({ id, label: labels[id] || `Interface ${id}` }))
+    .map((id) => ({ id, label: labelFor(id) }))
   const base = configured.length ? configured : fromPoints
   const cached = entry.interfaces.map((choice) => ({
     id: choice,
-    label: labels[choice] || `Interface ${choice}`,
+    label: labelFor(choice),
   }))
   const seen = new Set(cached.map((item) => item.id))
   return [...cached, ...base.filter((item) => !seen.has(item.id))]

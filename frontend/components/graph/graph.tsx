@@ -216,11 +216,22 @@ export function Graph() {
       string,
       string
     >
+    // The poller label carries the freshest name (ifDescr + ifAlias), so it
+    // wins over the label stored at discovery time: a description added on the
+    // router later must show up here without re-running discovery.
+    const fresh = new Map<string, string>()
+    for (const point of points) {
+      if (metricGroups.get(point.metric) !== "interfaces") continue
+      const pointLabels = point.labels ?? {}
+      if (pointLabels.ifIndex === undefined) continue
+      if (typeof pointLabels.name === "string" && pointLabels.name)
+        fresh.set(String(pointLabels.ifIndex), pointLabels.name)
+    }
     const configHasSelection =
       Array.isArray(device?.config?.interfaces) ||
       Object.keys(labels).length > 0
     for (const id of device?.config?.interfaces ?? []) {
-      seen.set(id, labels[id] || `Interface ${id}`)
+      seen.set(id, fresh.get(id) || labels[id] || `Interface ${id}`)
     }
     if (!configHasSelection) {
       for (const point of points) {

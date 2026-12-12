@@ -191,14 +191,31 @@ func collectAll(params *gosnmp.GoSNMP, specs []metricSpec, tables []snmpoid.Tabl
 	return out, firstErr
 }
 
-// collectInterfaceNames maps ifIndex → ifDescr for labelling interface metrics.
-// Best-effort: a failed walk just yields no names.
+// collectInterfaceNames maps ifIndex → a display name for labelling interface
+// metrics. ifAlias (ifXTable.18) wins when the operator filled it in — it is the
+// free-text description ("JKT-IX", "ether4 | OLT GE1") and reads better than the
+// bare port name; ifDescr is the fallback for the majority of devices whose
+// alias column is empty. Best-effort: a failed walk just yields no names.
 func collectInterfaceNames(params *gosnmp.GoSNMP) map[string]string {
 	names := map[string]string{}
 	_ = walkIndexed(params, "1.3.6.1.2.1.2.2.1.2", func(idx string, pdu gosnmp.SnmpPDU) {
 		if s, ok := asString(pdu.Value); ok && s != "" {
 			names[idx] = s
 		}
+	})
+	// ifAlias (ifXTable.18) is the operator's free-text description and is where
+	// most MikroTiks put "PORT | tujuan" once ifDescr stays bare ("sfp-sfpplus1").
+	// Keep the port name in front so a tile still says which port the link is on.
+	_ = walkIndexed(params, "1.3.6.1.2.1.31.1.1.1.18", func(idx string, pdu gosnmp.SnmpPDU) {
+		s, ok := asString(pdu.Value)
+		if !ok || s == "" || s == names[idx] {
+			return
+		}
+		if names[idx] == "" {
+			names[idx] = s
+			return
+		}
+		names[idx] += " | " + s
 	})
 	return names
 }
