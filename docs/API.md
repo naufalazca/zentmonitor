@@ -53,6 +53,25 @@ are rate-limited per client IP: 3 failures → 5 min ban, then 15 min, then
 
 Source of truth: `backend/controllers/router.go` (`NewRouter`).
 
+## Metric labels
+
+Every point returned by `/api/metrics` and `/api/metrics/latest` carries
+`{metric, value, labels, ts}`. Interface metrics (`ifInOctets`, `ifOutOctets`,
+`ifInErrors`, `ifOutErrors`, `ifOperStatus`, `ifSpeed`, `ifHighSpeed`, optical
+power) always carry `ifIndex`:
+
+```json
+{"metric":"ifInOctets","value":2310000000,"labels":{"ifIndex":"3","name":"sfp-sfpplus2 | JKT-IX"},"ts":"2026-12-12T04:07:38Z"}
+```
+
+`name` is display-ready and built by the poller as `ifDescr` plus the operator's
+`ifAlias` when that column is filled in (`" | "` separator); devices that leave
+`ifAlias` empty report the bare `ifDescr`. Clients should treat `ifIndex` as the
+series identity — `name` changes when somebody edits the port description on the
+router, and rows written before a rename keep the older name.
+
+OLT metrics carry `pon_id`/`onu_id` (`onu_name` where known) instead.
+
 ## Examples
 
 Create an ICMP target.
