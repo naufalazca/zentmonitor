@@ -4,6 +4,8 @@ import (
 	"os"
 
 	"github.com/jung-kurt/gofpdf"
+
+	"zentmonitor/services"
 )
 
 // pdfBrandHeader draws the publisher logo, company name and a subtitle line at
@@ -44,25 +46,8 @@ func pdfBrandHeader(pdf *gofpdf.Fpdf, company, subtitle, logoPath string) float6
 	return bottom
 }
 
-// slugName reduces a device name to a filename-safe slug, falling back to
-// "device" when nothing survives.
+// slugName forwards to the shared slug helper so report filenames and photo
+// bucket keys cannot drift apart.
 func slugName(target string) string {
-	keep := make([]rune, 0, len(target))
-	for _, r := range target {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
-			keep = append(keep, r)
-		// A dot is kept so a host/IP survives as "10.66.3.1"; filenames may
-		// contain it anywhere after the first character.
-		case r == '-' || r == '_' || r == '.':
-			keep = append(keep, r)
-		default:
-			keep = append(keep, '-')
-		}
-	}
-	slug := string(keep)
-	if slug == "" {
-		return "device"
-	}
-	return slug
+	return services.SlugName(target)
 }

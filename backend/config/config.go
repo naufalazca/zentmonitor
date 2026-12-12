@@ -42,6 +42,12 @@ type Config struct {
 	// 0 (default) keeps every row forever: the problem log is the incident
 	// audit trail, so deleting it has to be an explicit opt-in.
 	ProblemRetentionDays int
+
+	// R2 photo storage for incident action photos; all four set enables uploads.
+	R2AccountID       string
+	R2Bucket          string
+	R2AccessKeyID     string
+	R2SecretAccessKey string
 }
 
 func Load() (Config, error) {
@@ -63,12 +69,26 @@ func Load() (Config, error) {
 		CompanyName:            env("COMPANY_NAME", "PT. Mampang Daya Saba"),
 		CompanyLogoPath:        env("COMPANY_LOGO", "/data/logo/company.png"),
 		ProblemRetentionDays:   envInt("PROBLEM_RETENTION_DAYS", 0),
+		R2AccountID:            env("R2_ACCOUNT_ID", ""),
+		R2Bucket:               env("R2_BUCKET", ""),
+		R2AccessKeyID:          env("R2_ACCESS_KEY_ID", ""),
+		R2SecretAccessKey:      env("R2_SECRET_ACCESS_KEY", ""),
 	}
 	if c.PollerWorkers < 1 {
 		return c, fmt.Errorf("POLLER_WORKERS must be >= 1")
 	}
 	if c.IsProduction() && c.JWTSecret == "" {
 		return c, fmt.Errorf("JWT_SECRET must be set when APP_ENV=production")
+	}
+	// A partial R2 config would fail only at first upload; reject it at startup.
+	r2Set := 0
+	for _, v := range []string{c.R2AccountID, c.R2Bucket, c.R2AccessKeyID, c.R2SecretAccessKey} {
+		if v != "" {
+			r2Set++
+		}
+	}
+	if r2Set != 0 && r2Set != 4 {
+		return c, fmt.Errorf("R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY must be set together")
 	}
 	return c, nil
 }

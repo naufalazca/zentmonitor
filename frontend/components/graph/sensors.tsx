@@ -271,7 +271,7 @@ function placeholderSensors(
   }
 
   const byGroup = new Map<string, string[]>()
-  for (const [metric, group] of groupOf) {
+  for (const [metric] of groupOf) {
     const target = groupFor(metric, groupOf)
     if (!target || target === "interfaces") continue
     if (target === "olt" && onuSearch.trim()) continue

@@ -3,7 +3,9 @@ package controllers
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -62,6 +64,37 @@ func (s *Server) incidentPDF(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A missing action log is not a report failure; anything else aborts the
+	// render so the operator does not ship a partially filled document.
+	actions, err := s.Incidents.ListActions(r.Context(), inc.ID, scope)
+	if err != nil && !errors.Is(err, models.ErrNotFound) {
+		writeServiceError(w, err)
+		return
+	}
+
+	// Photos are embedded, not linked: the PDF must stay self-contained for
+	// archiving. Cap the count so a photo-heavy incident cannot push the file
+	// past a size operators can still email.
+	photos := map[string][]byte{}
+	embedded := 0
+	if s.Storage.Enabled() {
+		for _, act := range actions {
+			if act.PhotoKey == nil {
+				continue
+			}
+			if embedded >= 12 {
+				log.Printf("incident pdf: photo cap reached, skipping embed for action %s", act.ID)
+				continue
+			}
+			data, _, err := s.Incidents.ActionPhoto(r.Context(), inc.ID, act.ID, scope, s.Storage)
+			if err != nil {
+				continue
+			}
+			photos[act.ID] = data
+			embedded++
+		}
+	}
+
 	pdf, err := buildIncidentPDF(pdfReport{
 		Company:  s.CompanyName,
 		LogoPath: s.CompanyLogoPath,
@@ -72,6 +105,8 @@ func (s *Server) incidentPDF(w http.ResponseWriter, r *http.Request) {
 		End:      end,
 		Loc:      loc,
 		Summary:  report,
+		Actions:  actions,
+		Photos:   photos,
 	})
 	if err != nil {
 		writeServiceError(w, err)
@@ -108,6 +143,8 @@ type pdfReport struct {
 	End      time.Time
 	Loc      *time.Location
 	Summary  models.TargetAvailability
+	Actions  []models.IncidentAction
+	Photos   map[string][]byte
 }
 
 // displayLocation resolves the zone the report should print in. An unknown or
@@ -312,6 +349,59 @@ func buildIncidentPDF(rep pdfReport) ([]byte, error) {
 	pdf.SetTextColor(navyR, navyG, navyB)
 	pdf.MultiCell(width-10, 6.2, rfo, "", "L", false)
 	yy += boxH + 9
+
+	// --- Section: team actions, oldest first, each optionally with its photo ---
+	if len(rep.Actions) > 0 {
+		sectionHead(pdf, left, right, width, yy, "TINDAKAN TIM", accentR, accentG, accentB, borderR, borderG, borderB)
+		yy = pdf.GetY() + 4
+
+		for i, act := range rep.Actions {
+			name := "-"
+			if act.DoneByName != nil && *act.DoneByName != "" {
+				name = *act.DoneByName
+			}
+
+			pdf.SetXY(left, yy)
+			pdf.SetFont("Helvetica", "", 10.5)
+			pdf.SetTextColor(navyR, navyG, navyB)
+			pdf.MultiCell(width, 5.2, safeText(pdf, fmt.Sprintf("%d. %s", i+1, act.Action)), "", "L", false)
+			yy = pdf.GetY()
+
+			pdf.SetXY(left, yy)
+			pdf.SetFont("Helvetica", "", 7.5)
+			pdf.SetTextColor(greyR, greyG, greyB)
+			pdf.CellFormat(width, 4, safeText(pdf, "- "+name+" , "+formatIDTime(act.CreatedAt.In(rep.Loc))), "", 2, "L", false, 0, "")
+			yy = pdf.GetY() + 2
+
+			_, hasPhoto := rep.Photos[act.ID]
+			if act.PhotoKey != nil && !hasPhoto {
+				// The action carries a photo but its bytes failed to load, so
+				// say so instead of leaving a silent gap in the narrative.
+				pdf.SetXY(left, yy)
+				pdf.SetFont("Helvetica", "I", 7.5)
+				pdf.SetTextColor(greyR, greyG, greyB)
+				pdf.CellFormat(width, 4, safeText(pdf, "(foto tidak dapat dimuat)"), "", 2, "L", false, 0, "")
+				yy = pdf.GetY() + 2
+			}
+			if hasPhoto {
+				data := rep.Photos[act.ID]
+				opts := gofpdf.ImageOptions{ImageType: "jpg"}
+				info := pdf.RegisterImageOptionsReader(act.ID, opts, bytes.NewReader(data))
+				// Keep ~40mm of room before starting a photo; a taller image
+				// would straddle the footer otherwise.
+				w := 60.0
+				h := w * float64(info.Height()) / float64(info.Width())
+				if pdf.GetY()+h > 277 {
+					pdf.AddPage()
+				}
+				pdf.Image(act.ID, left, pdf.GetY(), w, h, false, "jpg", 0, "")
+				yy = pdf.GetY() + h + 3
+			} else {
+				yy += 1
+			}
+		}
+		yy += 6
+	}
 
 	// --- Disclaimer ---
 	pdf.SetFont("Helvetica", "I", 8)

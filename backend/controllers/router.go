@@ -27,6 +27,9 @@ type Server struct {
 	Auth        *services.AuthService
 	Users       *services.UserService
 	Problems    *services.ProblemService
+	// Storage holds incident action photos; nil or unconfigured degrades to
+	// photo endpoints returning a validation error instead of a panic.
+	Storage *services.R2Storage
 
 	DBHealth     func(context.Context) models.DBHealth
 	PollerHealth func(time.Time) poller.PollerHealth
@@ -118,6 +121,11 @@ func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 					r.Get("/{id}/pdf", s.incidentPDF)
 					r.Post("/", s.createIncident)
 					r.Put("/{id}", s.updateIncident)
+					r.Get("/{id}/actions", s.listIncidentActions)
+					r.Post("/{id}/actions", s.createIncidentAction)
+					r.Delete("/{id}/actions/{actionId}", s.deleteIncidentAction)
+					r.Post("/{id}/actions/{actionId}/photo", s.uploadActionPhoto)
+					r.Get("/{id}/actions/{actionId}/photo", s.downloadActionPhoto)
 				})
 
 				// Problem-only log: poller failures and app 5xx/panics, split by

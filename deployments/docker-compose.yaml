@@ -112,6 +112,13 @@ services:
       # `logo` (lihat mounts di bawah); superadmin mengunggahnya lewat /settings.
       COMPANY_NAME: ${COMPANY_NAME:-PT. Mampang Daya Saba}
       COMPANY_LOGO: ${COMPANY_LOGO:-/data/logo/company.png}
+      # Foto tindakan tim (Cloudflare R2). Kosong = fitur foto nonaktif; semua
+      # 4 var wajib terisi bersamaan (server menolak sebagian). Bucket tetap
+      # private: baca lewat proxy API yang ter-autentikasi, bukan URL publik.
+      R2_ACCOUNT_ID: ${R2_ACCOUNT_ID:-}
+      R2_BUCKET: ${R2_BUCKET:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
     ports:
       # Origin-only: nginx on this host proxies 127.0.0.1:8080. Publishing on
       # 0.0.0.0 let anyone skip Cloudflare (no WAF, no TLS, no rate limit) by

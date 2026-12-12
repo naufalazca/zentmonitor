@@ -2,6 +2,7 @@
 
 import { useState } from "react"
 
+import { ActionList } from "@/components/incidents/action-list"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -190,6 +191,12 @@ export function IncidentForm({
           onChange={(event) => setDraft({ ...draft, rfo: event.target.value })}
         />
       </label>
+      {draft.id ? (
+        <ActionList
+          incidentId={draft.id}
+          onError={setError}
+        />
+      ) : null}
       {error ? <p className="text-xs text-destructive">{error}</p> : null}
       <div className="flex justify-end gap-2">
         <Button size="sm" variant="ghost" onClick={onCancel}>

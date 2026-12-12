@@ -392,8 +392,12 @@ function AvailabilityContent() {
   }, [monthOffset])
 
   useEffect(() => {
-    setLoading(true)
-    const timer = window.setTimeout(() => void load(), 0)
+    // setLoading runs inside the timer, not the effect body, to keep the
+    // synchronous-setState lint rule happy.
+    const timer = window.setTimeout(() => {
+      setLoading(true)
+      void load()
+    }, 0)
     return () => window.clearTimeout(timer)
   }, [load])
 
