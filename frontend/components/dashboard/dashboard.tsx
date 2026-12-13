@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { RefreshCw } from "lucide-react"
+import { Activity, RefreshCw, Users } from "lucide-react"
 
 import {
   fetchDevices,
@@ -96,9 +96,116 @@ function normalize(widgets: PageWidget[]): PageWidget[] {
   })
 }
 
+function clock(value: Date | null) {
+  return value
+    ? value.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })
+    : "—"
+}
+
+// DashboardHero is the page masthead: uptime-at-a-glance on one ink baseline
+// row, so ops can read fleet health before scrolling to a single widget.
+function DashboardHero({
+  devices,
+  loading,
+  syncedAt,
+  scope,
+}: {
+  devices: Device[]
+  loading: boolean
+  syncedAt: Date | null
+  scope: string
+}) {
+  const up = devices.filter((device) => device.status === "up").length
+  const down = devices.filter((device) => device.status === "down").length
+  const availability = devices.length
+    ? Math.round((up / devices.length) * 100)
+    : null
+  const urgent = down > 0
+
+  return (
+    <section className="border-2 border-border bg-card shadow-brutal-lg">
+      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b-2 border-border bg-primary px-4 py-2 text-primary-foreground">
+        <p className="flex items-center gap-2 font-mono text-[10px] font-bold tracking-[0.18em] uppercase">
+          <Activity aria-hidden="true" className="size-3.5" />
+          Konsol operasi · {scope}
+        </p>
+        <p className="flex items-center gap-2 font-mono text-[10px] font-bold tracking-[0.18em] uppercase">
+          <span
+            aria-hidden="true"
+            className={`size-2 ${loading ? "animate-pulse bg-foreground" : "bg-success"}`}
+          />
+          {loading ? "Menghubungkan…" : `Sinkron ${clock(syncedAt)}`}
+        </p>
+      </div>
+
+      <div className="grid items-end gap-6 p-5 sm:p-7 lg:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="min-w-0">
+          <h1 className="font-heading text-4xl leading-none tracking-tight uppercase sm:text-5xl">
+            Dashboard
+          </h1>
+          <p className="mt-3 max-w-prose font-mono text-xs leading-relaxed text-muted-foreground">
+            Status seluruh device yang Anda pantau, satu tampilan. Angka
+            diperbarui otomatis dari polling terakhir.
+          </p>
+          <dl className="mt-6 flex flex-wrap gap-2">
+            {[
+              ["Total", devices.length],
+              ["Up", up],
+              ["Down", down],
+              ["Unknown", devices.length - up - down],
+            ].map(([label, value]) => (
+              <div
+                className="flex items-baseline gap-2 border-2 border-border bg-background px-3 py-1.5"
+                key={label as string}
+              >
+                <dt className="font-mono text-[10px] font-bold tracking-[0.14em] text-muted-foreground uppercase">
+                  {label}
+                </dt>
+                <dd className="font-heading text-lg leading-none tabular-nums">
+                  {value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+
+        <div className="flex items-end gap-3">
+          <div
+            aria-hidden="true"
+            className={`grid size-14 place-items-center border-2 border-border text-2xl font-bold shadow-brutal-sm ${
+              urgent
+                ? "bg-destructive text-destructive-foreground"
+                : "bg-success text-success-foreground"
+            }`}
+          >
+            {urgent ? "!" : "✓"}
+          </div>
+          <div>
+            <p className="font-mono text-[10px] font-bold tracking-[0.18em] text-muted-foreground uppercase">
+              Ketersediaan armada
+            </p>
+            <p className="font-heading text-6xl leading-none tabular-nums">
+              {availability === null ? "—" : availability}
+              <span className="ml-1 text-xl">%</span>
+            </p>
+            <p className="mt-1 font-mono text-[11px] font-semibold">
+              {devices.length === 0
+                ? "Belum ada device"
+                : urgent
+                  ? `${down} device perlu perhatian`
+                  : "Semua device terjangkau"}
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+  )
+}
+
 export function Dashboard() {
   const [devices, setDevices] = useState<Device[]>([])
   const [loading, setLoading] = useState(true)
+  const [syncedAt, setSyncedAt] = useState<Date | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [stale, setStale] = useState(false)
   const session = useSession()
@@ -165,6 +272,7 @@ export function Dashboard() {
       const nextDevices = await fetchDevices()
       setDevices(nextDevices)
       hasDevices.current = nextDevices.length > 0
+      setSyncedAt(new Date())
       setError(null)
       setStale(false)
     } catch (reason) {
@@ -187,6 +295,10 @@ export function Dashboard() {
     }
   }, [loadDevices])
 
+  const scope = targetUser
+    ? (users.find((user) => user.id === targetUser)?.username ?? "pengguna")
+    : "armada saya"
+
   return (
     <WidgetBoard
       description={
@@ -197,6 +309,14 @@ export function Dashboard() {
       editable={isSuperadmin}
       userId={targetUser || undefined}
       key={targetUser || "self"}
+      hero={
+        <DashboardHero
+          devices={visibleDevices}
+          loading={loading && !stale}
+          scope={scope}
+          syncedAt={syncedAt}
+        />
+      }
       createWidget={(widget) =>
         configurable.has(widget.type)
           ? {
@@ -271,6 +391,7 @@ export function Dashboard() {
               }}
             >
               <SelectTrigger className="min-h-11" aria-label="Pilih pengguna">
+                <Users aria-hidden="true" />
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

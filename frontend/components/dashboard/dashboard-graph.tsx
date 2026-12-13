@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
-import { ChevronRight, Settings2, Trash2 } from "lucide-react"
+import { Activity, ChevronRight, LayoutGrid, Settings2, Trash2 } from "lucide-react"
 
 import {
   fetchAvailableMetrics,
@@ -15,6 +15,7 @@ import {
 } from "@/lib/api"
 
 import { Alert } from "@/components/ui/alert"
+import { PanelBar } from "@/components/base/panel"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { LoadingText } from "@/components/ui/spinner"
@@ -590,28 +591,44 @@ export function DashboardGraph({
   const downOnly = !anyChart && views.some((view) => view.down)
 
   return (
-    <section className="rounded-none border-2 border-border bg-card p-6 shadow-brutal">
-      {editing && (configured.length > 0 || !devices.length) && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
-          {configured.length > 0 && (
-            <p className="text-xs text-muted-foreground">
-              {configured.length} device · {totalMetrics}{" "}
-              {template === "card" ? "kartu" : "grafik"}
-            </p>
-          )}
-          {configured.length > 0 && (
-            <Button
-              variant="outline"
-              className="min-h-10"
-              onClick={() => {
-                setPending({})
-                update({ devices: [] })
-              }}
-            >
-              <Settings2 aria-hidden="true" />
-              Kosongkan
-            </Button>
-          )}
+    <section className="border-2 border-border bg-card shadow-brutal">
+      <PanelBar
+        actions={
+          configured.length > 0 ? (
+            <span className="border-2 border-background/30 px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums">
+              {configured.length} device · {totalMetrics}
+            </span>
+          ) : undefined
+        }
+        icon={
+          template === "card" ? (
+            <LayoutGrid aria-hidden="true" className="size-4" />
+          ) : (
+            <Activity aria-hidden="true" className="size-4" />
+          )
+        }
+        index="04"
+        meta={
+          template === "card"
+            ? "Kartu metrik ringkas per device"
+            : "Grafik metrik per device"
+        }
+        title={template === "card" ? "Kartu metrik" : "Grafik metrik"}
+      />
+      <div className="p-5 sm:p-6">
+      {editing && configured.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center justify-end gap-4">
+          <Button
+            variant="outline"
+            className="min-h-10"
+            onClick={() => {
+              setPending({})
+              update({ devices: [] })
+            }}
+          >
+            <Settings2 aria-hidden="true" />
+            Kosongkan
+          </Button>
         </div>
       )}
 
@@ -912,6 +929,7 @@ export function DashboardGraph({
           })}
         </div>
       )}
+      </div>
     </section>
   )
 }
