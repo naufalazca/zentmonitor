@@ -298,6 +298,42 @@ function mergedSensors(
   return { sensors, covered: new Set(metricToSensor.keys()) }
 }
 
+function formatUptime(seconds: number): string {
+  const days = Math.floor(seconds / 86400)
+  const hours = Math.floor((seconds % 86400) / 3600)
+  const minutes = Math.floor((seconds % 3600) / 60)
+  if (days) return `${days} hari ${hours} jam`
+  if (hours) return `${hours} jam ${minutes} mnt`
+  return `${minutes} mnt`
+}
+
+// Availability is device uptime, not a second "OK" badge: the status column
+// already carries reachability. sysUpTime is TimeTicks (centiseconds). An
+// ICMP-only target has no sysUpTime, so it keeps the reachability row.
+function availabilitySensor(points: Metric[]): Sensor | null {
+  const history = points
+    .filter((point) => point.metric === "sysUpTime")
+    .sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts))
+  const latest = history[history.length - 1]
+  if (latest) {
+    const text = formatUptime(latest.value / 100)
+    return {
+      key: "sysUpTime",
+      group: "availability",
+      label: "Uptime",
+      valueLines: [{ text }],
+      spokenText: `Uptime ${text}`,
+      series: [{ metric: "sysUpTime", seriesId: "" }],
+      ts: latest.ts,
+      spark: {
+        values: history.slice(-40).map((point) => point.value / 100),
+        unit: "s",
+      },
+    }
+  }
+  return pingSensor(points)
+}
+
 function pingSensor(points: Metric[]): Sensor | null {
   const icmp = points.filter((point) => point.metric === "icmp.up")
   if (!icmp.length) return null
@@ -355,11 +391,14 @@ function placeholderSensors(
   })
   const out: Sensor[] = []
 
-  if (!live.some((sensor) => sensor.key === "icmp.up"))
+  if (!live.some((sensor) => sensor.group === "availability"))
     out.push(
-      empty("catalog|icmp.up", "availability", "Reachability", [
-        { metric: "icmp.up", seriesId: "" },
-      ])
+      empty(
+        "catalog|icmp.up",
+        "availability",
+        groupOf.has("sysUpTime") ? "Uptime" : "Reachability",
+        [{ metric: groupOf.has("sysUpTime") ? "sysUpTime" : "icmp.up", seriesId: "" }]
+      )
     )
 
   const octets = [...groupOf.keys()].filter((name) =>
@@ -703,8 +742,8 @@ export function buildSensors(
       return [sensor]
     })
 
-  const ping = pingSensor(points)
-  const sensors: Sensor[] = ping ? [ping] : []
+  const availability = availabilitySensor(points)
+  const sensors: Sensor[] = availability ? [availability] : []
   for (const group of sensorGroupOrder) {
     if (group === "interfaces" || group === "interface-health") {
       sensors.push(...interfaceSensors.filter((sensor) => sensor.group === group))

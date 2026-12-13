@@ -151,6 +151,7 @@ export function unitFor(metric: string, display?: string): string {
   if (/%|pct/i.test(text)) return "%"
   if (/temp/i.test(text)) return "°C"
   if (/optical|power|dbm|mtxroptical/i.test(text)) return "dBm"
+  if (/uptime/i.test(text)) return "s"
   if (/latency|jitter|rtt/i.test(text)) return "ms"
   if (/error/i.test(text)) return "/s"
   if (/octet|byte|speed|traffic/i.test(text)) return "bps"
@@ -235,7 +236,13 @@ export function makeChart(metrics: Metric[]): Chart {
       row = { timestamp }
       data.set(timestamp, row)
     }
-    row[series.key] = series.unit === "dBm" ? -point.value : point.value
+    // sysUpTime is TimeTicks (centiseconds): plot seconds, not ticks.
+    row[series.key] =
+      series.unit === "dBm"
+        ? -point.value
+        : point.metric === "sysUpTime"
+          ? point.value / 100
+          : point.value
   }
   return { data: [...data.values()], series: [...keys.values()] }
 }
@@ -322,8 +329,20 @@ function formatTooltipTime(value: number) {
   return `${tooltipDate.format(value)} (GMT+7)`
 }
 
-function formatValue(value: number, unit = "") {  // rpm is a plain count — "5 k rpm" reads wrong, so keep the integer whole.
+function formatValue(value: number, unit = "") {
+  // rpm is a plain count — "5 k rpm" reads wrong, so keep the integer whole.
   if (unit === "rpm") return `${Math.round(value).toLocaleString("en-US")}`
+  // Seconds are a clock reading, not a magnitude: "560 M s" is meaningless.
+  // Days+hours is what an operator reads off sysUpTime.
+  if (unit === "s") {
+    const total = Math.max(0, Math.round(value))
+    const days = Math.floor(total / 86400)
+    const hours = Math.floor((total % 86400) / 3600)
+    const minutes = Math.floor((total % 3600) / 60)
+    if (days) return `${days} hari ${hours} jam`
+    if (hours) return `${hours} jam ${minutes} mnt`
+    return `${minutes} mnt`
+  }
   const units = ["", "k", "M", "G", "T"]
   let scaled = Math.abs(value)
   let idx = 0
@@ -406,7 +425,8 @@ export function formatWithUnit(value: number, unit: string) {
   if (unit === "ms") return `${formatValue(value)} ms`
   if (unit === "/s") return `${formatValue(value)}/s`
   if (unit === "bps") return `${formatValue(value)}bps`
-  return formatValue(value)
+  // Pass the unit through: "s" (uptime) must not be k/M/G-scaled.
+  return formatValue(value, unit)
 }
 
 // Tooltip that says so when the hovered timestamp has no samples (a gap), and
@@ -564,6 +584,17 @@ function ChartCard({
   const rateUnit =
     chart.series.find((series) => series.axis === "rate" && series.unit)
       ?.unit ?? ""
+  // Uptime ticks are seconds since boot; on an axis only days/hours fit.
+  const tickValue = (value: number) => {
+    if (rateUnit !== "s") return formatValue(value, rateUnit)
+    const hours = Math.round(value / 3600)
+    if (hours >= 24) {
+      const days = Math.floor(hours / 24)
+      const rest = hours % 24
+      return rest ? `${days}d ${rest}j` : `${days}d`
+    }
+    return `${hours}j`
+  }
   const hasCount = chart.series.some((series) => series.axis === "count")
   const units = Object.fromEntries(
     chart.series.map((series) => [series.key, series.unit])
@@ -572,7 +603,9 @@ function ChartCard({
   // the plot edge was clipped or shrunk below legibility. One entry per unit,
   // so a traffic+error chart reads "bps · /s".
   const unitList = [...new Set(chart.series.map((series) => series.unit))].filter(
-    Boolean
+    // Uptime reads as "64 hari 4 jam" on its own; a "Satuan s" pill above it
+    // only says the number is huge.
+    (unit) => Boolean(unit) && unit !== "s"
   )
 
   // Highest visible sample, so the chart can pin a PRTG-style "Max" callout on
@@ -602,9 +635,6 @@ function ChartCard({
     }
     return best
   }, [chart, hidden])
-  const peakLabel = chart.series.find(
-    (series) => series.key === peak?.key
-  )?.label
 
   // Per-series min/avg/max come straight from the backend aggregate, matched to
   // each plotted line by seriesId. Only visible series show, so the row tracks
@@ -621,14 +651,19 @@ function ChartCard({
       .map((series) => {
         const stat = byId.get(`${series.metric}|${series.seriesId}`)
         if (!stat) return null
+        const scale = (value: number) =>
+          series.metric === "sysUpTime" ? value / 100 : value
         return {
           key: series.key,
           metric: series.metric,
           label: series.label,
           unit: series.unit,
-          min: flip(stat.min, series.unit),
-          avg: flip(stat.avg, series.unit),
-          max: flip(stat.max, series.unit),
+          // sysUpTime is TimeTicks (centiseconds) while makeChart plots seconds;
+          // the raw-row aggregate must be scaled the same way. OLT uptime is
+          // already in seconds, so key off the metric, not the unit.
+          min: flip(scale(stat.min), series.unit),
+          avg: flip(scale(stat.avg), series.unit),
+          max: flip(scale(stat.max), series.unit),
         }
       })
       .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
@@ -774,7 +809,7 @@ function ChartCard({
                     tickFormatter={(value) =>
                       rateUnit === "dBm"
                         ? formatValue(-Number(value))
-                        : formatValue(Number(value), rateUnit)
+                        : tickValue(Number(value))
                     }
                     tickLine={{ stroke: "var(--ink)", strokeOpacity: 0.5 }}
                     tickSize={4}
@@ -894,9 +929,7 @@ function ChartCard({
                         value={`Max ${
                           peak.unit === "dBm"
                             ? `${(-peak.value).toFixed(2)} dBm`
-                            : `${formatValue(peak.value, peak.unit)} ${
-                                peak.unit || peakLabel || ""
-                              }`
+                            : formatWithUnit(peak.value, peak.unit)
                         }`}
                       />
                     </ReferenceDot>
