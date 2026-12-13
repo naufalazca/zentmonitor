@@ -217,7 +217,8 @@ export function Graph() {
     // router later must show up here without re-running discovery.
     const fresh = new Map<string, string>()
     for (const point of points) {
-      if (metricGroups.get(point.metric) !== "interfaces") continue
+      const group = metricGroups.get(point.metric)
+      if (group !== "interfaces" && group !== "interface-health") continue
       const pointLabels = point.labels ?? {}
       if (pointLabels.ifIndex === undefined) continue
       if (typeof pointLabels.name === "string" && pointLabels.name)
@@ -231,7 +232,8 @@ export function Graph() {
     }
     if (!configHasSelection) {
       for (const point of points) {
-        if (metricGroups.get(point.metric) !== "interfaces") continue
+        const group = metricGroups.get(point.metric)
+        if (group !== "interfaces" && group !== "interface-health") continue
         const pointLabels = point.labels ?? {}
         if (pointLabels.ifIndex === undefined) continue
         const id = String(pointLabels.ifIndex)
@@ -317,11 +319,6 @@ export function Graph() {
       ),
     [points, metricGroups, selectedInterfaces, onuSearch, available, interfaces]
   )
-  const sensorGroups = useMemo(
-    () => new Map(available.map((group) => [group.group, group.label])),
-    [available]
-  )
-
   const selectedDevice = devices.find((device) => device.id === targetId)
   // A sample older than two poll intervals is shown as stale, not as live
   // state. Two missed polls is the PRTG-like line between "late" and "old".
@@ -459,7 +456,9 @@ export function Graph() {
         </p>
       )}
 
-      {availableGroups.some(({ group }) => group === "interfaces") && (
+      {availableGroups.some(
+        ({ group }) => group === "interfaces" || group === "interface-health"
+      ) && (
         <details className="border-b border-border/40 px-3 py-2">
           <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring">
             <span>Pilih interface</span>
@@ -555,7 +554,6 @@ export function Graph() {
         title="Sensor"
       />
       <SensorGrid
-        labels={sensorGroups}
         onSelect={setSelectedSensor}
         sensors={sensors}
         staleAfterMs={staleAfterMs}

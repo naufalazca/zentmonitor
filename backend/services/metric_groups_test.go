@@ -22,6 +22,24 @@ func TestGroupMetrics(t *testing.T) {
 	}
 }
 
+func TestGroupMetricsInterfaceHealth(t *testing.T) {
+	// Optical power/temperature are keyed by ifIndex but are not traffic; they
+	// get their own group instead of mixing into the interface link list.
+	list := []models.Metric{
+		{Metric: "mtxrOpticalRxPower", Labels: map[string]any{"ifIndex": "1"}},
+		{Metric: "mtxrOpticalTxPower", Labels: map[string]any{"ifIndex": "1"}},
+		{Metric: "mtxrOpticalTemperature", Labels: map[string]any{"ifIndex": "1"}},
+		{Metric: "ifInOctets", Labels: map[string]any{"ifIndex": "1"}},
+	}
+	groups := groupMetrics(list)
+	if len(groups) != 2 || groups[0].Group != "interfaces" || groups[1].Group != "interface-health" {
+		t.Fatalf("groups = %#v want interfaces then interface-health", groups)
+	}
+	if len(groups[1].Metrics) != 3 {
+		t.Fatalf("interface-health metrics = %#v", groups[1].Metrics)
+	}
+}
+
 func TestGroupMetricsTableGauge(t *testing.T) {
 	// Gauge rows carry their poll group as a label; a stale row of the same
 	// metric without the label must follow the tag, not fall into "other".

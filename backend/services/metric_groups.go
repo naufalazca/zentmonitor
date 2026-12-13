@@ -60,10 +60,23 @@ var gaugeDupes = map[string]string{
 	"fan2-speed":      "mtxrHlFanSpeed2",
 }
 
-var metricGroupOrder = []string{"system", "cpu", "memory", "interfaces", "health", "olt", "other"}
-var metricGroupLabels = map[string]string{"system": "System", "cpu": "CPU", "memory": "Memory", "interfaces": "Interfaces", "health": "Health", "olt": "OLT", "other": "Other"}
+var metricGroupOrder = []string{"system", "cpu", "memory", "interfaces", "interface-health", "health", "olt", "other"}
+var metricGroupLabels = map[string]string{"system": "System", "cpu": "CPU", "memory": "Memory", "interfaces": "Interfaces", "interface-health": "Interface Health", "health": "Health", "olt": "OLT", "other": "Other"}
+
+// interfaceHealthMetrics are polled under the interfaces profile group (they
+// are keyed by ifIndex and gated by the interface allowlist), but they are not
+// traffic: surface them as their own "Interface Health" group so optical power
+// and module temperature read together instead of mixed into the link list.
+var interfaceHealthMetrics = map[string]bool{
+	"mtxrOpticalRxPower":     true,
+	"mtxrOpticalTxPower":     true,
+	"mtxrOpticalTemperature": true,
+}
 
 func GroupFor(name string) string {
+	if interfaceHealthMetrics[name] {
+		return "interface-health"
+	}
 	if group := snmpoid.GroupFor(name); group != "" {
 		return group
 	}

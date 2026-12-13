@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useState } from "react"
 import { ChevronRight, Rows3, Search } from "lucide-react"
 
 import { type Metric, type MetricGroup } from "@/lib/api"
@@ -39,10 +39,18 @@ export type Sensor = {
 
 // Only housekeeping and duplicate scalar OIDs are omitted. Memory, interface
 // state/speed, ICMP and OLT scalars are sensors too, not separate card decks.
-const skipMetric = new Set(["cpu-temperature", "fan1-speed", "fan2-speed"])
+// Link state/speed are not traffic: extraSensors renders them as their own
+// "Link Status" row, so they must not leak into the interface Traffic bucket.
+const skipMetric = new Set([
+  "cpu-temperature",
+  "fan1-speed",
+  "fan2-speed",
+  "ifOperStatus",
+  "ifSpeed",
+  "ifHighSpeed",
+])
 
 function groupFor(metric: string, groupOf: Map<string, string>): string | null {
-  if (opticalMetrics.has(metric)) return "interfaces"
   const group = groupOf.get(metric) ?? "other"
   if (skipMetric.has(metric)) return null
   if (hiddenMetrics.has(metric) || isTotalBytes(metric)) return null
@@ -56,18 +64,44 @@ export const sensorGroupOrder = [
   "cpu",
   "memory",
   "interfaces",
+  "interface-health",
   "health",
+  "latency",
+  "availability",
   "olt",
   "other",
 ]
 
+// Sections are what the table shows as group headers. Optical/module health is
+// keyed by ifIndex just like traffic, so both live under "Interfaces" rather
+// than splitting one physical port across two headings.
+export const sensorSections = [
+  { key: "system", label: "System" },
+  { key: "cpu", label: "CPU" },
+  { key: "memory", label: "Memory" },
+  { key: "interfaces", label: "Interfaces" },
+  { key: "health", label: "Health" },
+  { key: "latency", label: "Latency" },
+  { key: "availability", label: "Availability" },
+  { key: "olt", label: "OLT" },
+  { key: "other", label: "Other" },
+]
+
+export function sectionFor(group: string): string {
+  if (group === "interface-health") return "interfaces"
+  return sensorSections.some((section) => section.key === group)
+    ? group
+    : "other"
+}
+
 const categoryNames: Record<string, string> = {
   traffic: "Traffic",
   errors: "Errors",
-  power: "Optical Power",
+  power: "Optical",
   temperature: "Temperature",
+  health: "Optical",
 }
-const categoryRank = ["traffic", "errors", "power", "temperature"]
+const categoryRank = ["traffic", "errors", "power", "temperature", "health"]
 
 function categoryFor(metric: string) {
   if (/temp/i.test(metric)) return "temperature"
@@ -75,6 +109,10 @@ function categoryFor(metric: string) {
   if (/error/i.test(metric)) return "errors"
   return "traffic"
 }
+
+// Interface health is one sensor per port: module temperature and RX/TX power
+// live on the same SFP, so they share a row and a chart, PRTG-style.
+const interfaceHealthCategory = "health"
 
 function lastBySeries(chart: Chart) {
   const rows = [...chart.data].sort(
@@ -124,7 +162,7 @@ function combinedSensor(
   chart: Chart,
   strip?: string
 ): Sensor | null {
-  const section = group === "interfaces" ? strip : undefined
+  const section = strip
   const latest = lastBySeries(chart)
   const ordered = [...chart.series]
     .filter((series) => latest.has(series.key))
@@ -181,7 +219,10 @@ function mergedSpecs(available: MetricGroup[]) {
       const spec = specs.get(metric.sensor) ?? {
         id: metric.sensor,
         label: metric.sensor_label || metric.display,
-        group: group.group,
+        // The ping family is merged from icmp.* (backend "system") but it is
+        // pure latency; keep it out of System so the section names say what
+        // the operator is reading.
+        group: metric.sensor === "ping" ? "latency" : group.group,
         lines: [],
       }
       spec.lines.push({
@@ -266,7 +307,7 @@ function pingSensor(points: Metric[]): Sensor | null {
   const text = up ? "Online" : "Offline"
   return {
     key: "icmp.up",
-    group: "system",
+    group: "availability",
     label: "Reachability",
     valueLines: [{ text }],
     spokenText: text,
@@ -316,7 +357,7 @@ function placeholderSensors(
 
   if (!live.some((sensor) => sensor.key === "icmp.up"))
     out.push(
-      empty("catalog|icmp.up", "system", "Reachability", [
+      empty("catalog|icmp.up", "availability", "Reachability", [
         { metric: "icmp.up", seriesId: "" },
       ])
     )
@@ -361,7 +402,8 @@ function placeholderSensors(
   for (const [metric] of groupOf) {
     if (metricToSensor.has(metric)) continue
     const target = groupFor(metric, groupOf)
-    if (!target || target === "interfaces") continue
+    if (!target || target === "interfaces" || target === "interface-health")
+      continue
     if (target === "olt" && onuSearch.trim()) continue
     if ([...covered].some((line) => line.startsWith(`${metric}|`))) continue
     byGroup.set(target, [...(byGroup.get(target) ?? []), metric])
@@ -383,11 +425,8 @@ function placeholderSensors(
 // cards. All use the same Sensor shape and therefore the same history dialog.
 function extraSensors(
   points: Metric[],
-  groupOf: Map<string, string>,
-  selectedInterfaces: string[],
-  interfaceNames: Map<string, string>
+  groupOf: Map<string, string>
 ): Sensor[] {
-  const selected = new Set(selectedInterfaces)
   const latest = new Map<string, Metric>()
   for (const point of points) {
     const key = `${point.metric}|${JSON.stringify(point.labels ?? {})}`
@@ -423,7 +462,7 @@ function extraSensors(
     const value = unreachable ? 0 : point.value
     out.push({
       key: `extra|${metric}`,
-      group: "system",
+      group: "latency",
       label,
       valueLines: [
         {
@@ -481,52 +520,6 @@ function extraSensors(
       ),
     })
   }
-
-  const interfaceStates = new Map<string, Sensor>()
-  for (const point of points) {
-    if (!["ifOperStatus", "ifSpeed", "ifHighSpeed"].includes(point.metric))
-      continue
-    const id = String(point.labels?.ifIndex ?? "")
-    if (!id || !selected.has(id)) continue
-    const name = interfaceNames.get(id) ?? `Interface ${id}`
-    const key = `interface-state|${id}`
-    const sensor = interfaceStates.get(key) ?? {
-      key,
-      group: "interfaces",
-      label: "Link Status",
-      section: name,
-      valueLines: [],
-      spokenText: "",
-      series: [],
-      ts: point.ts,
-    }
-    const history = at(point.metric).filter(
-      (item) => String(item.labels?.ifIndex ?? "") === id
-    )
-    if (point !== history[history.length - 1]) continue
-    if (point.metric === "ifOperStatus") {
-      const up = point.value === 1
-      sensor.valueLines = [{ text: up ? "Up" : "Down" }]
-      sensor.spokenText = up ? "Link up" : "Link down"
-      sensor.status = up ? "up" : "down"
-      sensor.series = [{ metric: point.metric, seriesId: id }]
-      sensor.spark = {
-        values: history.slice(-40).map((item) => item.value),
-        unit: "",
-      }
-    } else {
-      const high = at("ifHighSpeed").some(
-        (item) => String(item.labels?.ifIndex ?? "") === id
-      )
-      if (point.metric === "ifHighSpeed" || !high) {
-        sensor.valueLines.push({ text: formatWithUnit(point.value, "bps") })
-        sensor.series.push({ metric: point.metric, seriesId: id })
-      }
-    }
-    sensor.ts = [sensor.ts, point.ts].sort().at(-1)!
-    interfaceStates.set(key, sensor)
-  }
-  out.push(...interfaceStates.values())
 
   for (const point of points) {
     const isHealthState =
@@ -616,15 +609,24 @@ export function buildSensors(
   const byGroup = new Map<string, Metric[]>()
   const interfaceBuckets = new Map<
     string,
-    { ifIndex: string; category: string; name: string; points: Metric[] }
+    {
+      ifIndex: string
+      group: string
+      category: string
+      name: string
+      points: Metric[]
+    }
   >()
   for (const point of points) {
     const group = groupFor(point.metric, groupOf)
     if (!group) continue
-    if (group === "interfaces") {
+    if (group === "interfaces" || group === "interface-health") {
       const ifIndex = point.labels?.ifIndex
       if (ifIndex === undefined || !selected.has(String(ifIndex))) continue
-      const category = categoryFor(point.metric)
+      const category =
+        group === "interface-health"
+          ? interfaceHealthCategory
+          : categoryFor(point.metric)
       const key = `${String(ifIndex)}|${category}`
       const name =
         typeof point.labels?.name === "string" && point.labels.name
@@ -632,6 +634,7 @@ export function buildSensors(
           : `Interface ${String(ifIndex)}`
       const bucket = interfaceBuckets.get(key) ?? {
         ifIndex: String(ifIndex),
+        group,
         category,
         name,
         points: [],
@@ -649,6 +652,27 @@ export function buildSensors(
     else byGroup.set(group, [point])
   }
 
+  // Link state/speed belong on the port's Traffic row: the Up/Down badge already
+  // reports operational state, so a separate "Link Status" row only repeated the
+  // port name. Speed is appended as an extra value line instead.
+  const linkStatus = new Map<string, boolean>()
+  const highSpeed = new Set<string>()
+  const lowSpeed = new Map<string, number>()
+  const linkSpeed = new Map<string, number>()
+  for (const point of points) {
+    const n = point.labels?.ifIndex
+    const id = n === undefined ? "" : String(n)
+    if (!id) continue
+    if (point.metric === "ifOperStatus") linkStatus.set(id, point.value === 1)
+    // ifHighSpeed (converted to bps by the backend) wins over the 32-bit
+    // ifSpeed, which saturates near 4.29 Gbps and misreports 10G+ links.
+    else if (point.metric === "ifHighSpeed") {
+      highSpeed.add(id)
+      linkSpeed.set(id, point.value)
+    } else if (point.metric === "ifSpeed") lowSpeed.set(id, point.value)
+  }
+  for (const [id, speed] of lowSpeed) if (!highSpeed.has(id)) linkSpeed.set(id, speed)
+
   const interfaceSensors = [...interfaceBuckets.entries()]
     .sort(
       ([, a], [, b]) =>
@@ -664,19 +688,26 @@ export function buildSensors(
       }
       const sensor = combinedSensor(
         `interface|${key}`,
-        "interfaces",
+        bucket.group,
         categoryNames[bucket.category],
         makeChart(bucket.points),
         bucket.name
       )
-      return sensor ? [sensor] : []
+      if (!sensor) return []
+      if (bucket.category === "traffic") {
+        const up = linkStatus.get(bucket.ifIndex)
+        if (up !== undefined) sensor.status = up ? "up" : "down"
+        const speed = linkSpeed.get(bucket.ifIndex)
+        if (speed) sensor.valueLines.push({ text: `${formatWithUnit(speed, "bps")} link` })
+      }
+      return [sensor]
     })
 
   const ping = pingSensor(points)
   const sensors: Sensor[] = ping ? [ping] : []
   for (const group of sensorGroupOrder) {
-    if (group === "interfaces") {
-      sensors.push(...interfaceSensors)
+    if (group === "interfaces" || group === "interface-health") {
+      sensors.push(...interfaceSensors.filter((sensor) => sensor.group === group))
       continue
     }
     const groupPoints = byGroup.get(group)
@@ -703,9 +734,7 @@ export function buildSensors(
     sensors.push(...groupSensors)
   }
   sensors.unshift(...merged.sensors)
-  sensors.push(
-    ...extraSensors(points, groupOf, selectedInterfaces, new Map(interfaces))
-  )
+  sensors.push(...extraSensors(points, groupOf))
   if (starved)
     sensors.push(
       ...placeholderSensors(available, sensors, selected, interfaces, onuSearch)
@@ -803,7 +832,7 @@ function SensorRow({
       <td className="p-0">
         <button
           aria-label={`${sensor.section ? `${sensor.label} ${sensor.section}` : sensor.label}: ${sensor.spokenText}. ${statusText[state]}. Tampilkan grafik.`}
-          className={`grid ${compact ? "min-h-12" : "min-h-16"} w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3 py-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset lg:grid-cols-[minmax(220px,1.5fr)_150px_minmax(190px,1fr)_180px] xl:grid-cols-[minmax(240px,1.6fr)_150px_minmax(210px,1fr)_140px_180px_20px]`}
+          className={`grid ${compact ? "min-h-12" : "min-h-16"} w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3 py-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset lg:grid-cols-[minmax(220px,1.5fr)_150px_minmax(190px,1fr)_180px] xl:grid-cols-[minmax(240px,1.6fr)_150px_minmax(210px,1fr)_180px_20px]`}
           onClick={() => onSelect(sensor)}
           type="button"
         >
@@ -853,9 +882,6 @@ function SensorRow({
               ))
             )}
           </span>
-          <span className="hidden font-mono text-[11px] text-muted-foreground xl:block">
-            {sensor.group}
-          </span>
           <span className="hidden text-right font-mono text-[11px] text-muted-foreground lg:block">
             {empty ? "Belum ada sampel" : fresh}
           </span>
@@ -871,12 +897,10 @@ function SensorRow({
 
 export function SensorGrid({
   sensors,
-  labels,
   staleAfterMs,
   onSelect,
 }: {
   sensors: Sensor[]
-  labels: Map<string, string>
   staleAfterMs: number
   onSelect: (sensor: Sensor) => void
 }) {
@@ -884,25 +908,46 @@ export function SensorGrid({
   const [group, setGroup] = useState("all")
   const [status, setStatus] = useState("all")
   const [compact, setCompact] = useState(false)
-  const groups = sensorGroupOrder.filter((item) =>
-    sensors.some((sensor) => sensor.group === item)
+  const sections = sensorSections.filter((section) =>
+    sensors.some((sensor) => sectionFor(sensor.group) === section.key)
   )
-  const filtered = useMemo(() => {
-    const search = query.trim().toLowerCase()
-    return sensors.filter((sensor) => {
-      if (group !== "all" && sensor.group !== group) return false
-      const down = sensor.status === "down"
-      if (status === "down" && !down) return false
-      if (status === "up" && down) return false
-      return (
-        !search ||
-        `${sensor.label} ${sensor.section ?? ""} ${sensor.spokenText}`
-          .toLowerCase()
-          .includes(search)
-      )
-    })
-  }, [sensors, query, group, status])
+  const search = query.trim().toLowerCase()
+  const filtered = sensors.filter((sensor) => {
+    if (group !== "all" && sectionFor(sensor.group) !== group) return false
+    const down = sensor.status === "down"
+    if (status === "down" && !down) return false
+    if (status === "up" && down) return false
+    return (
+      !search ||
+      `${sensor.label} ${sensor.section ?? ""} ${sensor.spokenText}`
+        .toLowerCase()
+        .includes(search)
+    )
+  })
   if (!sensors.length) return null
+  // Interfaces read as one block per port: the port name is the heading, the
+  // traffic/optical/temperature rows sit beneath it. Other groups keep the
+  // generic section heading.
+  const groups: { key: string; label: string; rows: Sensor[] }[] = []
+  for (const section of sensorSections) {
+    const rows = filtered.filter(
+      (sensor) => sectionFor(sensor.group) === section.key
+    )
+    if (!rows.length) continue
+    if (section.key === "interfaces") {
+      const byPort = new Map<string, Sensor[]>()
+      for (const sensor of rows) {
+        const name = sensor.section ?? section.label
+        byPort.set(name, [...(byPort.get(name) ?? []), sensor])
+      }
+      for (const [name, list] of [...byPort].sort(([a], [b]) =>
+        a.localeCompare(b, "id-ID")
+      ))
+        groups.push({ key: `interfaces|${name}`, label: name, rows: list })
+      continue
+    }
+    groups.push({ key: section.key, label: section.label, rows })
+  }
   const picker =
     "h-10 cursor-pointer border border-border bg-card px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
   return (
@@ -930,9 +975,9 @@ export function SensorGrid({
             value={group}
           >
             <option value="all">Semua grup</option>
-            {groups.map((item) => (
-              <option key={item} value={item}>
-                {labels.get(item) ?? item}
+            {sections.map((section) => (
+              <option key={section.key} value={section.key}>
+                {section.label}
               </option>
             ))}
           </select>
@@ -965,30 +1010,46 @@ export function SensorGrid({
       </div>
       <div
         aria-hidden="true"
-        className={`hidden ${compact ? "grid-cols-[minmax(240px,1.5fr)_150px_minmax(190px,1fr)_180px] xl:grid-cols-[minmax(240px,1.6fr)_150px_minmax(210px,1fr)_140px_180px_20px]" : "grid-cols-[minmax(220px,1.5fr)_150px_minmax(190px,1fr)_180px] xl:grid-cols-[minmax(240px,1.6fr)_150px_minmax(210px,1fr)_140px_180px_20px]"} gap-3 border-b border-border/40 bg-muted/50 px-3 py-2 font-mono text-[10px] font-bold tracking-wider text-muted-foreground uppercase lg:grid`}
+        className={`hidden ${compact ? "grid-cols-[minmax(240px,1.5fr)_150px_minmax(190px,1fr)_180px]" : "grid-cols-[minmax(220px,1.5fr)_150px_minmax(190px,1fr)_180px]"} gap-3 border-b border-border/40 bg-muted/50 px-3 py-2 font-mono text-[10px] font-bold tracking-wider text-muted-foreground uppercase lg:grid xl:grid-cols-[minmax(240px,1.6fr)_150px_minmax(210px,1fr)_180px_20px]`}
       >
         <span>Status / Sensor</span>
         <span>{compact ? "Tren" : "Periode"}</span>
         <span>Nilai terakhir</span>
-        <span className="hidden xl:block">Grup</span>
         <span className="text-right">Diperbarui</span>
-        <span />
+        <span className="hidden xl:block" />
       </div>
       <table className="w-full border-collapse">
         <caption className="sr-only">
-          Daftar sensor. Pilih baris untuk membuka grafik riwayat.
+          Daftar sensor per bagian. Pilih baris untuk membuka grafik riwayat.
         </caption>
-        <tbody>
-          {filtered.map((sensor) => (
-            <SensorRow
-              compact={compact}
-              key={sensor.key}
-              onSelect={onSelect}
-              sensor={sensor}
-              staleAfterMs={staleAfterMs}
-            />
-          ))}
-        </tbody>
+        {groups.map((group) => {
+          const rows = group.rows
+          return (
+            <tbody key={group.key}>
+              <tr>
+                <th
+                  className="sticky top-0 border-y border-border bg-muted px-3 py-1.5 text-left font-mono text-[10px] font-bold tracking-[0.14em] uppercase"
+                  colSpan={5}
+                  scope="rowgroup"
+                >
+                  {group.label}
+                  <span className="ml-2 font-normal text-muted-foreground tabular-nums">
+                    {rows.length}
+                  </span>
+                </th>
+              </tr>
+              {rows.map((sensor) => (
+                <SensorRow
+                  compact={compact}
+                  key={sensor.key}
+                  onSelect={onSelect}
+                  sensor={sensor}
+                  staleAfterMs={staleAfterMs}
+                />
+              ))}
+            </tbody>
+          )
+        })}
       </table>
       {!filtered.length ? (
         <p className="p-8 text-center text-sm text-muted-foreground">

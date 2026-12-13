@@ -106,7 +106,7 @@ function chartsFor(
   return [...byGroup.entries()].flatMap(([group, values]) => {
     const build = builders[group]
     if (build) return build(values)
-    if (group === "interfaces") {
+    if (group === "interfaces" || group === "interface-health") {
       const ids = interfaces.length
         ? interfaces
         : [
@@ -757,9 +757,10 @@ export function DashboardGraph({
             const pendingMetrics = pendingMetricsFor(entry)
             const pendingInterfaces = pendingInterfacesFor(entry)
             const needsInterfaces =
-              entry.metrics.some(
-                (name) => view?.groupByMetric.get(name) === "interfaces"
-              ) &&
+              entry.metrics.some((name) => {
+                const group = view?.groupByMetric.get(name)
+                return group === "interfaces" || group === "interface-health"
+              }) &&
               !entry.interfaces.length &&
               (view?.interfaceChoices.length ?? 0) > 0
             const loading = deviceData[entry.deviceId]?.loading ?? false
@@ -837,10 +838,10 @@ export function DashboardGraph({
                           })
                         }}
                       >
-                        {pendingMetrics.some(
-                          (name) =>
-                            view?.groupByMetric.get(name) === "interfaces"
-                        )
+                        {pendingMetrics.some((name) => {
+                          const group = view?.groupByMetric.get(name)
+                          return group === "interfaces" || group === "interface-health"
+                        })
                           ? "Pilih Interface"
                           : "Tampilkan"}
                         <ChevronRight aria-hidden="true" />

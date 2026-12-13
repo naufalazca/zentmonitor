@@ -14,16 +14,51 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 
-import { ChartGrid, downSpans, makeChart, type ChartSpec } from "./chart"
+import {
+  ChartGrid,
+  downSpans,
+  formatWithUnit,
+  makeChart,
+  type ChartSpec,
+} from "./chart"
 import { MetricRangeControls, RANGE_OPTIONS } from "./metric-range-controls"
+import { StatCard } from "./card"
 import { type Sensor } from "./sensors"
+
+// A binary flag (PSU OK/Fail, link up/down, reachable) is not a trend: a 0/1
+// step chart over a day says less than "98% up, last changed 2 h ago". Link
+// speed is likewise a current value, not a trend. Sensors made only of these
+// open as state cards instead of a chart.
+export function isStateMetric(metric: string) {
+  return /state|status/i.test(metric) || metric === "icmp.up"
+}
+const isSpeedMetric = (metric: string) => /^if(High)?Speed$/.test(metric)
+const isNonTrendMetric = (metric: string) =>
+  isStateMetric(metric) || isSpeedMetric(metric)
+
+type StateLine = {
+  label: string
+  // ok undefined = a plain current value (link speed), not a pass/fail state.
+  ok?: boolean
+  text: string
+  hint: string
+}
 
 type Loaded = {
   key: string
   specs: ChartSpec[]
   stats: SeriesStat[]
+  states: StateLine[]
   bucketSeconds?: number
   error: string | null
+}
+
+function sinceLabel(ms: number) {
+  const minutes = Math.max(0, Math.round((Date.now() - ms) / 60000))
+  if (minutes < 60) return `${minutes} menit lalu`
+  const hours = Math.round(minutes / 60)
+  if (hours < 48) return `${hours} jam lalu`
+  return `${Math.round(hours / 24)} hari lalu`
 }
 
 // SensorDialog is the second half of the PRTG idea: history only exists after
@@ -65,6 +100,10 @@ export function SensorDialog({
   const sensorKey = lines
     .map((line) => `${line.metric}|${line.seriesId}`)
     .join(",")
+  // State flags and link speed never enter the chart: a merged Fan tile mixes
+  // fan-speed trends with a 0/1 fan-state, so the state line becomes a card
+  // next to the chart instead of a flat step line on the same plot.
+  const trendLines = lines.filter((line) => !isNonTrendMetric(line.metric))
   const requestKey = `${sensorKey}|${rangeMs}`
 
   useEffect(() => {
@@ -74,7 +113,7 @@ export function SensorDialog({
     const to = new Date()
     const fail = (message: string) => {
       if (id === requestId.current)
-        setLoaded({ key, specs: [], stats: [], error: message })
+        setLoaded({ key, specs: [], states: [], stats: [], error: message })
     }
     // icmp.up rides along in the same request: it is ~8ms of server work and the
     // only honest source for "the device was down here" (every other metric is
@@ -89,11 +128,70 @@ export function SensorDialog({
     })
       .then((result) => {
         if (id !== requestId.current) return
+        // Non-trend sensors (state flags, link speed): summarize the range as
+        // cards, not a 0/1 or flat step plot.
+        const stateLines = lines
+          .filter((line) => isNonTrendMetric(line.metric))
+          .map((line) => {
+            const samples = result.points
+              .filter((point) => point.metric === line.metric)
+              .sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts))
+            if (!samples.length) return null
+            const latest = samples[samples.length - 1]
+            const label =
+              line.metric === "icmp.up"
+                ? "Reachability"
+                : latest.display || samples[0].display || line.metric
+            if (isSpeedMetric(line.metric)) {
+              const text = formatWithUnit(latest.value, "bps")
+              const seen = samples
+                .map((point) => point.value)
+                .filter((value, index, all) => all.indexOf(value) === index)
+              return {
+                label,
+                text,
+                hint: seen.length > 1 ? `${seen.length} nilai berbeda` : "Stabil",
+              }
+            }
+            const okAt = (point: (typeof samples)[number]) =>
+              point.display_value
+                ? point.display_value === "OK" || point.display_value === "Up"
+                : point.value === 1
+            const ok = okAt(latest)
+            const good = samples.filter(okAt).length
+            let lastChange: number | undefined
+            for (let i = samples.length - 1; i > 0; i--)
+              if (okAt(samples[i]) !== okAt(samples[i - 1])) {
+                lastChange = Date.parse(samples[i].ts)
+                break
+              }
+            const upPct = (good / samples.length) * 100
+            return {
+              label,
+              ok,
+              text: line.metric === "icmp.up" ? (ok ? "Online" : "Offline") : ok ? "OK" : "Gangguan",
+              hint: lastChange
+                ? `Aktif ${upPct.toFixed(1)}% · berubah ${sinceLabel(lastChange)}`
+                : `Aktif ${upPct.toFixed(1)}% sepanjang rentang`,
+            }
+          })
+          .filter((line) => line !== null) as StateLine[]
+        if (lines.length > 0 && !trendLines.length) {
+          setLoaded({
+            key,
+            specs: [],
+            states: stateLines,
+            stats: result.stats,
+            bucketSeconds: result.bucketSeconds,
+            error: null,
+          })
+          return
+        }
         const chart = makeChart(result.points)
         // A long-lived series can be served under one identity per label set;
-        // keep only this tile's lines.
+        // keep only this tile's trending lines.
         const series = chart.series.filter((item) =>
-          lines.some(
+          trendLines.some(
             (line) =>
               line.metric === item.metric &&
               (line.seriesId === "" || line.seriesId === item.seriesId)
@@ -105,7 +203,7 @@ export function SensorDialog({
         const kept = series.length
           ? series
           : chart.series.filter((item) =>
-              lines.some((line) => line.metric === item.metric)
+              trendLines.some((line) => line.metric === item.metric)
             )
         for (const item of kept)
           if (sensor.strip)
@@ -137,6 +235,7 @@ export function SensorDialog({
         setLoaded({
           key,
           specs: shown.length ? charts : [],
+          states: stateLines,
           stats: result.stats,
           bucketSeconds: result.bucketSeconds,
           error: null,
@@ -246,16 +345,39 @@ export function SensorDialog({
           </div>
         ) : current?.error ? (
           <Alert variant="destructive">{current.error}</Alert>
-        ) : charts.length ? (
-          <ChartGrid
-            charts={charts}
-            stats={current.stats}
-            className="xl:grid-cols-1"
-          />
         ) : (
-          <p className="text-sm text-muted-foreground">
-            Tidak ada data untuk sensor ini pada rentang yang dipilih.
-          </p>
+          <div className="space-y-4">
+            {current?.states.length ? (
+              <div className="grid gap-4 sm:grid-cols-2">
+                {current.states.map((state, index) => (
+                  <StatCard
+                    key={`${state.label}-${index}`}
+                    label={state.label}
+                    status={
+                      state.ok === undefined
+                        ? undefined
+                        : state.ok
+                          ? "success"
+                          : "destructive"
+                    }
+                    value={state.text}
+                    hint={state.hint}
+                  />
+                ))}
+              </div>
+            ) : null}
+            {charts.length ? (
+              <ChartGrid
+                charts={charts}
+                stats={current.stats}
+                className="xl:grid-cols-1"
+              />
+            ) : !current?.states.length ? (
+              <p className="text-sm text-muted-foreground">
+                Tidak ada data untuk sensor ini pada rentang yang dipilih.
+              </p>
+            ) : null}
+          </div>
         )}
       </DialogContent>
     </Dialog>

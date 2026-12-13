@@ -27,9 +27,9 @@ import {
 } from "./card"
 import { seriesColor } from "./series-color"
 
-// Optical power and module temperature are polled under the health group but are
-// per-interface (keyed by ifIndex). Surface them with the interfaces instead of
-// the health roll-up, so an SFP link's bytes, power and temperature read together.
+// Optical power and module temperature are per-interface (keyed by ifIndex) and
+// live in the backend's "Interface Health" group, not the device health roll-up,
+// so an SFP link's power and temperature read together.
 export const opticalMetrics = new Set([
   "mtxrOpticalRxPower",
   "mtxrOpticalTxPower",
