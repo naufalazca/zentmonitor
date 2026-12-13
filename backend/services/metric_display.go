@@ -127,6 +127,17 @@ func DisplayValue(metric string, value float64) string {
 			return "Up"
 		}
 	}
+	// mtxrGaugeTable status rows ("fan-state", "psu1-state") report 0 = OK, the
+	// opposite of the mtxrHl*State scalars. Checked first because "psu1-state"
+	// also matches the psu+state rule below.
+	if strings.HasSuffix(lm, "-state") {
+		switch value {
+		case 0:
+			return "OK"
+		case 1:
+			return "Fail"
+		}
+	}
 	if strings.Contains(lm, "state") && (strings.Contains(lm, "psu") || strings.Contains(lm, "powersupply")) {
 		switch value {
 		case 0:

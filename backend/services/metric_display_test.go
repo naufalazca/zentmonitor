@@ -31,8 +31,11 @@ func TestDisplayValue(t *testing.T) {
 		{"mtxrHlPowerSupplyState", 0, "Fail"},
 		{"mtxrHlPowerSupplyState", 1, "OK"},
 		{"mtxrHlBackupPowerSupplyState", 0, "Fail"},
-		{"psu1-state", 1, "OK"},
-		{"psu2-state", 0, "Fail"},
+		// Gauge status rows: 0 = OK, the inverse of the scalar OIDs above.
+		{"psu1-state", 1, "Fail"},
+		{"psu2-state", 0, "OK"},
+		{"fan-state", 0, "OK"},
+		{"fan-state", 1, "Fail"},
 		{"hrProcessorLoad", 0, ""},
 		{"sysUpTime", 1, ""},
 		{"icmp.up", 1, "Up"},

@@ -144,6 +144,9 @@ export function axisFor(metric: string): Axis {
 // Per-series unit for axis labels, legend suffixes and the Max callout.
 export function unitFor(metric: string, display?: string): string {
   const text = `${metric} ${display ?? ""}`
+  // State rows (PSU, link status) are 0/1 flags. Checked first because
+  // "PowerSupplyState" would otherwise match the dBm rule below.
+  if (/state|status/i.test(text)) return ""
   if (/fan|rpm/i.test(text)) return "rpm"
   if (/%|pct/i.test(text)) return "%"
   if (/temp/i.test(text)) return "°C"

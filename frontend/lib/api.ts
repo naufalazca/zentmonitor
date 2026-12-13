@@ -71,7 +71,16 @@ export type DiscoveryResult = {
 export type MetricGroup = {
   group: string
   label: string
-  metrics: { name: string; display: string }[]
+  metrics: {
+    name: string
+    display: string
+    // Set when several metrics collapse into one sensor row (Board Temperature
+    // 1+2, PSU 1+2, the ping latency family). `sensor` is the shared identity;
+    // `series` names the line inside it.
+    sensor?: string
+    sensor_label?: string
+    series?: string
+  }[]
 }
 
 export type Metric = {

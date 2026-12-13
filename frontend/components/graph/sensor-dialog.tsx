@@ -3,11 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { FileDown } from "lucide-react"
 
-import {
-  downloadTrafficPdf,
-  fetchMetrics,
-  type SeriesStat,
-} from "@/lib/api"
+import { downloadTrafficPdf, fetchMetrics, type SeriesStat } from "@/lib/api"
 import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
@@ -24,7 +20,7 @@ import { type Sensor } from "./sensors"
 
 type Loaded = {
   key: string
-  spec: ChartSpec | null
+  specs: ChartSpec[]
   stats: SeriesStat[]
   bucketSeconds?: number
   error: string | null
@@ -59,10 +55,16 @@ export function SensorDialog({
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const requestId = useRef(0)
 
+  // Traffic has exactly two channels. Also sanitize a dialog left open across
+  // HMR: its pinned sensor may predate this invariant.
+  const lines =
+    sensor?.label === "Traffic"
+      ? sensor.series.filter((line) => /^if(In|Out)Octets$/.test(line.metric))
+      : (sensor?.series ?? [])
   // Identity of the sensor's lines, stable across the page's polling renders.
-  const sensorKey =
-    sensor?.series.map((line) => `${line.metric}|${line.seriesId}`).join(",") ??
-    ""
+  const sensorKey = lines
+    .map((line) => `${line.metric}|${line.seriesId}`)
+    .join(",")
   const requestKey = `${sensorKey}|${rangeMs}`
 
   useEffect(() => {
@@ -72,16 +74,13 @@ export function SensorDialog({
     const to = new Date()
     const fail = (message: string) => {
       if (id === requestId.current)
-        setLoaded({ key, spec: null, stats: [], error: message })
+        setLoaded({ key, specs: [], stats: [], error: message })
     }
     // icmp.up rides along in the same request: it is ~8ms of server work and the
     // only honest source for "the device was down here" (every other metric is
     // simply absent during an outage). The series filter below drops it again
     // unless this sensor IS the reachability tile.
-    const wanted = new Set([
-      ...sensor.series.map((line) => line.metric),
-      "icmp.up",
-    ])
+    const wanted = new Set([...lines.map((line) => line.metric), "icmp.up"])
     fetchMetrics({
       targetId,
       metric: [...wanted],
@@ -94,7 +93,7 @@ export function SensorDialog({
         // A long-lived series can be served under one identity per label set;
         // keep only this tile's lines.
         const series = chart.series.filter((item) =>
-          sensor.series.some(
+          lines.some(
             (line) =>
               line.metric === item.metric &&
               (line.seriesId === "" || line.seriesId === item.seriesId)
@@ -106,7 +105,7 @@ export function SensorDialog({
         const kept = series.length
           ? series
           : chart.series.filter((item) =>
-              sensor.series.some((line) => line.metric === item.metric)
+              lines.some((line) => line.metric === item.metric)
             )
         for (const item of kept)
           if (sensor.strip)
@@ -119,19 +118,25 @@ export function SensorDialog({
         const shown = fallback
           ? chart.series.filter((item) => item.metric === "icmp.up")
           : kept
+        const baseName = fallback
+          ? `${sensor.label} · Reachability`
+          : sensor.section
+            ? `${sensor.label} · ${sensor.section}`
+            : sensor.label
+        // A merged sensor (Ping) carries lines in different units, so each unit
+        // gets its own chart instead of one axis mixing ms and %.
+        const units = [...new Set(shown.map((item) => item.unit))]
+        const charts = units.map((unit) => ({
+          name: units.length > 1 ? `${baseName} · ${unit}` : baseName,
+          chart: {
+            data: chart.data,
+            series: shown.filter((item) => item.unit === unit),
+          },
+          down: downSpans(result.points, to.getTime()),
+        }))
         setLoaded({
           key,
-          spec: shown.length
-            ? {
-                name: fallback
-                  ? `${sensor.label} · Reachability`
-                  : sensor.section
-                    ? `${sensor.label} · ${sensor.section}`
-                    : sensor.label,
-                chart: { data: chart.data, series: shown },
-                down: downSpans(result.points, to.getTime()),
-              }
-            : null,
+          specs: shown.length ? charts : [],
           stats: result.stats,
           bucketSeconds: result.bucketSeconds,
           error: null,
@@ -154,10 +159,7 @@ export function SensorDialog({
   // Anything not matching the current request key is still loading for it.
   const current = loaded?.key === requestKey ? loaded : null
   const loading = current === null
-  const charts = useMemo(
-    () => (current?.spec ? [current.spec] : []),
-    [current]
-  )
+  const charts = useMemo(() => current?.specs ?? [], [current])
 
   // A traffic sensor's lines carry the ifIndex in seriesId, so the export can
   // hand the PDF exactly the interfaces this dialog is charting.
@@ -244,8 +246,12 @@ export function SensorDialog({
           </div>
         ) : current?.error ? (
           <Alert variant="destructive">{current.error}</Alert>
-        ) : current?.spec ? (
-          <ChartGrid charts={charts} stats={current.stats} className="xl:grid-cols-1" />
+        ) : charts.length ? (
+          <ChartGrid
+            charts={charts}
+            stats={current.stats}
+            className="xl:grid-cols-1"
+          />
         ) : (
           <p className="text-sm text-muted-foreground">
             Tidak ada data untuk sensor ini pada rentang yang dipilih.

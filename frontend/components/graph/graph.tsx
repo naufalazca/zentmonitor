@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { RefreshCw, Clock3 } from "lucide-react"
+import { Activity, RefreshCw, Search, Server } from "lucide-react"
 
 import {
   fetchAvailableMetrics,
@@ -15,19 +15,15 @@ import {
 import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { LoadingText } from "@/components/ui/spinner"
+
+import { Card } from "./card"
+import { hiddenMetrics } from "./chart"
+import { buildSensors, SensorGrid, type Sensor } from "./sensors"
+
+import { PanelBar } from "@/components/base/panel"
+
 import { Checkbox } from "@/components/ui/checkbox"
 
-import { Card, StatCard, statCardGrid, StatusPills } from "./card"
-import {
-  displayName,
-  formatBytes,
-  freshnessLabel,
-  hiddenMetrics,
-  isTotalBytes,
-} from "./chart"
-import { buildSystemCards, SystemCardGrid } from "./system_graph"
-import { buildOltCards } from "./olt_graph"
-import { buildSensors, SensorGrid, type Sensor } from "./sensors"
 import { SensorDialog } from "./sensor-dialog"
 
 // formatSpeed turns a bit/s value into a human Gbps/Mbps label.
@@ -306,65 +302,8 @@ export function Graph() {
         speed: point.value,
       }))
   }, [points, selectedInterfaces, interfaces])
-  const reachablePoint = useMemo(() => {
-    const latest = points
-      .filter((point) => point.metric === "icmp.up")
-      .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts))[0]
-    return latest ?? null
-  }, [points])
-  const reachable = reachablePoint?.value === 1
-  const hasReachable = reachablePoint !== null
-  const healthStates = useMemo(() => {
-    // Any on/off state metric (PSU, fan, power supply…) becomes a status card
-    // rather than a flat graph line.
-    const latest = new Map<string, Metric>()
-    for (const point of points) {
-      if (metricGroups.get(point.metric) !== "health") continue
-      // Fan is speed, not an on/off state — it charts with the other fans.
-      if (/fan/i.test(point.metric)) continue
-      if (!/state/i.test(point.metric)) continue
-      const current = latest.get(point.metric)
-      if (!current || Date.parse(point.ts) > Date.parse(current.ts))
-        latest.set(point.metric, point)
-    }
-    return [...latest.values()].map((point) => ({
-      label: point.display || displayName(point),
-      value: point.value,
-      text: point.display_value,
-      ts: point.ts,
-    }))
-  }, [points, metricGroups])
-  const capacities = useMemo(() => {
-    // Total and Used are two series of one volume; key the latest-per-series map
-    // by both name and kind, or the newer series silently overwrites the other
-    // and the card reads "0 GB used" or "0 GB total" depending on poll order.
-    const latest = new Map<string, Metric>()
-    for (const point of points) {
-      if (!isTotalBytes(point.metric)) continue
-      const labels = point.labels ?? {}
-      if (labels.name === undefined) continue
-      const kind = point.metric.endsWith("TotalBytes") ? "total" : "used"
-      const key = `${String(labels.name)}|${kind}`
-      const current = latest.get(key)
-      if (!current || Date.parse(point.ts) > Date.parse(current.ts))
-        latest.set(key, point)
-    }
-    const volumes = new Map<
-      string,
-      { name: string; total?: number; used?: number }
-    >()
-    for (const [key, point] of latest) {
-      const [name] = key.split("|")
-      const entry = volumes.get(name) ?? { name }
-      if (point.metric.endsWith("TotalBytes")) entry.total = point.value
-      else entry.used = point.value
-      volumes.set(name, entry)
-    }
-    return [...volumes.values()].sort((a, b) =>
-      (a.total ?? 0) < (b.total ?? 0) ? 1 : -1
-    )
-  }, [points])
-
+  // All readings, including capacity and health, use the same sensor table.
+  // The table owns filtering; this memo only reshapes the polled points.
   // Live tile board: one sensor per series, no history rendered on the page.
   const sensors = useMemo(
     () =>
@@ -383,16 +322,6 @@ export function Graph() {
     [available]
   )
 
-  const oltCards = useMemo(() => buildOltCards(points), [points])
-  const systemCards = useMemo(
-    () =>
-      buildSystemCards(
-        points.filter(
-          (point) => (metricGroups.get(point.metric) ?? "other") === "system"
-        )
-      ),
-    [points, metricGroups]
-  )
   const selectedDevice = devices.find((device) => device.id === targetId)
   // A sample older than two poll intervals is shown as stale, not as live
   // state. Two missed polls is the PRTG-like line between "late" and "old".
@@ -400,20 +329,6 @@ export function Graph() {
     (selectedDevice?.interval_seconds ?? 60) * 2 * 1000,
     2 * 60 * 1000
   )
-  // All state pills are polled together, so they share one freshness line;
-  // the oldest timestamp wins so a stale reading is never hidden by a fresh one.
-  const stateTimestamps = [
-    ...healthStates.map((state) => state.ts),
-    ...(reachablePoint ? [reachablePoint.ts] : []),
-  ]
-  const stateFreshness = stateTimestamps.length
-    ? freshnessLabel(
-        new Date(
-          Math.min(...stateTimestamps.map((ts) => Date.parse(ts)))
-        ).toISOString(),
-        staleAfterMs
-      )
-    : null
 
   // Group filter before the radio row, same shape as the availability picker:
   // a device with no corporate only appears under "Tanpa group".
@@ -428,187 +343,182 @@ export function Graph() {
   }
   const visibleDevices = devices.filter(inGroup)
 
+  // Fleet-level counters for the live bar: what an operator checks first when
+  // the page loads, before reading any single row.
+  const openInterfaces = statuses.filter((status) => status.up).length
+  const downInterfaces = statuses.length - openInterfaces
+
+  const pickerClass =
+    "h-9 cursor-pointer border-2 border-border bg-card px-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+  const labelClass =
+    "font-mono text-[10px] font-bold tracking-[0.14em] uppercase text-muted-foreground"
+
   const controls = (
-    <Card className="p-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        {/* Group and device sit side by side as native selects: the picker
-            scales to any fleet size in one row, and device status still shows
-            — the option text spells it out, the pills below spell it live. */}
-        <div className="min-w-0 flex-1 text-sm font-medium">
-          <div className="mb-3 flex flex-wrap items-end gap-x-4 gap-y-3">
-            <label className="grid gap-2" htmlFor="graph-group-picker">
-              <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                Group
-              </span>
-              <select
-                className="min-h-11 cursor-pointer border-2 border-border bg-card px-2.5 py-1.5 text-sm shadow-brutal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                id="graph-group-picker"
-                onChange={(e) => setGroup(e.target.value)}
-                value={group}
-              >
-                <option value="all">Semua group</option>
-                <option value="none">Tanpa group</option>
-                {groupOptions.map((g) => (
-                  <option key={g.id} value={g.id}>
-                    {g.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="grid gap-2" htmlFor="graph-device-picker">
-              <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                Device
-              </span>
-              <select
-                aria-label="Pilih device"
-                className="min-h-11 cursor-pointer border-2 border-border bg-card px-2.5 py-1.5 text-sm shadow-brutal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                id="graph-device-picker"
-                onChange={(e) => {
-                  targetIdRef.current = e.target.value
-                  setTargetId(e.target.value)
-                  interfacesTouched.current = false
-                  setSelectedInterfaces([])
-                  void load("device")
-                }}
-                value={targetId}
-              >
-                {visibleDevices.map((device) => (
-                  <option key={device.id} value={device.id}>
-                    {device.name}
-                    {" — "}
-                    {device.status === "up"
-                      ? "Online"
-                      : device.status === "down"
-                        ? "Offline"
-                        : "Tidak diketahui"}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-          {!visibleDevices.length && (
-            <p className="mt-2 text-sm text-muted-foreground">
-              Tidak ada device pada group ini.
-            </p>
-          )}
+    <Card className="rounded-none border shadow-none">
+      {/* Filter deck: one toolbar row. Group and device are native selects so
+          the picker scales to any fleet size without a custom combobox; the
+          ONU search only appears for OLT devices, and the counters on the right
+          stay put so the bar never reflows between devices. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b-2 border-border px-3 py-2.5">
+        <span className="flex items-center gap-2">
+          <label className={labelClass} htmlFor="graph-group-picker">
+            Group
+          </label>
+          <select
+            className={pickerClass}
+            id="graph-group-picker"
+            onChange={(e) => setGroup(e.target.value)}
+            value={group}
+          >
+            <option value="all">Semua group</option>
+            <option value="none">Tanpa group</option>
+            {groupOptions.map((g) => (
+              <option key={g.id} value={g.id}>
+                {g.name}
+              </option>
+            ))}
+          </select>
+        </span>
+        <span className="flex min-w-0 items-center gap-2">
+          <label className={labelClass} htmlFor="graph-device-picker">
+            Device
+          </label>
+          <select
+            aria-label="Pilih device"
+            className={`${pickerClass} max-w-full min-w-0 flex-1 sm:max-w-72`}
+            id="graph-device-picker"
+            onChange={(e) => {
+              targetIdRef.current = e.target.value
+              setTargetId(e.target.value)
+              interfacesTouched.current = false
+              setSelectedInterfaces([])
+              void load("device")
+            }}
+            value={targetId}
+          >
+            {visibleDevices.map((device) => (
+              <option key={device.id} value={device.id}>
+                {device.name}
+                {" — "}
+                {device.status === "up"
+                  ? "Online"
+                  : device.status === "down"
+                    ? "Offline"
+                    : "Tidak diketahui"}
+              </option>
+            ))}
+          </select>
+        </span>
+        {availableGroups.some(({ group }) => group === "olt") && (
+          <span className="relative flex min-w-0 items-center">
+            <Search
+              aria-hidden="true"
+              className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground"
+            />
+            <input
+              aria-label="Cari ONU"
+              className="h-9 w-full min-w-44 border-2 border-border bg-card pr-2 pl-8 text-sm transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none"
+              id="onu-search"
+              placeholder="Cari ONU"
+              type="search"
+              value={onuSearch}
+              onChange={(event) => setOnuSearch(event.target.value)}
+            />
+          </span>
+        )}
+        <div className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] text-muted-foreground tabular-nums">
+          {statuses.length ? (
+            <span className="inline-flex items-center gap-1.5">
+              <span aria-hidden="true" className="size-2 bg-success" />
+              {openInterfaces} UP
+            </span>
+          ) : null}
+          {downInterfaces ? (
+            <span className="inline-flex items-center gap-1.5 font-semibold text-destructive">
+              <span aria-hidden="true" className="size-2 bg-destructive" />
+              {downInterfaces} DOWN
+            </span>
+          ) : null}
+          {sensors.filter((sensor) => sensor.status === "down").length ? (
+            <span className="inline-flex items-center gap-1.5 font-semibold text-destructive">
+              <Activity aria-hidden="true" className="size-3" />
+              {sensors.filter((sensor) => sensor.status === "down").length}{" "}
+              alarm
+            </span>
+          ) : null}
+          <span className="inline-flex items-center gap-1.5 border-l-2 border-border pl-3">
+            <Server aria-hidden="true" className="size-3" />
+            {sensors.length} sensor
+          </span>
         </div>
       </div>
-      <div className="mt-5">
-        {availableGroups.some(({ group }) => group === "olt") && (
-          <div className="mt-4 border-t-2 border-border pt-4">
-            <label
-              className="grid gap-2 text-sm font-medium"
-              htmlFor="onu-search"
-            >
-              Cari ONU
-              <input
-                className="min-h-11 w-full border-2 border-border bg-card px-3.5 py-2 text-sm transition-colors placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30 focus-visible:outline-none"
-                id="onu-search"
-                placeholder="Filter RX Power berdasarkan nama ONU"
-                type="search"
-                value={onuSearch}
-                onChange={(event) => setOnuSearch(event.target.value)}
-              />
-            </label>
-          </div>
-        )}
-        {availableGroups.some(({ group }) => group === "interfaces") && (
-          <div className="mt-4 border-t-2 border-border pt-4">
-              <div className="flex items-center gap-2">
-                <p className="text-sm font-medium">Interface ditampilkan</p>
-                <span className="rounded-none border-2 border-border bg-muted px-2 py-0.5 font-mono text-[10px] text-muted-foreground tabular-nums">
-                  {selectedInterfaces.length}/{interfaces.length}
-                </span>
-              </div>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {interfaces.map(([id, label]) => {
-                  const active = selectedInterfaces.includes(id)
-                  const status = statuses.find((item) => item.id === id)
-                  const speed = speeds.find((item) => item.id === id)
-                  // UP/DOWN and link speed live on the chip itself; a second row
-                  // of cards for the same interfaces only repeated them.
-                  return (
-                    <label
-                      className={`inline-flex min-h-11 cursor-pointer items-center gap-2 border-2 border-border px-3.5 text-sm font-semibold transition-colors duration-100 select-none focus-within:ring-2 focus-within:ring-ring focus-within:outline-none ${active ? "bg-primary text-primary-foreground shadow-brutal-sm" : "bg-card text-muted-foreground hover:bg-muted hover:text-foreground"}`}
-                      key={id}
+
+      {!visibleDevices.length && (
+        <p className="border-b-2 border-border px-3 py-2 text-sm text-muted-foreground">
+          Tidak ada device pada group ini.
+        </p>
+      )}
+
+      {availableGroups.some(({ group }) => group === "interfaces") && (
+        <details className="border-b border-border/40 px-3 py-2">
+          <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-ring">
+            <span>Pilih interface</span>
+            <span className="border border-border/50 bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground tabular-nums">
+              {selectedInterfaces.length}/{interfaces.length}
+            </span>
+          </summary>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {interfaces.map(([id, label]) => {
+              const active = selectedInterfaces.includes(id)
+              const status = statuses.find((item) => item.id === id)
+              const speed = speeds.find((item) => item.id === id)
+              // UP/DOWN and link speed live on the chip itself; a second row
+              // of cards for the same interfaces only repeated them.
+              return (
+                <label
+                  className={`inline-flex min-h-9 cursor-pointer items-center gap-1.5 border-2 border-border px-2 text-xs font-semibold transition-colors duration-100 select-none focus-within:ring-2 focus-within:ring-ring focus-within:outline-none ${active ? "bg-primary text-primary-foreground" : "bg-card text-muted-foreground hover:bg-muted hover:text-foreground"}`}
+                  key={id}
+                >
+                  <Checkbox
+                    checked={active}
+                    onCheckedChange={() => {
+                      interfacesTouched.current = true
+                      setSelectedInterfaces((current) =>
+                        current.includes(id)
+                          ? current.filter((item) => item !== id)
+                          : [...current, id]
+                      )
+                    }}
+                  />
+                  {label}
+                  {status ? (
+                    <span
+                      className={`inline-flex items-center gap-1 px-1 py-0.5 font-mono text-[10px] font-bold ${status.up ? "text-success" : "text-destructive"}`}
                     >
-                      <Checkbox
-                        checked={active}
-                        onCheckedChange={() => {
-                          interfacesTouched.current = true
-                          setSelectedInterfaces((current) =>
-                            current.includes(id)
-                              ? current.filter((item) => item !== id)
-                              : [...current, id]
-                          )
-                        }}
+                      <span
+                        aria-hidden="true"
+                        className="size-1.5 bg-current"
                       />
-                      {label}
-                      {status ? (
-                        <span
-                          className={`inline-flex items-center gap-1.5 rounded-none border border-border px-1.5 py-0.5 text-[11px] font-semibold ${status.up ? "bg-success/15 text-success" : "bg-destructive/15 text-destructive"}`}
-                        >
-                          <span
-                            aria-hidden="true"
-                            className="size-1.5 rounded-none bg-current"
-                          />
-                          {status.up ? "UP" : "DOWN"}
-                        </span>
-                      ) : null}
-                      {speed ? (
-                        <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                          {formatSpeed(speed.speed)}
-                        </span>
-                      ) : null}
-                    </label>
-                  )
-                })}
-              </div>
-            </div>
-          )}
-        {(hasReachable || healthStates.length > 0) && (
-          <div className="mt-4 border-t-2 border-border pt-4">
-            <p className="text-sm font-medium">Status</p>
-            <StatusPills
-              className="mt-3"
-              pills={[
-                ...healthStates.map(({ label, value, text }) => {
-                  const ok = value === 1
-                  return {
-                    key: label,
-                    label,
-                    value: text || (ok ? "ON" : "OFF"),
-                    status: ok ? ("success" as const) : ("destructive" as const),
-                  }
-                }),
-                ...(hasReachable
-                  ? [
-                      {
-                        key: "reachable",
-                        label: "Terjangkau",
-                        value: reachable ? "Online" : "Offline",
-                        status: reachable
-                          ? ("success" as const)
-                          : ("destructive" as const),
-                      },
-                    ]
-                  : []),
-              ]}
-            />
-            {stateFreshness && (
-              <p className="mt-2 flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Clock3 aria-hidden="true" className="size-3.5" />
-                {stateFreshness}
-              </p>
-            )}
+                      {status.up ? "UP" : "DOWN"}
+                    </span>
+                  ) : null}
+                  {speed ? (
+                    <span className="font-mono text-[10px] text-muted-foreground tabular-nums">
+                      {formatSpeed(speed.speed)}
+                    </span>
+                  ) : null}
+                </label>
+              )
+            })}
           </div>
-        )}
-        {!availableGroups.length && !error && (
-          <p className="mt-3 text-sm text-muted-foreground">
-            Tidak ada sensor untuk device ini.
-          </p>
-        )}
-      </div>
+        </details>
+      )}
+
+      {!availableGroups.length && !error && (
+        <p className="px-3 py-2.5 text-sm text-muted-foreground">
+          Tidak ada sensor untuk device ini.
+        </p>
+      )}
     </Card>
   )
 
@@ -624,24 +534,34 @@ export function Graph() {
     </>
   )
 
-  // A device whose metrics are all already cards (ICMP latency, OLT scalars…)
-  // has nothing left for the tile board; skip the empty placeholder rather than
-  // claiming there is no data under a full set of cards.
-  const hasCards =
-    systemCards.length > 0 ||
-    oltCards.length > 0 ||
-    capacities.length > 0 ||
-    statuses.length > 0 ||
-    healthStates.length > 0 ||
-    hasReachable
+  // Every metric is a row now; the table replaces the old card-only widgets.
+  const readout = sensors.length
+    ? `${sensors.length} sensor · ${
+        sensors.filter((sensor) => sensor.ts).length
+      } live`
+    : null
+
   const sensorsWidget = sensors.length ? (
-    <SensorGrid
-      labels={sensorGroups}
-      onSelect={setSelectedSensor}
-      sensors={sensors}
-      staleAfterMs={staleAfterMs}
-    />
-  ) : hasCards ? null : (
+    <section className="border border-border bg-card">
+      <PanelBar
+        actions={
+          <span className="border border-background/30 px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums">
+            {readout}
+          </span>
+        }
+        icon={<Activity aria-hidden="true" className="size-4" />}
+        index="02"
+        meta="Pilih sensor untuk melihat grafik dan riwayat"
+        title="Sensor"
+      />
+      <SensorGrid
+        labels={sensorGroups}
+        onSelect={setSelectedSensor}
+        sensors={sensors}
+        staleAfterMs={staleAfterMs}
+      />
+    </section>
+  ) : (
     <Card className="flex min-h-[200px] items-center justify-center px-5 text-center text-sm text-muted-foreground">
       {loading ? (
         <LoadingText label="Memuat data sensor…" />
@@ -651,95 +571,66 @@ export function Graph() {
     </Card>
   )
 
-  const systemWidget =
-    systemCards.length > 0 ? <SystemCardGrid cards={systemCards} /> : null
-
-  const oltWidget =
-    oltCards.length > 0 ? (
-      <div className={statCardGrid}>
-        {oltCards.map((card) => (
-          <StatCard
-            key={card.label}
-            label={card.label}
-            value={card.value}
-          />
-        ))}
-      </div>
-    ) : null
-
-  const memoryWidget =
-    capacities.length > 0 ? (
-      <div className={statCardGrid}>
-        {capacities.map((volume) => {
-          const total = volume.total ?? 0
-          const used = volume.used ?? 0
-          const free = Math.max(total - used, 0)
-          const pct = total > 0 ? (used / total) * 100 : 0
-          return (
-            <StatCard
-              badge={`${pct.toFixed(0)}%`}
-              hint={`${formatBytes(used)} dari ${formatBytes(total)} terpakai`}
-              key={volume.name}
-              label={volume.name}
-              status={
-                pct >= 90 ? "destructive" : pct >= 75 ? "warning" : undefined
-              }
-              value={formatBytes(free)}
-              valueClassName={pct >= 75 ? undefined : "text-success"}
-            >
-              <div className="mt-3">
-                <div className="h-2 w-full overflow-hidden border-2 border-border bg-muted">
-                  <div
-                    className={`h-full transition-[width] duration-500 ${
-                      pct >= 90
-                        ? "bg-destructive"
-                        : pct >= 75
-                          ? "bg-warning"
-                          : "bg-primary"
-                    }`}
-                    style={{ width: `${Math.min(pct, 100)}%` }}
-                  />
-                </div>
-                <p className="mt-1.5 text-xs text-muted-foreground tabular-nums">
-                  {pct.toFixed(0)}% terpakai · {formatBytes(total)} total
-                </p>
-              </div>
-            </StatCard>
-          )
-        })}
-      </div>
-    ) : null
+  const deviceUp = selectedDevice?.status === "up"
+  const deviceDown = selectedDevice?.status === "down"
 
   return (
-    <section className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h1 className="font-heading text-4xl leading-none uppercase tracking-tight">
-            Sensor
-          </h1>
-          <p className="mt-3 font-mono text-xs text-muted-foreground">
-            {selectedDevice
-              ? `${selectedDevice.name} · ${availableGroups.length} grup sensor`
-              : "Pilih device untuk melihat sensor."}
+    <section className="space-y-4">
+      {/* Console masthead: device identity on the ink bar, health on the right,
+          and the live counters on one baseline. PRTG puts the device at the top
+          of the page and everything below it belongs to that device; this says
+          the same with one block instead of a title plus a form card. */}
+      <section className="border border-border bg-card">
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b border-border bg-primary px-4 py-2 text-primary-foreground">
+          <p className="flex items-center gap-2 font-mono text-[10px] font-bold tracking-[0.18em] uppercase">
+            <Activity aria-hidden="true" className="size-3.5" />
+            Sensor ·{" "}
+            {group === "all"
+              ? "semua group"
+              : group === "none"
+                ? "tanpa group"
+                : (corporateNames[group] ?? "group")}
+          </p>
+          <p className="flex items-center gap-2 font-mono text-[10px] font-bold tracking-[0.18em] uppercase">
+            <span
+              aria-hidden="true"
+              className={`size-2 ${loading ? "animate-pulse bg-foreground" : deviceDown ? "bg-destructive" : "bg-success"}`}
+            />
+            {loading
+              ? "Memuat…"
+              : deviceDown
+                ? "Device offline"
+                : deviceUp
+                  ? "Live · poll 30 dtk"
+                  : "Status tidak diketahui"}
           </p>
         </div>
-        <Button
-          variant="outline"
-          className="min-h-11"
-          onClick={() => void load("all")}
-          disabled={loading}
-        >
-          <RefreshCw
-            aria-hidden="true"
-            className={loading ? "animate-spin" : ""}
-          />
-          Muat ulang
-        </Button>
-      </div>
+        <div className="flex flex-wrap items-end justify-between gap-4 p-4 sm:p-5">
+          <div className="min-w-0">
+            <h1 className="truncate font-heading text-2xl leading-none tracking-tight uppercase sm:text-3xl">
+              {selectedDevice?.name ?? "Sensor"}
+            </h1>
+            <p className="mt-2 font-mono text-xs text-muted-foreground">
+              {selectedDevice
+                ? `${availableGroups.length} grup · ${interfaces.length} interface · interval ${selectedDevice.interval_seconds ?? 60} dtk`
+                : "Pilih device untuk melihat sensor."}
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            className="min-h-10"
+            onClick={() => void load("all")}
+            disabled={loading}
+          >
+            <RefreshCw
+              aria-hidden="true"
+              className={loading ? "animate-spin" : ""}
+            />
+            Muat ulang
+          </Button>
+        </div>
+      </section>
       {before}
-      {systemWidget}
-      {memoryWidget}
-      {oltWidget}
       {sensorsWidget}
       {/* Remounted per sensor: the dialog seeds its range from the sensor's own
           freshness, so a picked tile must never inherit the previous one's. */}

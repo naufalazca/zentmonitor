@@ -34,3 +34,48 @@ func TestGroupMetricsTableGauge(t *testing.T) {
 		t.Fatalf("groups = %#v want single health", groups)
 	}
 }
+
+func TestGroupMetricsMergedSensors(t *testing.T) {
+	// Board 1+2, PSU 1+2 and the ping family each collapse into one sensor row;
+	// the gauge PSU duplicates are dropped so the same unit is not listed twice.
+	list := []models.Metric{
+		{Metric: "board-temperature1", Labels: map[string]any{"group": "health"}},
+		{Metric: "board-temperature2", Labels: map[string]any{"group": "health"}},
+		{Metric: "mtxrHlPowerSupplyState", Labels: map[string]any{"group": "health"}},
+		{Metric: "mtxrHlFanSpeed1", Labels: map[string]any{"group": "health"}},
+		{Metric: "mtxrHlFanSpeed2", Labels: map[string]any{"group": "health"}},
+		{Metric: "fan1-speed", Labels: map[string]any{"group": "health"}},
+		{Metric: "fan2-speed", Labels: map[string]any{"group": "health"}},
+		{Metric: "icmp.rtt_avg_ms"},
+		{Metric: "icmp.loss_pct"},
+	}
+	info := map[string]MetricInfo{}
+	for _, group := range groupMetrics(list) {
+		for _, metric := range group.Metrics {
+			info[metric.Name] = metric
+		}
+	}
+	for _, dupe := range []string{"fan1-speed", "fan2-speed"} {
+		if _, ok := info[dupe]; ok {
+			t.Fatalf("gauge %s duplicate should be dropped when scalar twin exists", dupe)
+		}
+	}
+	if got := info["mtxrHlFanSpeed2"]; got.Sensor != "fan" || got.Series != "Fan 2" {
+		t.Fatalf("fan sensor = %#v", got)
+	}
+	for name, want := range map[string][2]string{
+		"board-temperature1":     {"board-temperature", "Board 1"},
+		"board-temperature2":     {"board-temperature", "Board 2"},
+		"mtxrHlPowerSupplyState": {"psu-state", "PSU 1"},
+		"icmp.rtt_avg_ms":        {"ping", "Latency"},
+		"icmp.loss_pct":          {"ping", "Packet Loss"},
+	} {
+		got := info[name]
+		if got.Sensor != want[0] || got.Series != want[1] {
+			t.Fatalf("%s = sensor %q series %q want %q/%q", name, got.Sensor, got.Series, want[0], want[1])
+		}
+	}
+	if info["board-temperature1"].SensorLabel != "Board Temperature" {
+		t.Fatalf("sensor label = %q", info["board-temperature1"].SensorLabel)
+	}
+}

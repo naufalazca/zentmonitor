@@ -1,18 +1,24 @@
+"use client"
+
+import { useMemo, useState } from "react"
+import { ChevronRight, Rows3, Search } from "lucide-react"
+
 import { type Metric, type MetricGroup } from "@/lib/api"
 
-import { StatCard, statCardGrid } from "./card"
 import {
+  formatBytes,
   formatWithUnit,
   freshnessLabel,
   hiddenMetrics,
   isTotalBytes,
   makeChart,
   opticalMetrics,
+  unitFor,
   type Chart,
 } from "./chart"
 
 // One line of a sensor. Interfaces pair download+upload (and RX+TX power)
-// into one sensor, exactly like a PRTG traffic sensor: one tile, one chart,
+// into one sensor, exactly like a PRTG traffic sensor: one row, one chart,
 // two lines.
 export type SensorLine = { metric: string; seriesId: string }
 
@@ -20,41 +26,26 @@ export type Sensor = {
   key: string
   group: string
   label: string
-  // One formatted value per line, unit included ("↓ 13.2 Mbps"). Rendered
-  // stacked so a two-line tile never wraps mid-unit. Download lines are green,
-  // upload lines red — the same semantic pair the chart lines use.
   valueLines: { text: string; tone?: "download" | "upload" }[]
-  // The same value in words, for the tile's accessible name.
   spokenText: string
   series: SensorLine[]
-  // Interface name each series label repeats; stripped in the dialog legend.
   strip?: string
-  // Interface name, when the sensor belongs to one. The board splits the
-  // Interfaces group by this so every interface reads as its own block.
   section?: string
   ts: string
+  status?: "up" | "down" | "warning"
+  // Sparkline drawn from the live window; no additional request per row.
+  spark?: { values: number[]; unit: string }
 }
 
-// Metrics that already have a dedicated card above the grid, or that the
-// MikroTik poller stores twice (gauge table row + scalar OID for the same
-// physical sensor). The scalar row carries the clearer label, so keep it.
-const skipMetric = new Set([
-  "ifSpeed",
-  "ifHighSpeed",
-  "ifOperStatus",
-  "cpu-temperature",
-  "fan1-speed",
-  "fan2-speed",
-])
+// Only housekeeping and duplicate scalar OIDs are omitted. Memory, interface
+// state/speed, ICMP and OLT scalars are sensors too, not separate card decks.
+const skipMetric = new Set(["cpu-temperature", "fan1-speed", "fan2-speed"])
 
 function groupFor(metric: string, groupOf: Map<string, string>): string | null {
   if (opticalMetrics.has(metric)) return "interfaces"
   const group = groupOf.get(metric) ?? "other"
-  if (group === "memory") return null
-  if (group === "olt" && metric !== "olt_cdata_onu_rx_power_dbm") return null
   if (skipMetric.has(metric)) return null
   if (hiddenMetrics.has(metric) || isTotalBytes(metric)) return null
-  // Every icmp.* value is already a system card or hidden housekeeping.
   if (metric.startsWith("icmp.")) return null
   if (/state/i.test(metric) || /sfp/i.test(metric)) return null
   return group
@@ -63,15 +54,13 @@ function groupFor(metric: string, groupOf: Map<string, string>): string | null {
 export const sensorGroupOrder = [
   "system",
   "cpu",
+  "memory",
   "interfaces",
   "health",
   "olt",
   "other",
 ]
 
-// Mirrors the interface chart split: unrelated scales never share a tile.
-// Temperature is checked first because an optical module temperature is a
-// temperature, not a power reading.
 const categoryNames: Record<string, string> = {
   traffic: "Traffic",
   errors: "Errors",
@@ -119,9 +108,15 @@ function shortLabel(
   return { text: label, spoken: label }
 }
 
-// combinedSensor turns every line with a latest sample into one tile. Values
-// are kept as separate lines ("↓ 13.2 Mbps" / "↑ 4.92 Mbps"): sharing the unit
-// at the end wrapped "Mbps" onto its own row in a narrow tile.
+function sparkFor(chart: Chart, key: string): Sensor["spark"] {
+  const series = chart.series.find((item) => item.key === key)
+  if (!series) return undefined
+  const values = chart.data
+    .map((row) => row[key])
+    .filter((value) => Number.isFinite(value))
+  return { values: values.slice(-40), unit: series.unit }
+}
+
 function combinedSensor(
   key: string,
   group: string,
@@ -162,18 +157,111 @@ function combinedSensor(
     strip,
     section,
     ts: new Date(Math.max(...values.map((item) => item.ts))).toISOString(),
+    spark: sparkFor(chart, ordered[0].key),
   }
 }
 
-// pingSensor is the one tile a down device still has: SNMP enrichment is gated
-// on icmp.up=1 (poller/device.go), so an outage leaves only icmp.* rows. Without
-// this tile the board goes empty during exactly the outage the operator wants to
-// inspect, and there is nothing left to tap. PRTG ships a Ping sensor for the
-// same reason. icmp.up is a real 0/1 state, so plotting it needs no interpretation.
+// The backend marks metrics that share a sensor row (Board Temperature 1+2,
+// PSU 1+2, the ping family) with a common `sensor` id. One row, one chart,
+// one line per metric — the same shape an interface traffic sensor has.
+type MergedSpec = {
+  id: string
+  label: string
+  group: string
+  lines: { metric: string; series: string; display: string }[]
+}
+
+function mergedSpecs(available: MetricGroup[]) {
+  const specs = new Map<string, MergedSpec>()
+  const metricToSensor = new Map<string, string>()
+  for (const group of available) {
+    for (const metric of group.metrics) {
+      if (!metric.sensor) continue
+      metricToSensor.set(metric.name, metric.sensor)
+      const spec = specs.get(metric.sensor) ?? {
+        id: metric.sensor,
+        label: metric.sensor_label || metric.display,
+        group: group.group,
+        lines: [],
+      }
+      spec.lines.push({
+        metric: metric.name,
+        series: metric.series || metric.display,
+        display: metric.display,
+      })
+      specs.set(metric.sensor, spec)
+    }
+  }
+  return { specs, metricToSensor }
+}
+
+function mergedSensors(
+  points: Metric[],
+  available: MetricGroup[]
+): { sensors: Sensor[]; covered: Set<string> } {
+  const { specs, metricToSensor } = mergedSpecs(available)
+  const sensors: Sensor[] = []
+  if (!specs.size) return { sensors, covered: new Set() }
+  const history = new Map<string, Metric[]>()
+  for (const point of points) {
+    const list = history.get(point.metric) ?? []
+    list.push(point)
+    history.set(point.metric, list)
+  }
+  for (const list of history.values())
+    list.sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts))
+
+  for (const spec of specs.values()) {
+    const latest = spec.lines
+      .map((line) => ({ line, point: history.get(line.metric)?.at(-1) }))
+      .filter((item) => item.point !== undefined) as {
+      line: MergedSpec["lines"][number]
+      point: Metric
+    }[]
+    if (!latest.length) continue
+    let status: Sensor["status"] | undefined
+    const valueLines = latest.map(({ line, point }) => {
+      // State rows arrive pre-rendered ("OK"/"Fail") because the gauge and
+      // scalar families encode failure oppositely — trust the backend instead
+      // of re-deriving it from the raw number here.
+      const failed =
+        /state/i.test(line.metric) &&
+        (point.display_value ? point.display_value !== "OK" : point.value === 0)
+      const lossy = line.metric === "icmp.loss_pct" && point.value >= 3
+      if (failed || lossy) status = "down"
+      const text =
+        point.display_value ||
+        formatWithUnit(point.value, unitFor(line.metric, line.display))
+      return { text: `${line.series} ${text}` }
+    })
+    const ts = latest
+      .map(({ point }) => Date.parse(point.ts))
+      .reduce((max, time) => Math.max(max, time), 0)
+    sensors.push({
+      key: `merged|${spec.id}`,
+      group: spec.group,
+      label: spec.label,
+      valueLines,
+      spokenText: valueLines.map((line) => line.text).join(", "),
+      series: latest.map(({ line }) => ({ metric: line.metric, seriesId: "" })),
+      ts: new Date(ts).toISOString(),
+      status,
+      spark: {
+        values: (history.get(latest[0].line.metric) ?? [])
+          .slice(-40)
+          .map((point) => point.value),
+        unit: unitFor(latest[0].line.metric, latest[0].line.display),
+      },
+    })
+  }
+  return { sensors, covered: new Set(metricToSensor.keys()) }
+}
+
 function pingSensor(points: Metric[]): Sensor | null {
   const icmp = points.filter((point) => point.metric === "icmp.up")
   if (!icmp.length) return null
-  const latest = icmp.reduce((a, b) => (Date.parse(b.ts) > Date.parse(a.ts) ? b : a))
+  const sorted = [...icmp].sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts))
+  const latest = sorted[sorted.length - 1]
   const up = latest.value === 1
   const text = up ? "Online" : "Offline"
   return {
@@ -184,14 +272,11 @@ function pingSensor(points: Metric[]): Sensor | null {
     spokenText: text,
     series: [{ metric: "icmp.up", seriesId: "" }],
     ts: latest.ts,
+    status: up ? "up" : "down",
+    spark: { values: sorted.slice(-40).map((point) => point.value), unit: "" },
   }
 }
 
-// A down device writes only icmp.* (SNMP enrichment is gated behind the ping),
-// so the live window cannot name its sensors and the board went blank exactly
-// when its history was what the operator wanted to open. The catalog keeps every
-// metric name the device ever reported, so a placeholder tile per catalog sensor
-// keeps the path into the history charts alive during an outage.
 function placeholderSensors(
   available: MetricGroup[],
   live: Sensor[],
@@ -229,10 +314,6 @@ function placeholderSensors(
   })
   const out: Sensor[] = []
 
-  // Reachability is the one series every metric's history is anchored on (the
-  // red down band comes from icmp.up), so it must be tappable even when the
-  // poller stopped writing anything at all. Without it a fully silent device
-  // leaves no tile that can show why the rest is empty.
   if (!live.some((sensor) => sensor.key === "icmp.up"))
     out.push(
       empty("catalog|icmp.up", "system", "Reachability", [
@@ -240,19 +321,10 @@ function placeholderSensors(
       ])
     )
 
-  // Interfaces: one Traffic tile per monitored interface whose octet counters
-  // are still in the catalog. Power/temperature are per-SFP and the catalog has
-  // no labels, so a placeholder for those would invent tiles for ports that
-  // never had a module.
   const octets = [...groupOf.keys()].filter((name) =>
     /^if(In|Out)Octets$/.test(name)
   )
-  // No configured interface list (legacy device) and no live points to derive
-  // one from: fall back to one tile per octet metric, seriesId empty, which the
-  // dialog treats as "every line of this metric".
-  const ports: [string, string][] = interfaces.length
-    ? interfaces
-    : [["", ""]]
+  const ports: [string, string][] = interfaces.length ? interfaces : [["", ""]]
   for (const [id, name] of ports) {
     if (id && !selected.has(id)) continue
     const series = octets
@@ -270,13 +342,27 @@ function placeholderSensors(
     )
   }
 
+  // A merged sensor still gets one row when the device reports nothing: its
+  // lines (Board 1+2, PSU 1+2, ping family) belong together either way.
+  const { specs, metricToSensor } = mergedSpecs(available)
+  for (const spec of specs.values()) {
+    if (live.some((sensor) => sensor.key === `merged|${spec.id}`)) continue
+    out.push(
+      empty(
+        `merged|${spec.id}`,
+        spec.group,
+        spec.label,
+        spec.lines.map((line) => ({ metric: line.metric, seriesId: "" }))
+      )
+    )
+  }
+
   const byGroup = new Map<string, string[]>()
   for (const [metric] of groupOf) {
+    if (metricToSensor.has(metric)) continue
     const target = groupFor(metric, groupOf)
     if (!target || target === "interfaces") continue
     if (target === "olt" && onuSearch.trim()) continue
-    // A named gauge's seriesId is its name, so match on the metric prefix: any
-    // live line of this metric already owns a tile.
     if ([...covered].some((line) => line.startsWith(`${metric}|`))) continue
     byGroup.set(target, [...(byGroup.get(target) ?? []), metric])
   }
@@ -285,22 +371,229 @@ function placeholderSensors(
     if (!metrics) continue
     for (const metric of metrics.sort())
       out.push(
-        empty(
-          `catalog|${metric}`,
-          group,
-          displayOf.get(metric) || metric,
-          [{ metric, seriesId: "" }]
-        )
+        empty(`catalog|${metric}`, group, displayOf.get(metric) || metric, [
+          { metric, seriesId: "" },
+        ])
       )
   }
   return out
 }
 
-// buildSensors follows the chart builders' grouping (see graph.tsx) but keeps
-// only the last finite sample per series: the tile is "sekarang", history is
-// fetched on demand. Interface points are bucketed per interface per category
-// first, so download+upload share a tile. Everything is sorted, so polling
-// cannot reshuffle the grid as series report at different times.
+// Extra scalar/state sensors replace the old memory, ICMP, OLT and status
+// cards. All use the same Sensor shape and therefore the same history dialog.
+function extraSensors(
+  points: Metric[],
+  groupOf: Map<string, string>,
+  selectedInterfaces: string[],
+  interfaceNames: Map<string, string>
+): Sensor[] {
+  const selected = new Set(selectedInterfaces)
+  const latest = new Map<string, Metric>()
+  for (const point of points) {
+    const key = `${point.metric}|${JSON.stringify(point.labels ?? {})}`
+    const current = latest.get(key)
+    if (!current || Date.parse(point.ts) > Date.parse(current.ts))
+      latest.set(key, point)
+  }
+  const histories = new Map<string, Metric[]>()
+  for (const point of [...points].sort(
+    (a, b) => Date.parse(a.ts) - Date.parse(b.ts)
+  )) {
+    const history = histories.get(point.metric) ?? []
+    history.push(point)
+    histories.set(point.metric, history)
+  }
+  const at = (metric: string) => histories.get(metric) ?? []
+  const out: Sensor[] = []
+
+  const latencyNames: Record<string, string> = {
+    "icmp.rtt_avg_ms": "Ping Latency",
+    "icmp.rtt_min_ms": "Ping Minimum",
+    "icmp.rtt_max_ms": "Ping Maximum",
+    "icmp.rtt_stddev_ms": "Ping Jitter",
+    "icmp.jitter_ms": "Jitter",
+    "icmp.loss_pct": "Packet Loss",
+  }
+  for (const [metric, label] of Object.entries(latencyNames)) {
+    const history = at(metric)
+    const point = history[history.length - 1]
+    if (!point) continue
+    const unreachable = metric !== "icmp.loss_pct" && point.value === 0
+    const unit = metric === "icmp.loss_pct" ? "%" : "ms"
+    const value = unreachable ? 0 : point.value
+    out.push({
+      key: `extra|${metric}`,
+      group: "system",
+      label,
+      valueLines: [
+        {
+          text: unreachable
+            ? "Tidak tersedia"
+            : `${value.toFixed(value >= 10 ? 1 : 2)} ${unit}`,
+        },
+      ],
+      spokenText: unreachable ? "Tidak tersedia" : `${value} ${unit}`,
+      series: [{ metric, seriesId: "" }],
+      ts: point.ts,
+      status: metric === "icmp.loss_pct" && value >= 3 ? "down" : undefined,
+      spark: { values: history.slice(-40).map((item) => item.value), unit },
+    })
+  }
+
+  const volumes = new Map<string, { used?: Metric; total?: Metric }>()
+  for (const point of points) {
+    if (!isTotalBytes(point.metric) || point.labels?.name === undefined)
+      continue
+    const name = String(point.labels.name)
+    const kind = point.metric.endsWith("TotalBytes") ? "total" : "used"
+    const volume = volumes.get(name) ?? {}
+    if (!volume[kind] || Date.parse(point.ts) > Date.parse(volume[kind]!.ts))
+      volume[kind] = point
+    volumes.set(name, volume)
+  }
+  for (const [name, volume] of volumes) {
+    if (!volume.used || !volume.total) continue
+    const used = volume.used
+    const total = volume.total
+    const pct = total.value > 0 ? (used.value / total.value) * 100 : 0
+    out.push({
+      key: `volume|${name}`,
+      group: "memory",
+      label: name,
+      section: `${pct.toFixed(0)}% terpakai`,
+      valueLines: [
+        { text: `${formatBytes(used.value)} / ${formatBytes(total.value)}` },
+      ],
+      spokenText: `${pct.toFixed(0)} persen terpakai`,
+      series: [
+        { metric: used.metric, seriesId: name },
+        { metric: total.metric, seriesId: name },
+      ],
+      ts: used.ts,
+      status: pct >= 90 ? "down" : pct >= 75 ? "warning" : undefined,
+      spark: sparkFor(
+        makeChart(
+          points.filter(
+            (point) => point.labels?.name === name && isTotalBytes(point.metric)
+          )
+        ),
+        "series_0"
+      ),
+    })
+  }
+
+  const interfaceStates = new Map<string, Sensor>()
+  for (const point of points) {
+    if (!["ifOperStatus", "ifSpeed", "ifHighSpeed"].includes(point.metric))
+      continue
+    const id = String(point.labels?.ifIndex ?? "")
+    if (!id || !selected.has(id)) continue
+    const name = interfaceNames.get(id) ?? `Interface ${id}`
+    const key = `interface-state|${id}`
+    const sensor = interfaceStates.get(key) ?? {
+      key,
+      group: "interfaces",
+      label: "Link Status",
+      section: name,
+      valueLines: [],
+      spokenText: "",
+      series: [],
+      ts: point.ts,
+    }
+    const history = at(point.metric).filter(
+      (item) => String(item.labels?.ifIndex ?? "") === id
+    )
+    if (point !== history[history.length - 1]) continue
+    if (point.metric === "ifOperStatus") {
+      const up = point.value === 1
+      sensor.valueLines = [{ text: up ? "Up" : "Down" }]
+      sensor.spokenText = up ? "Link up" : "Link down"
+      sensor.status = up ? "up" : "down"
+      sensor.series = [{ metric: point.metric, seriesId: id }]
+      sensor.spark = {
+        values: history.slice(-40).map((item) => item.value),
+        unit: "",
+      }
+    } else {
+      const high = at("ifHighSpeed").some(
+        (item) => String(item.labels?.ifIndex ?? "") === id
+      )
+      if (point.metric === "ifHighSpeed" || !high) {
+        sensor.valueLines.push({ text: formatWithUnit(point.value, "bps") })
+        sensor.series.push({ metric: point.metric, seriesId: id })
+      }
+    }
+    sensor.ts = [sensor.ts, point.ts].sort().at(-1)!
+    interfaceStates.set(key, sensor)
+  }
+  out.push(...interfaceStates.values())
+
+  for (const point of points) {
+    const isHealthState =
+      /state/i.test(point.metric) && groupOf.get(point.metric) === "health"
+    if (!isHealthState) continue
+    const history = at(point.metric)
+    if (point !== history[history.length - 1]) continue
+    {
+      const ok = point.value === 1
+      out.push({
+        key: `state|${point.metric}`,
+        group: "health",
+        label: point.display || point.metric,
+        valueLines: [
+          { text: point.display_value || (ok ? "Normal" : "Gangguan") },
+        ],
+        spokenText: ok ? "Normal" : "Gangguan",
+        series: [{ metric: point.metric, seriesId: "" }],
+        ts: point.ts,
+        status: ok ? "up" : "down",
+        spark: {
+          values: history.slice(-40).map((item) => item.value),
+          unit: "",
+        },
+      })
+    }
+  }
+
+  const oltNames: Record<string, string> = {
+    olt_cdata_total_onu: "Total ONU",
+    olt_cdata_registered_onu: "Registered ONU",
+    olt_cdata_online_onu: "Online ONU",
+    olt_cdata_active_onu: "Active ONU",
+    olt_cdata_onu_alarm: "ONU Alarms",
+    olt_cdata_alarms_active: "Active Alarms",
+    olt_cdata_cpu_pct: "CPU",
+    olt_cdata_ram_pct: "RAM",
+    olt_cdata_temp_c: "Temperature",
+    olt_cdata_uptime_s: "Uptime",
+  }
+  for (const [metric, label] of Object.entries(oltNames)) {
+    const history = at(metric)
+    const point = history[history.length - 1]
+    if (!point) continue
+    let text = Intl.NumberFormat("id-ID").format(point.value)
+    if (/pct$/.test(metric)) text = `${point.value.toFixed(1)}%`
+    if (/temp_c$/.test(metric)) text = `${point.value.toFixed(1)} °C`
+    if (/uptime_s$/.test(metric)) {
+      const days = Math.floor(point.value / 86400)
+      const hours = Math.floor((point.value % 86400) / 3600)
+      text = days ? `${days} hari ${hours} jam` : `${hours} jam`
+    }
+    out.push({
+      key: `olt|${metric}`,
+      group: "olt",
+      label,
+      valueLines: [{ text }],
+      spokenText: `${label} ${text}`,
+      series: [{ metric, seriesId: "" }],
+      ts: point.ts,
+      status: /alarm/.test(metric) && point.value > 0 ? "down" : undefined,
+      spark: { values: history.slice(-40).map((item) => item.value), unit: "" },
+    })
+  }
+  return out.filter((sensor) => sensor.series.length > 0)
+}
+
 export function buildSensors(
   points: Metric[],
   groupOf: Map<string, string>,
@@ -311,6 +604,15 @@ export function buildSensors(
 ): Sensor[] {
   const selected = new Set(selectedInterfaces)
   const query = onuSearch.trim().toLowerCase()
+  // Merged metrics (board 1+2, PSU 1+2, ping family) are consumed by
+  // mergedSensors below; drop them here so they never appear as their own row.
+  const merged = mergedSensors(points, available)
+  // Only the merged metrics leave the generic passes; `starved` still judges
+  // the raw window, otherwise an ICMP-only device (all its rows just merged)
+  // would look empty and sprout placeholder rows.
+  const starved = !points.some((point) => !point.metric.startsWith("icmp."))
+  if (merged.covered.size)
+    points = points.filter((point) => !merged.covered.has(point.metric))
   const byGroup = new Map<string, Metric[]>()
   const interfaceBuckets = new Map<
     string,
@@ -354,18 +656,12 @@ export function buildSensors(
         categoryRank.indexOf(a.category) - categoryRank.indexOf(b.category)
     )
     .flatMap(([key, bucket]) => {
-      // An error counter that never left 0 across the whole window is a flat
-      // line on the axis floor: it is a measurement, not an outage, but on a
-      // board it reads exactly like a broken graph. Until the port has
-      // actually errored there is nothing to show, so skip the tile.
       if (
         bucket.category === "errors" &&
         bucket.points.every((point) => !point.value)
       ) {
         return []
       }
-      // The interface name moves to the section heading; the tile only has to
-      // say which reading it is (Traffic / Errors / …).
       const sensor = combinedSensor(
         `interface|${key}`,
         "interfaces",
@@ -376,8 +672,6 @@ export function buildSensors(
       return sensor ? [sensor] : []
     })
 
-  // Prepended, not appended: it is the tile that still exists when everything
-  // else is gone, so it anchors the board during an outage.
   const ping = pingSensor(points)
   const sensors: Sensor[] = ping ? [ping] : []
   for (const group of sensorGroupOrder) {
@@ -402,26 +696,179 @@ export function buildSensors(
           spokenText: full,
           series: [{ metric: series.metric, seriesId: series.seriesId }],
           ts: new Date(sample.ts).toISOString(),
+          spark: sparkFor(chart, series.key),
         }
       })
       .sort((a, b) => a.label.localeCompare(b.label, "id-ID"))
     sensors.push(...groupSensors)
   }
-  // Catalog-only tiles are only worth drawing when the live window has NOTHING
-  // but icmp.*: that is the outage case. On a live device the catalog is
-  // unbounded, so it still names metrics/config the poller stopped reporting —
-  // rendering those would litter the board with permanent "—" tiles.
-  const starved = !points.some((point) => !point.metric.startsWith("icmp."))
+  sensors.unshift(...merged.sensors)
+  sensors.push(
+    ...extraSensors(points, groupOf, selectedInterfaces, new Map(interfaces))
+  )
   if (starved)
     sensors.push(
       ...placeholderSensors(available, sensors, selected, interfaces, onuSearch)
     )
-  return sensors
+  // Stable group sort: merged rows land next to their group's siblings instead
+  // of all piling up at the top.
+  const rank = (group: string) => {
+    const index = sensorGroupOrder.indexOf(group)
+    return index === -1 ? sensorGroupOrder.length : index
+  }
+  return sensors.sort((a, b) => rank(a.group) - rank(b.group))
 }
 
-// SensorGrid is the PRTG-style board: one tappable tile per sensor, grouped by
-// poll group. The whole tile is the hit target (overlay button), and the
-// freshness hint spells out "Data lama" vs "Diperbarui" in words.
+const statusText = {
+  up: "Up",
+  down: "Down",
+  warning: "Warning",
+  stale: "Stale",
+  unknown: "No Data",
+}
+
+function Sparkline({ sensor }: { sensor: Sensor }) {
+  const values = sensor.spark?.values ?? []
+  if (values.length < 2)
+    return (
+      <span className="text-xs text-muted-foreground">Tidak ada grafik</span>
+    )
+  const min = Math.min(...values)
+  const max = Math.max(...values)
+  const range = max - min || 1
+  const points = values
+    .map(
+      (value, index) =>
+        `${(index / (values.length - 1)) * 120},${30 - ((value - min) / range) * 26}`
+    )
+    .join(" ")
+  const down = sensor.status === "down"
+  const tone = down ? "text-destructive" : "text-success"
+  return (
+    <svg
+      aria-label={`Tren 30 menit, minimum ${min}, maksimum ${max} ${sensor.spark?.unit ?? ""}`}
+      className={`h-9 w-32 overflow-visible ${tone}`}
+      role="img"
+      viewBox="0 0 120 32"
+    >
+      <path
+        d="M0 30H120"
+        fill="none"
+        stroke="currentColor"
+        strokeOpacity=".2"
+      />
+      <polyline
+        fill="none"
+        points={points}
+        stroke="currentColor"
+        strokeLinejoin="round"
+        strokeWidth="1.75"
+        vectorEffect="non-scaling-stroke"
+      />
+    </svg>
+  )
+}
+
+function SensorRow({
+  sensor,
+  staleAfterMs,
+  onSelect,
+  compact,
+}: {
+  sensor: Sensor
+  staleAfterMs: number
+  onSelect: (sensor: Sensor) => void
+  compact: boolean
+}) {
+  const empty = !sensor.ts
+  const fresh = empty ? null : freshnessLabel(sensor.ts, staleAfterMs)
+  const stale = fresh?.startsWith("Data lama")
+  const state = empty
+    ? "unknown"
+    : sensor.status === "down"
+      ? "down"
+      : stale
+        ? "stale"
+        : (sensor.status ?? "up")
+  const tone =
+    state === "down"
+      ? "bg-destructive text-destructive-foreground"
+      : state === "warning" || state === "stale"
+        ? "bg-warning text-warning-foreground"
+        : state === "unknown"
+          ? "bg-muted text-muted-foreground"
+          : "bg-success text-success-foreground"
+  return (
+    <tr className="group border-b border-border/25 last:border-b-0 hover:bg-muted/60">
+      <td className="p-0">
+        <button
+          aria-label={`${sensor.section ? `${sensor.label} ${sensor.section}` : sensor.label}: ${sensor.spokenText}. ${statusText[state]}. Tampilkan grafik.`}
+          className={`grid ${compact ? "min-h-12" : "min-h-16"} w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3 py-2 text-left focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset lg:grid-cols-[minmax(220px,1.5fr)_150px_minmax(190px,1fr)_180px] xl:grid-cols-[minmax(240px,1.6fr)_150px_minmax(210px,1fr)_140px_180px_20px]`}
+          onClick={() => onSelect(sensor)}
+          type="button"
+        >
+          <span className="flex min-w-0 items-center gap-3">
+            <span
+              className={`flex h-9 w-16 shrink-0 items-center justify-center font-mono text-[10px] font-bold uppercase ${tone}`}
+            >
+              {statusText[state]}
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-semibold">
+                {sensor.label}
+              </span>
+              {sensor.section ? (
+                <span className="block truncate font-mono text-[11px] text-muted-foreground">
+                  {sensor.section}
+                </span>
+              ) : null}
+            </span>
+          </span>
+          <span className="hidden lg:block">
+            {compact ? (
+              <Sparkline sensor={sensor} />
+            ) : (
+              <span className="font-mono text-[11px] text-muted-foreground">
+                30 menit
+              </span>
+            )}
+          </span>
+          <span className="flex flex-col items-end font-mono text-sm font-semibold tabular-nums lg:items-start">
+            {empty ? (
+              <span className="text-muted-foreground">—</span>
+            ) : (
+              sensor.valueLines.map((line, index) => (
+                <span
+                  className={
+                    line.tone === "download"
+                      ? "text-success"
+                      : line.tone === "upload"
+                        ? "text-destructive"
+                        : undefined
+                  }
+                  key={`${line.text}-${index}`}
+                >
+                  {line.text}
+                </span>
+              ))
+            )}
+          </span>
+          <span className="hidden font-mono text-[11px] text-muted-foreground xl:block">
+            {sensor.group}
+          </span>
+          <span className="hidden text-right font-mono text-[11px] text-muted-foreground lg:block">
+            {empty ? "Belum ada sampel" : fresh}
+          </span>
+          <ChevronRight
+            aria-hidden="true"
+            className="hidden size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 xl:block"
+          />
+        </button>
+      </td>
+    </tr>
+  )
+}
+
 export function SensorGrid({
   sensors,
   labels,
@@ -433,98 +880,121 @@ export function SensorGrid({
   staleAfterMs: number
   onSelect: (sensor: Sensor) => void
 }) {
-  if (!sensors.length) return null
-
-  const tile = (sensor: Sensor) => {
-    // ts === "" marks a catalog placeholder: the device has this sensor, but it
-    // reported nothing in the live window. Say so instead of "Diperbarui".
-    const empty = !sensor.ts
-    return (
-      <StatCard
-        className="transition-[transform,box-shadow] hover:-translate-y-0.5 hover:shadow-brutal-lg"
-        hint={empty ? "Tidak ada data · buka untuk riwayat" : freshnessLabel(sensor.ts, staleAfterMs)}
-        key={sensor.key}
-        label={
-          <span className={empty ? "truncate text-muted-foreground" : "truncate"}>
-            {sensor.label}
-          </span>
-        }
-        value={
-          empty ? (
-            <span className="text-muted-foreground">—</span>
-          ) : sensor.valueLines.length > 1 ? (
-            <span className="flex flex-col gap-0.5 text-xl">
-              {sensor.valueLines.map((line) => (
-                <span
-                  className={
-                    line.tone === "download"
-                      ? "text-success"
-                      : line.tone === "upload"
-                        ? "text-destructive"
-                        : undefined
-                  }
-                  key={line.text}
-                >
-                  {line.text}
-                </span>
-              ))}
-            </span>
-          ) : (
-            sensor.valueLines[0].text
-          )
-        }
-      >
-        <button
-          aria-label={`${sensor.section ? `${sensor.label} ${sensor.section}` : sensor.label}: ${sensor.spokenText}. Tampilkan grafik.`}
-          className="absolute inset-0 cursor-pointer rounded-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-          onClick={() => onSelect(sensor)}
-          type="button"
-        />
-      </StatCard>
-    )
-  }
-
-  const groups = sensorGroupOrder.filter((group) =>
-    sensors.some((sensor) => sensor.group === group)
+  const [query, setQuery] = useState("")
+  const [group, setGroup] = useState("all")
+  const [status, setStatus] = useState("all")
+  const [compact, setCompact] = useState(false)
+  const groups = sensorGroupOrder.filter((item) =>
+    sensors.some((sensor) => sensor.group === item)
   )
-  // Interfaces split into one block per interface: a dozen links with the same
-  // two readings each merged into one wall of tiles, so each link gets its own
-  // heading and grid.
-  const interfaceSections = new Map<string, Sensor[]>()
-  for (const sensor of sensors) {
-    if (sensor.group !== "interfaces") continue
-    const name = sensor.section ?? "Interfaces"
-    interfaceSections.set(name, [...(interfaceSections.get(name) ?? []), sensor])
-  }
+  const filtered = useMemo(() => {
+    const search = query.trim().toLowerCase()
+    return sensors.filter((sensor) => {
+      if (group !== "all" && sensor.group !== group) return false
+      const down = sensor.status === "down"
+      if (status === "down" && !down) return false
+      if (status === "up" && down) return false
+      return (
+        !search ||
+        `${sensor.label} ${sensor.section ?? ""} ${sensor.spokenText}`
+          .toLowerCase()
+          .includes(search)
+      )
+    })
+  }, [sensors, query, group, status])
+  if (!sensors.length) return null
+  const picker =
+    "h-10 cursor-pointer border border-border bg-card px-3 text-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
   return (
-    <div className="space-y-6">
-      {groups.map((group) => (
-        <section key={group}>
-          <h2 className="text-sm font-semibold tracking-tight">
-            {labels.get(group) ?? group}
-          </h2>
-          {group === "interfaces" ? (
-            <div className="mt-3 space-y-5">
-              {[...interfaceSections.entries()].map(([name, list]) => (
-                <div key={name}>
-                  <h3 className="font-mono text-xs font-medium text-muted-foreground">
-                    {name}
-                  </h3>
-                  <div className={`mt-2 ${statCardGrid}`}>
-                    {list.map(tile)}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className={`mt-3 ${statCardGrid}`}>
-              {sensors
-                .filter((sensor) => sensor.group === group)
-                .map(tile)}
-            </div>
-          )}
-        </section>
-      ))}
+    <div>
+      <div className="flex flex-wrap items-center gap-2 border-b border-border/40 p-3">
+        <label className="relative min-w-52 flex-1">
+          <span className="sr-only">Cari sensor</span>
+          <Search
+            aria-hidden="true"
+            className="pointer-events-none absolute top-3 left-3 size-4 text-muted-foreground"
+          />
+          <input
+            className="h-10 w-full border border-border bg-card pr-3 pl-9 text-sm placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Cari sensor atau interface…"
+            type="search"
+            value={query}
+          />
+        </label>
+        <label>
+          <span className="sr-only">Filter grup sensor</span>
+          <select
+            className={picker}
+            onChange={(event) => setGroup(event.target.value)}
+            value={group}
+          >
+            <option value="all">Semua grup</option>
+            {groups.map((item) => (
+              <option key={item} value={item}>
+                {labels.get(item) ?? item}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span className="sr-only">Filter status sensor</span>
+          <select
+            className={picker}
+            onChange={(event) => setStatus(event.target.value)}
+            value={status}
+          >
+            <option value="all">Semua status</option>
+            <option value="up">Up / normal</option>
+            <option value="down">Down / alarm</option>
+          </select>
+        </label>
+        <button
+          aria-pressed={compact}
+          className={`inline-flex h-10 cursor-pointer items-center gap-2 border px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring ${compact ? "bg-primary text-primary-foreground" : "bg-card"}`}
+          onClick={() => setCompact((value) => !value)}
+          title="Tampilkan grafik mini dan tinggi baris besar"
+          type="button"
+        >
+          <Rows3 aria-hidden="true" className="size-4" />
+          {compact ? "Ringkas" : "Grafik"}
+        </button>
+        <span className="font-mono text-xs text-muted-foreground tabular-nums">
+          {filtered.length}/{sensors.length} sensor
+        </span>
+      </div>
+      <div
+        aria-hidden="true"
+        className={`hidden ${compact ? "grid-cols-[minmax(240px,1.5fr)_150px_minmax(190px,1fr)_180px] xl:grid-cols-[minmax(240px,1.6fr)_150px_minmax(210px,1fr)_140px_180px_20px]" : "grid-cols-[minmax(220px,1.5fr)_150px_minmax(190px,1fr)_180px] xl:grid-cols-[minmax(240px,1.6fr)_150px_minmax(210px,1fr)_140px_180px_20px]"} gap-3 border-b border-border/40 bg-muted/50 px-3 py-2 font-mono text-[10px] font-bold tracking-wider text-muted-foreground uppercase lg:grid`}
+      >
+        <span>Status / Sensor</span>
+        <span>{compact ? "Tren" : "Periode"}</span>
+        <span>Nilai terakhir</span>
+        <span className="hidden xl:block">Grup</span>
+        <span className="text-right">Diperbarui</span>
+        <span />
+      </div>
+      <table className="w-full border-collapse">
+        <caption className="sr-only">
+          Daftar sensor. Pilih baris untuk membuka grafik riwayat.
+        </caption>
+        <tbody>
+          {filtered.map((sensor) => (
+            <SensorRow
+              compact={compact}
+              key={sensor.key}
+              onSelect={onSelect}
+              sensor={sensor}
+              staleAfterMs={staleAfterMs}
+            />
+          ))}
+        </tbody>
+      </table>
+      {!filtered.length ? (
+        <p className="p-8 text-center text-sm text-muted-foreground">
+          Tidak ada sensor yang cocok dengan filter.
+        </p>
+      ) : null}
     </div>
   )
 }

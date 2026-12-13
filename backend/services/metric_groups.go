@@ -18,6 +18,46 @@ type MetricGroup struct {
 type MetricInfo struct {
 	Name    string `json:"name"`
 	Display string `json:"display"`
+	// Metrics sharing a Sensor id render as one sensor row with one line per
+	// metric (board 1+2, PSU 1+2, ping latency family) instead of N rows.
+	Sensor      string `json:"sensor,omitempty"`
+	SensorLabel string `json:"sensor_label,omitempty"`
+	Series      string `json:"series,omitempty"`
+}
+
+// metricSensors maps the metrics that must collapse into a single sensor row.
+// A missing entry means the metric is its own row, which is still the default.
+var metricSensors = map[string]struct{ sensor, label, series string }{
+	"board-temperature1": {sensor: "board-temperature", label: "Board Temperature", series: "Board 1"},
+	"board-temperature2": {sensor: "board-temperature", label: "Board Temperature", series: "Board 2"},
+
+	"mtxrHlPowerSupplyState":       {sensor: "psu-state", label: "PSU State", series: "PSU 1"},
+	"mtxrHlBackupPowerSupplyState": {sensor: "psu-state", label: "PSU State", series: "PSU 2"},
+
+	"mtxrHlFanSpeed1": {sensor: "fan", label: "Fan", series: "Fan 1"},
+	"mtxrHlFanSpeed2": {sensor: "fan", label: "Fan", series: "Fan 2"},
+	"fan-state":       {sensor: "fan", label: "Fan", series: "Status"},
+
+	"icmp.rtt_ms":        {sensor: "ping", label: "Ping", series: "Latency"},
+	"icmp.rtt_avg_ms":    {sensor: "ping", label: "Ping", series: "Latency"},
+	"icmp.rtt_min_ms":    {sensor: "ping", label: "Ping", series: "Minimum"},
+	"icmp.rtt_max_ms":    {sensor: "ping", label: "Ping", series: "Maximum"},
+	"icmp.rtt_stddev_ms": {sensor: "ping", label: "Ping", series: "Stddev"},
+	"icmp.jitter_ms":     {sensor: "ping", label: "Ping", series: "Jitter"},
+	"icmp.loss_pct":      {sensor: "ping", label: "Ping", series: "Packet Loss"},
+}
+
+// gaugeDupes maps a MikroTik mtxrGaugeTable row to the scalar mtxrHl* OID that
+// reports the same physical sensor. The scalar wins (clearer label, correct
+// semantics, and the gauge PSU value is inverted), so the gauge row is dropped
+// — but only when the scalar is actually present, otherwise a device that only
+// exposes the gauge table would lose the reading.
+var gaugeDupes = map[string]string{
+	"psu1-state":      "mtxrHlPowerSupplyState",
+	"psu2-state":      "mtxrHlBackupPowerSupplyState",
+	"cpu-temperature": "mtxrHlProcessorTemperature",
+	"fan1-speed":      "mtxrHlFanSpeed1",
+	"fan2-speed":      "mtxrHlFanSpeed2",
 }
 
 var metricGroupOrder = []string{"system", "cpu", "memory", "interfaces", "health", "olt", "other"}
@@ -47,8 +87,17 @@ func groupMetrics(list []models.Metric) []MetricGroup {
 			tagged[metric.Metric] = group
 		}
 	}
+	present := make(map[string]bool, len(list))
+	for _, metric := range list {
+		present[metric.Metric] = true
+	}
 	groups := make(map[string]map[string]MetricInfo)
 	for _, metric := range list {
+		// Drop a gauge duplicate only when its scalar twin is present; a device
+		// that exposes just the gauge table keeps the reading.
+		if twin, ok := gaugeDupes[metric.Metric]; ok && present[twin] {
+			continue
+		}
 		group := GroupFor(metric.Metric)
 		if tag, ok := tagged[metric.Metric]; ok {
 			group = tag
@@ -56,7 +105,11 @@ func groupMetrics(list []models.Metric) []MetricGroup {
 		if groups[group] == nil {
 			groups[group] = make(map[string]MetricInfo)
 		}
-		groups[group][metric.Metric] = MetricInfo{Name: metric.Metric, Display: DisplayName(metric.Metric)}
+		info := MetricInfo{Name: metric.Metric, Display: DisplayName(metric.Metric)}
+		if s, ok := metricSensors[metric.Metric]; ok {
+			info.Sensor, info.SensorLabel, info.Series = s.sensor, s.label, s.series
+		}
+		groups[group][metric.Metric] = info
 	}
 	out := make([]MetricGroup, 0, len(groups))
 	for _, group := range metricGroupOrder {
