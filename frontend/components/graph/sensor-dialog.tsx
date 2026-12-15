@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from "react"
-import { FileDown } from "lucide-react"
+import { CalendarClock, FileDown } from "lucide-react"
 
 import {
   downloadTrafficPdf,
@@ -11,6 +11,8 @@ import {
 } from "@/lib/api"
 import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Input } from "@/components/ui/input"
 import {
   Dialog,
   DialogContent,
@@ -28,6 +30,7 @@ import {
   type ChartSpec,
 } from "./chart"
 import type { MetricResolver } from "./views/resolver"
+import { nowLocalInput, toLocalInput } from "@/components/incidents/incident-form"
 import { MetricRangeControls, RANGE_OPTIONS } from "./metric-range-controls"
 import { StatCard } from "./card"
 import { type Sensor } from "./sensors"
@@ -323,16 +326,29 @@ export function SensorDialog({
   )
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
+  // Custom export window, independent of the chart's preset range: the report
+  // is for a billing/ops period, so it needs explicit start and end times, not
+  // "now minus N". Defaults follow the chart's window so flipping the toggle
+  // on never surprises.
+  const [customRange, setCustomRange] = useState(false)
+  const [exportFrom, setExportFrom] = useState(() =>
+    toLocalInput(new Date().toISOString())
+  )
+  const [exportTo, setExportTo] = useState(() => nowLocalInput())
 
   const exportTraffic = async () => {
     setExporting(true)
     setExportError(null)
     const to = new Date()
+    const fromISO = customRange
+      ? new Date(exportFrom).toISOString()
+      : new Date(to.getTime() - rangeMs).toISOString()
+    const toISO = customRange ? new Date(exportTo).toISOString() : to.toISOString()
     try {
       await downloadTrafficPdf({
         targetId,
-        from: new Date(to.getTime() - rangeMs).toISOString(),
-        to: to.toISOString(),
+        from: fromISO,
+        to: toISO,
         interfaces: trafficInterfaces,
       })
     } catch (reason) {
@@ -383,6 +399,48 @@ export function SensorDialog({
             </Button>
           )}
         </div>
+        {trafficInterfaces.length > 0 && (
+          <label className="flex min-h-9 cursor-pointer items-center gap-2 text-xs font-semibold text-muted-foreground">
+            <Checkbox
+              checked={customRange}
+              onCheckedChange={(next) => {
+                const on = next === true
+                setCustomRange(on)
+                // Re-seed each open so the defaults track the current clock
+                // instead of the moment the dialog first mounted.
+                if (on) {
+                  setExportFrom(toLocalInput(new Date(Date.now() - rangeMs).toISOString()))
+                  setExportTo(nowLocalInput())
+                }
+              }}
+            />
+            <CalendarClock aria-hidden="true" className="size-3.5" />
+            Rentang kustom untuk PDF
+          </label>
+        )}
+        {trafficInterfaces.length > 0 && customRange && (
+          <div className="flex flex-wrap items-end gap-3 border-2 border-border bg-card p-3 shadow-brutal-sm">
+            <label className="block text-[11px] text-muted-foreground">
+              Mulai
+              <Input
+                className="mt-1 h-8"
+                type="datetime-local"
+                value={exportFrom}
+                onChange={(event) => setExportFrom(event.target.value)}
+              />
+            </label>
+            <label className="block text-[11px] text-muted-foreground">
+              Selesai
+              <Input
+                className="mt-1 h-8"
+                min={exportFrom}
+                type="datetime-local"
+                value={exportTo}
+                onChange={(event) => setExportTo(event.target.value)}
+              />
+            </label>
+          </div>
+        )}
         {exportError && <Alert variant="destructive">{exportError}</Alert>}
         {loading ? (
           <div

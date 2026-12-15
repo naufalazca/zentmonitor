@@ -136,6 +136,53 @@ type trafficPoint struct {
 	Value float64
 }
 
+// trafficRateStats summarizes one direction's samples the way a PRTG report
+// does: peak, mean, and the 95th percentile. Computed from the same bucketed
+// points the chart draws, so no table number can sit above a peak the graph
+// never showed (the raw-vs-bucketed contradiction buildStatsQuery documents).
+type trafficRateStats struct {
+	Peak float64
+	Avg  float64
+	P95  float64
+}
+
+// trafficRateStatsOf reduces a direction's samples; empty series reports zeros
+// so an interface with no traffic still prints "0" instead of a blank cell.
+func trafficRateStatsOf(points []trafficPoint) trafficRateStats {
+	if len(points) == 0 {
+		return trafficRateStats{}
+	}
+	sum, peak := 0.0, 0.0
+	for _, p := range points {
+		sum += p.Value
+		if p.Value > peak {
+			peak = p.Value
+		}
+	}
+	values := make([]float64, len(points))
+	for i, p := range points {
+		values[i] = p.Value
+	}
+	sort.Float64s(values)
+	// ceil(0.95·n)-th value: with 20 samples the 19th (the 2nd-highest) — the
+	// nearest-rank percentile, no interpolation needed for a report table.
+	idx := int(math.Ceil(0.95*float64(len(values)))) - 1
+	if idx < 0 {
+		idx = 0
+	}
+	return trafficRateStats{Peak: peak, Avg: sum / float64(len(values)), P95: values[idx]}
+}
+
+// combinedRateStats folds download+upload into one line's stats: the peak over
+// both directions and the mean of the per-sample combined rate, approximated
+// as dl.Avg + ul.Avg (each sample is a mean rate over the same interval, so
+// the sums align).
+func combinedRateStats(dl, ul trafficRateStats) trafficRateStats {
+	peak := math.Max(dl.Peak, ul.Peak)
+	p95 := math.Max(dl.P95, ul.P95)
+	return trafficRateStats{Peak: peak, Avg: dl.Avg + ul.Avg, P95: p95}
+}
+
 // buildTrafficSeries splits the queried points into one chart per interface,
 // download and upload kept apart so each line gets its own color. Stored values
 // are already bit/s rates (the poller converts octets before insert), so the
@@ -302,17 +349,20 @@ func buildTrafficPDF(rep trafficReport) ([]byte, error) {
 	sectionHead(pdf, left, right, width, yy, "PER INTERFACE", accentR, accentG, accentB, borderR, borderG, borderB)
 	yy = pdf.GetY() + 3
 
-	// Table geometry: name takes the slack, the three numeric columns are fixed
-	// so a long interface name wraps instead of pushing the numbers around.
-	nameW := width - 30 - 28 - 28
-	cols := []float64{nameW, 30, 28, 28}
-	colX := []float64{left, left + nameW, left + nameW + 30, left + nameW + 58}
+	// Table geometry: name takes the slack, the numeric columns are fixed so a
+	// long interface name wraps instead of pushing the numbers around. Rate
+	// columns are narrower than byte columns — formatted rates are short
+	// ("650 M", "1.2 G").
+	nameW := width - 28 - 26 - 26 - 26 - 24 - 24
+	cols := []float64{nameW, 28, 26, 26, 26, 24, 24}
+	colX := []float64{left, left + nameW, left + nameW + 28, left + nameW + 54,
+		left + nameW + 80, left + nameW + 106, left + nameW + 130}
 
 	pdf.SetFillColor(248, 250, 252)
 	pdf.SetDrawColor(borderR, borderG, borderB)
 	pdf.SetFont("Helvetica", "B", 8)
 	pdf.SetTextColor(greyR, greyG, greyB)
-	headers := []string{"INTERFACE", "DOWNLOAD", "UPLOAD", "TOTAL"}
+	headers := []string{"INTERFACE", "DOWNLOAD", "UPLOAD", "TOTAL", "PEAK", "AVG", "P95"}
 	pdf.SetXY(left, yy)
 	for i, h := range headers {
 		align := "L"
@@ -337,6 +387,24 @@ func buildTrafficPDF(rep trafficReport) ([]byte, error) {
 		return sorted[i].DownloadBytes+sorted[i].UploadBytes >
 			sorted[j].DownloadBytes+sorted[j].UploadBytes
 	})
+	// Rate stats ride on the same identity the usage rows use (ifIndex →
+	// chart label), so a table row carries its own peak/avg/p95 next to the
+	// bytes it moved. Charts missing an interface report zeros.
+	statsByID := make(map[string]trafficRateStats, len(rep.Series))
+	{
+		byIndex := make(map[string]trafficChart, len(rep.Series))
+		for _, c := range rep.Series {
+			byIndex[c.Label] = c
+		}
+		for _, u := range rep.Usage {
+			chart, ok := byIndex[u.Name]
+			if !ok {
+				continue
+			}
+			statsByID[u.IfIndex] = combinedRateStats(
+				trafficRateStatsOf(chart.Download), trafficRateStatsOf(chart.Upload))
+		}
+	}
 	pdf.SetFont("Helvetica", "", 9.5)
 	for _, u := range sorted {
 		rowH := 7.5
@@ -348,6 +416,7 @@ func buildTrafficPDF(rep trafficReport) ([]byte, error) {
 		if name == "" {
 			name = "Interface " + u.IfIndex
 		}
+		stats := statsByID[u.IfIndex]
 		pdf.SetTextColor(navyR, navyG, navyB)
 		pdf.SetXY(colX[0], yy)
 		pdf.CellFormat(cols[0]-2, rowH, safeText(pdf, name), "", 0, "L", false, 0, "")
@@ -358,6 +427,10 @@ func buildTrafficPDF(rep trafficReport) ([]byte, error) {
 		pdf.SetFont("Helvetica", "B", 9.5)
 		pdf.CellFormat(cols[3], rowH, formatBytesReport(u.DownloadBytes+u.UploadBytes), "", 0, "R", false, 0, "")
 		pdf.SetFont("Helvetica", "", 9.5)
+		pdf.SetTextColor(greyR, greyG, greyB)
+		pdf.CellFormat(cols[4], rowH, formatRateCell(stats.Peak), "", 0, "R", false, 0, "")
+		pdf.CellFormat(cols[5], rowH, formatRateCell(stats.Avg), "", 0, "R", false, 0, "")
+		pdf.CellFormat(cols[6], rowH, formatRateCell(stats.P95), "", 0, "R", false, 0, "")
 		pdf.Ln(rowH)
 		yy += rowH
 		pdf.SetDrawColor(borderR, borderG, borderB)
@@ -369,8 +442,10 @@ func buildTrafficPDF(rep trafficReport) ([]byte, error) {
 	pdf.SetFont("Helvetica", "I", 8)
 	pdf.SetTextColor(greyR, greyG, greyB)
 	pdf.MultiCell(width, 4, safeText(pdf,
-		"Angka dihitung dari integrasi sampel laju (bit/detik) pada rentang di atas, "+
-			"dibagi 8 menjadi byte. Celah sampling dihitung sebagai lebih sedikit trafik, bukan estimasi. "+
+		"Angka byte dihitung dari integrasi sampel laju (bit/detik) pada rentang di atas, "+
+			"dibagi 8. Celah sampling dihitung sebagai lebih sedikit trafik, bukan estimasi. "+
+			"Peak/Avg/P95 dihitung dari titik yang sama dengan grafik: peak = sampel tertinggi, "+
+			"avg = rata-rata, P95 = persentil ke-95 (95% waktu di bawah nilai ini). "+
 			"1 KB = 1024 byte."), "", "L", false)
 
 	var buf bytes.Buffer
@@ -404,7 +479,7 @@ func drawTrafficCharts(pdf *gofpdf.Fpdf, rep trafficReport, y float64) float64 {
 	y = pdf.GetY() + 5
 
 	const (
-		axisW  = 24.0 // left gutter for the bps tick labels
+		axisW  = 28.0 // left gutter for the bps tick labels
 		titleH = 12.0 // interface name row + unit row above the plot
 		plotH  = 42.0 // drawing height per interface
 		labelH = 5.0  // time labels under the plot
@@ -454,11 +529,12 @@ func drawTrafficCharts(pdf *gofpdf.Fpdf, rep trafficReport, y float64) float64 {
 		bottom := top + plotH
 
 		// Row 2: the unit sits in the axis gutter, right-aligned with the tick
-		// column, clear of both the title and the topmost tick.
-		pdf.SetFont("Helvetica", "", 7)
-		pdf.SetTextColor(greyR, greyG, greyB)
+		// column, clear of both the title and the topmost tick. Bold so the
+		// scale of every tick below ("10 M", "20 M"…) reads as Mbps at a glance.
+		pdf.SetFont("Helvetica", "B", 7.5)
+		pdf.SetTextColor(navyR, navyG, navyB)
 		pdf.SetXY(left, top-5)
-		pdf.CellFormat(axisW-2, 4, "bps", "", 0, "R", false, 0, "")
+		pdf.CellFormat(axisW-2, 4, "Mbps", "", 0, "R", false, 0, "")
 
 		maxV := 0.0
 		for _, p := range chart.Download {
@@ -485,16 +561,32 @@ func drawTrafficCharts(pdf *gofpdf.Fpdf, rep trafficReport, y float64) float64 {
 		}
 		niceMax := step * float64(tickCount)
 
-		// Subtle grid; tick values right-align against the plot edge.
-		pdf.SetFont("Helvetica", "", 7)
+		// One scale for the whole axis, printed once in the unit row: ticks are
+		// plain numbers ("40", "30"…) under "Mbps" instead of a repeated
+		// suffix that made the gutter cramped and the scale easy to miss.
+		scale, unitLabel := rateAxisScale(step)
+		pdf.SetFont("Helvetica", "B", 7.5)
+		pdf.SetTextColor(navyR, navyG, navyB)
+		pdf.SetXY(left, top-5)
+		pdf.CellFormat(axisW-2, 4, unitLabel, "", 0, "R", false, 0, "")
+
+		// Y axis line plus small outward ticks, so the labels sit on a real
+		// scale instead of floating beside the plot.
+		pdf.SetDrawColor(203, 213, 225)
+		pdf.SetLineWidth(0.2)
+		pdf.Line(plotLeft, top, plotLeft, bottom)
+
+		pdf.SetFont("Helvetica", "", 8)
 		for i := 0; i <= tickCount; i++ {
 			frac := float64(i) / float64(tickCount)
 			gy := bottom - frac*plotH
-			pdf.SetTextColor(greyR, greyG, greyB)
-			pdf.SetXY(left, gy-1.9)
-			pdf.CellFormat(axisW-2, 4, formatRateTick(step*float64(i), step), "", 0, "R", false, 0, "")
-			pdf.SetDrawColor(gridR, gridG, gridB)
+			pdf.SetTextColor(71, 85, 105)
+			pdf.SetXY(left, gy-2.1)
+			pdf.CellFormat(axisW-4, 4.2, fmt.Sprintf("%.0f", step*float64(i)/scale), "", 0, "R", false, 0, "")
+			pdf.SetDrawColor(203, 213, 225)
 			pdf.SetLineWidth(0.2)
+			pdf.Line(plotLeft-1.2, gy, plotLeft, gy)
+			pdf.SetDrawColor(gridR, gridG, gridB)
 			pdf.Line(plotLeft, gy, plotLeft+plotW, gy)
 		}
 
@@ -610,23 +702,38 @@ func niceRateStep(peak float64, lines int) float64 {
 	return 10 * base
 }
 
-// formatRateTick prints one axis label in whole numbers. The scale follows the
-// step, not the value: a 500 k step keeps every tick a whole number of k, while
-// picking per-value would print 1.5 M as "2 M".
-func formatRateTick(bps, step float64) string {
+// rateAxisScale picks the axis unit from the tick step, so the whole axis
+// shares one scale and label ("Mbps" with plain-number ticks 10/20/30) instead
+// of repeating a suffix on every tick. Sub-k steps keep bit/s.
+func rateAxisScale(step float64) (float64, string) {
+	switch {
+	case step >= 1e9:
+		return 1e9, "Gbps"
+	case step >= 1e6:
+		return 1e6, "Mbps"
+	case step >= 1e3:
+		return 1e3, "kbps"
+	default:
+		return 1, "bps"
+	}
+}
+
+// formatRateCell prints one table rate value with the same k/M/G scaling as
+// the chart axis, so a table cell and the plotted line read the same numbers.
+func formatRateCell(bps float64) string {
 	if bps == 0 {
 		return "0"
 	}
 	scale, unit := 1.0, ""
 	switch {
-	case step >= 1e9:
+	case bps >= 1e9:
 		scale, unit = 1e9, "G"
-	case step >= 1e6:
+	case bps >= 1e6:
 		scale, unit = 1e6, "M"
-	case step >= 1e3:
+	case bps >= 1e3:
 		scale, unit = 1e3, "k"
 	}
-	return fmt.Sprintf("%.0f %s", bps/scale, unit)
+	return fmt.Sprintf("%s %s", trimZeros(fmt.Sprintf("%.1f", bps/scale)), unit)
 }
 
 // trafficFilename names the file after the interface(s) and the device host,

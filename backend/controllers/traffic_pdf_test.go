@@ -122,6 +122,48 @@ func TestTrafficFilename(t *testing.T) {
 	}
 }
 
+func TestTrafficRateStats(t *testing.T) {
+	if got := trafficRateStatsOf(nil); got != (trafficRateStats{}) {
+		t.Fatalf("empty series = %+v, want zeros", got)
+	}
+	points := make([]trafficPoint, 0, 20)
+	for i := 0; i < 20; i++ {
+		points = append(points, trafficPoint{Value: float64(i + 1)})
+	}
+	got := trafficRateStatsOf(points)
+	if got.Peak != 20 || got.Avg != 10.5 || got.P95 != 19 {
+		t.Fatalf("stats = %+v, want peak 20 avg 10.5 p95 19", got)
+	}
+}
+
+func TestCombinedRateStats(t *testing.T) {
+	got := combinedRateStats(
+		trafficRateStats{Peak: 100e6, Avg: 10e6, P95: 80e6},
+		trafficRateStats{Peak: 150e6, Avg: 5e6, P95: 60e6},
+	)
+	if got.Peak != 150e6 || got.Avg != 15e6 || got.P95 != 80e6 {
+		t.Fatalf("combined = %+v", got)
+	}
+}
+
+func TestFormatRateCell(t *testing.T) {
+	cases := []struct {
+		in   float64
+		want string
+	}{
+		{0, "0"},
+		{500, "500 "},
+		{650e6, "650 M"},
+		{1.2e9, "1.2 G"},
+		{1024e6, "1 G"},
+	}
+	for _, tc := range cases {
+		if got := formatRateCell(tc.in); got != tc.want {
+			t.Fatalf("formatRateCell(%v) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
 func TestNiceRateStep(t *testing.T) {
 	// Every tick is a multiple of the step, so it prints as a whole number in
 	// the step's own scale.
@@ -143,19 +185,21 @@ func TestNiceRateStep(t *testing.T) {
 	}
 }
 
-func TestFormatRateTick(t *testing.T) {
+func TestRateAxisScale(t *testing.T) {
 	cases := []struct {
-		bps, step float64
-		want      string
+		step      float64
+		wantScale float64
+		wantUnit  string
 	}{
-		{0, 1e7, "0"},
-		{1e7, 1e7, "10 M"},
-		{1.5e6, 5e5, "1500 k"},
-		{2e9, 1e9, "2 G"},
+		{1e7, 1e6, "Mbps"},
+		{5e5, 1e3, "kbps"},
+		{2e9, 1e9, "Gbps"},
+		{500, 1, "bps"},
 	}
 	for _, tc := range cases {
-		if got := formatRateTick(tc.bps, tc.step); got != tc.want {
-			t.Fatalf("formatRateTick(%v,%v) = %q, want %q", tc.bps, tc.step, got, tc.want)
+		scale, unit := rateAxisScale(tc.step)
+		if scale != tc.wantScale || unit != tc.wantUnit {
+			t.Fatalf("rateAxisScale(%v) = %v, %q; want %v, %q", tc.step, scale, unit, tc.wantScale, tc.wantUnit)
 		}
 	}
 }
