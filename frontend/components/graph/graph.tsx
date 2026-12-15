@@ -19,6 +19,7 @@ import { LoadingText } from "@/components/ui/spinner"
 import { Card } from "./card"
 import { hiddenMetrics } from "./chart"
 import { buildSensors, SensorGrid, type Sensor } from "./sensors"
+import { createMetricResolver, type MetricResolver } from "./views/resolver"
 
 import { PanelBar } from "@/components/base/panel"
 
@@ -39,20 +40,17 @@ function formatSpeed(bps: number): string {
 const LIVE_WINDOW_MS = 30 * 60 * 1000
 const POLL_MS = 30 * 1000
 
-function metricNames(groups: MetricGroup[]): string[] {
+// Housekeeping metrics are dropped everywhere; a template can still mark a
+// hidden metric `fetch` (icmp.up for outage bands, sysUpTime for the
+// Availability row) to keep it in the request.
+function metricNames(groups: MetricGroup[], resolver: MetricResolver): string[] {
   return groups.flatMap((group) =>
     group.metrics
       .map((metric) => metric.name)
-      // icmp.up and sysUpTime are hidden housekeeping everywhere else, but this
-      // page needs them: icmp.up is the only series that still exists during an
-      // outage (SNMP is gated behind a successful ping) and feeds the outage
-      // bands, while sysUpTime is the Availability row.
-      .filter(
-        (metric) =>
-          metric === "icmp.up" ||
-          metric === "sysUpTime" ||
-          !hiddenMetrics.has(metric)
-      )
+      .filter((metric) => {
+        if (!hiddenMetrics.has(metric)) return true
+        return resolver.resolve(metric, group.group, metric).fetch === true
+      })
   )
 }
 
@@ -83,6 +81,12 @@ export function Graph() {
   useEffect(() => {
     pointsRef.current = points
   }, [points])
+  // Devices are read inside the fetch callback, which must not re-run when the
+  // poll updates them; a ref keeps the latest list without becoming a dep.
+  const devicesRef = useRef<Device[]>([])
+  useEffect(() => {
+    devicesRef.current = devices
+  }, [devices])
 
   // Fetch inputs live in refs. Keeping them out of the callback deps means a
   // poll tick only re-fetches points instead of replaying targets/available,
@@ -106,6 +110,9 @@ export function Graph() {
         const nextDevices = await fetchDevices()
         if (id !== requestId.current) return
         setDevices(nextDevices)
+        // The fetch below reads devicesRef in the same tick; the state effect
+        // only runs after render, so update the ref now too.
+        devicesRef.current = nextDevices
         // Group names load with the devices; a client role gets 403 on
         // /api/corporates, so the filter degrades to "Semua" (availability
         // page does the same fallback).
@@ -148,7 +155,18 @@ export function Graph() {
         setPoints([])
         return
       }
-      const names = metricNames(groups)
+      // The device's vendor/override template decides which hidden metrics
+      // still need fetching, so resolve fresh here rather than from state.
+      const device = devicesRef.current.find(
+        (item) => item.id === targetIdRef.current
+      )
+      const names = metricNames(
+        groups,
+        createMetricResolver({
+          vendor: device?.config?.vendor,
+          override: device?.config?.sensor_template,
+        })
+      )
       const result = await fetchMetrics({
         targetId: selected,
         metric: names,
@@ -260,10 +278,26 @@ export function Graph() {
     if (interfacesTouched.current) return
     setSelectedInterfaces(interfaceIds ? interfaceIds.split(",") : [])
   }, [interfaceIds])
+  // All readings, including capacity and health, use the same sensor table.
+  // The table owns filtering; this memo only reshapes the polled points.
+  // Live tile board: one sensor per series, no history rendered on the page.
+  const selectedDevice = devices.find((device) => device.id === targetId)
+  // Device-scoped presentation template: vendor defaults plus this device's
+  // config overrides. Changing one device's template never touches another.
+  const resolver = useMemo(
+    () =>
+      createMetricResolver({
+        vendor: selectedDevice?.config?.vendor,
+        override: selectedDevice?.config?.sensor_template,
+      }),
+    [selectedDevice?.config?.vendor, selectedDevice?.config?.sensor_template]
+  )
   const statuses = useMemo(() => {
+    // Up/down is the link view flagged as a state (ifOperStatus today).
     const latest = new Map<string, Metric>()
     for (const point of points) {
-      if (point.metric !== "ifOperStatus") continue
+      const view = resolver.resolve(point.metric, metricGroups.get(point.metric))
+      if (view.kind !== "link" || !view.stateTrue) continue
       const id = String(point.labels?.ifIndex ?? "")
       if (!id || !selectedInterfaces.includes(id)) continue
       const current = latest.get(id)
@@ -280,16 +314,17 @@ export function Graph() {
         up: point.value === 1,
         ts: point.ts,
       }))
-  }, [points, selectedInterfaces, interfaces])
+  }, [points, selectedInterfaces, interfaces, resolver, metricGroups])
   const speeds = useMemo(() => {
-    // ifHighSpeed (already converted to bps by backend) wins; ifSpeed is the
-    // 32-bit fallback that saturates near 4.29 Gbps on 10G+ links.
+    // Link speed is the link view carrying a bps unit. `preferred` (ifHighSpeed,
+    // already bps) wins over the 32-bit ifSpeed that saturates near 4.29 Gbps.
     const latest = new Map<string, { point: Metric; high: boolean }>()
     for (const point of points) {
-      if (point.metric !== "ifSpeed" && point.metric !== "ifHighSpeed") continue
+      const view = resolver.resolve(point.metric, metricGroups.get(point.metric))
+      if (view.kind !== "link" || view.unit !== "bps") continue
       const id = String(point.labels?.ifIndex ?? "")
       if (!id || !selectedInterfaces.includes(id)) continue
-      const high = point.metric === "ifHighSpeed"
+      const high = Boolean(view.preferred)
       const current = latest.get(id)
       if (
         !current ||
@@ -308,10 +343,7 @@ export function Graph() {
           `Interface ${id}`,
         speed: point.value,
       }))
-  }, [points, selectedInterfaces, interfaces])
-  // All readings, including capacity and health, use the same sensor table.
-  // The table owns filtering; this memo only reshapes the polled points.
-  // Live tile board: one sensor per series, no history rendered on the page.
+  }, [points, selectedInterfaces, interfaces, resolver, metricGroups])
   const sensors = useMemo(
     () =>
       buildSensors(
@@ -320,11 +352,19 @@ export function Graph() {
         selectedInterfaces,
         onuSearch,
         available,
-        interfaces
+        interfaces,
+        resolver
       ),
-    [points, metricGroups, selectedInterfaces, onuSearch, available, interfaces]
+    [
+      points,
+      metricGroups,
+      selectedInterfaces,
+      onuSearch,
+      available,
+      interfaces,
+      resolver,
+    ]
   )
-  const selectedDevice = devices.find((device) => device.id === targetId)
   // A sample older than two poll intervals is shown as stale, not as live
   // state. Two missed polls is the PRTG-like line between "late" and "old".
   const staleAfterMs = Math.max(
@@ -640,6 +680,7 @@ export function Graph() {
       <SensorDialog
         key={selectedSensor?.key ?? "none"}
         onClose={() => setSelectedSensor(null)}
+        resolver={resolver}
         sensor={selectedSensor}
         targetId={targetId}
       />

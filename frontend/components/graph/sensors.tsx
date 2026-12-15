@@ -6,15 +6,13 @@ import { ChevronRight, Rows3, Search } from "lucide-react"
 import { type Metric, type MetricGroup } from "@/lib/api"
 
 import {
+  defaultResolver,
   formatBytes,
   formatWithUnit,
   freshnessLabel,
-  hiddenMetrics,
-  isTotalBytes,
   makeChart,
-  opticalMetrics,
-  unitFor,
   type Chart,
+  type MetricResolver,
 } from "./chart"
 
 // One line of a sensor. Interfaces pair download+upload (and RX+TX power)
@@ -37,26 +35,19 @@ export type Sensor = {
   spark?: { values: number[]; unit: string }
 }
 
-// Only housekeeping and duplicate scalar OIDs are omitted. Memory, interface
-// state/speed, ICMP and OLT scalars are sensors too, not separate card decks.
-// Link state/speed are not traffic: extraSensors renders them as their own
-// "Link Status" row, so they must not leak into the interface Traffic bucket.
-const skipMetric = new Set([
-  "cpu-temperature",
-  "fan1-speed",
-  "fan2-speed",
-  "ifOperStatus",
-  "ifSpeed",
-  "ifHighSpeed",
-])
-
-function groupFor(metric: string, groupOf: Map<string, string>): string | null {
+// A metric's display section, or null when it is never a sensor row on its own
+// (hidden housekeeping, link state/speed folded into the traffic row). Scalar,
+// state, capacity and volume metrics still get a catalog placeholder row, so
+// this stays permissive; the trend-bucket loop filters by kind separately.
+function groupFor(
+  metric: string,
+  groupOf: Map<string, string>,
+  resolver: MetricResolver
+): string | null {
   const group = groupOf.get(metric) ?? "other"
-  if (skipMetric.has(metric)) return null
-  if (hiddenMetrics.has(metric) || isTotalBytes(metric)) return null
-  if (metric.startsWith("icmp.")) return null
-  if (/state/i.test(metric) || /sfp/i.test(metric)) return null
-  return group
+  const view = resolver.resolve(metric, group)
+  if (view.kind === "hidden" || view.kind === "link") return null
+  return view.section ?? group
 }
 
 export const sensorGroupOrder = [
@@ -94,6 +85,8 @@ export function sectionFor(group: string): string {
     : "other"
 }
 
+// Row labels for a metric's category, kept out of the templates so a vendor can
+// reuse the same category with its own wording later.
 const categoryNames: Record<string, string> = {
   traffic: "Traffic",
   errors: "Errors",
@@ -102,13 +95,6 @@ const categoryNames: Record<string, string> = {
   health: "Optical",
 }
 const categoryRank = ["traffic", "errors", "power", "temperature", "health"]
-
-function categoryFor(metric: string) {
-  if (/temp/i.test(metric)) return "temperature"
-  if (opticalMetrics.has(metric)) return "power"
-  if (/error/i.test(metric)) return "errors"
-  return "traffic"
-}
 
 // Interface health is one sensor per port: module temperature and RX/TX power
 // live on the same SFP, so they share a row and a chart, PRTG-style.
@@ -134,14 +120,16 @@ type Tone = Sensor["valueLines"][number]["tone"]
 
 function shortLabel(
   series: Chart["series"][number],
-  strip?: string
+  strip: string | undefined,
+  resolver: MetricResolver
 ): { text: string; spoken: string; tone?: Tone } {
-  if (/^ifIn/.test(series.metric))
-    return { text: "↓", spoken: "Download", tone: "download" }
-  if (/^ifOut/.test(series.metric))
-    return { text: "↑", spoken: "Upload", tone: "upload" }
-  if (/RxPower/i.test(series.metric)) return { text: "RX", spoken: "RX" }
-  if (/TxPower/i.test(series.metric)) return { text: "TX", spoken: "TX" }
+  const view = resolver.resolve(series.metric)
+  // Traffic direction comes from the template, not the metric name prefix.
+  if (view.direction === "down")
+    return { text: "↓", spoken: view.label ?? "Download", tone: "download" }
+  if (view.direction === "up")
+    return { text: "↑", spoken: view.label ?? "Upload", tone: "upload" }
+  if (view.line) return { text: view.line, spoken: view.line }
   const label = strip ? series.label.replace(` · ${strip}`, "") : series.label
   return { text: label, spoken: label }
 }
@@ -160,7 +148,8 @@ function combinedSensor(
   group: string,
   label: string,
   chart: Chart,
-  strip?: string
+  strip: string | undefined,
+  resolver: MetricResolver
 ): Sensor | null {
   const section = strip
   const latest = lastBySeries(chart)
@@ -174,7 +163,7 @@ function combinedSensor(
       series,
       ts: sample.ts,
       full: formatWithUnit(sample.value, series.unit),
-      short: shortLabel(series, strip),
+      short: shortLabel(series, strip, resolver),
     }
   })
   return {
@@ -209,28 +198,28 @@ type MergedSpec = {
   lines: { metric: string; series: string; display: string }[]
 }
 
-function mergedSpecs(available: MetricGroup[]) {
+function mergedSpecs(available: MetricGroup[], resolver: MetricResolver) {
   const specs = new Map<string, MergedSpec>()
   const metricToSensor = new Map<string, string>()
   for (const group of available) {
     for (const metric of group.metrics) {
-      if (!metric.sensor) continue
-      metricToSensor.set(metric.name, metric.sensor)
-      const spec = specs.get(metric.sensor) ?? {
-        id: metric.sensor,
-        label: metric.sensor_label || metric.display,
-        // The ping family is merged from icmp.* (backend "system") but it is
-        // pure latency; keep it out of System so the section names say what
-        // the operator is reading.
-        group: metric.sensor === "ping" ? "latency" : group.group,
+      const view = resolver.resolve(metric.name, group.group, metric.display)
+      if (!view.merge) continue
+      metricToSensor.set(metric.name, view.merge.id)
+      const spec = specs.get(view.merge.id) ?? {
+        id: view.merge.id,
+        label: view.merge.label,
+        // The section is the template's, so the ping family stays under
+        // Latency even though its group is System.
+        group: view.section ?? group.group,
         lines: [],
       }
       spec.lines.push({
         metric: metric.name,
-        series: metric.series || metric.display,
+        series: view.merge.line,
         display: metric.display,
       })
-      specs.set(metric.sensor, spec)
+      specs.set(view.merge.id, spec)
     }
   }
   return { specs, metricToSensor }
@@ -238,9 +227,10 @@ function mergedSpecs(available: MetricGroup[]) {
 
 function mergedSensors(
   points: Metric[],
-  available: MetricGroup[]
+  available: MetricGroup[],
+  resolver: MetricResolver
 ): { sensors: Sensor[]; covered: Set<string> } {
-  const { specs, metricToSensor } = mergedSpecs(available)
+  const { specs, metricToSensor } = mergedSpecs(available, resolver)
   const sensors: Sensor[] = []
   if (!specs.size) return { sensors, covered: new Set() }
   const history = new Map<string, Metric[]>()
@@ -262,17 +252,20 @@ function mergedSensors(
     if (!latest.length) continue
     let status: Sensor["status"] | undefined
     const valueLines = latest.map(({ line, point }) => {
+      const view = resolver.resolve(line.metric, spec.group, line.display)
       // State rows arrive pre-rendered ("OK"/"Fail") because the gauge and
       // scalar families encode failure oppositely — trust the backend instead
       // of re-deriving it from the raw number here.
       const failed =
-        /state/i.test(line.metric) &&
+        view.kind === "state" &&
         (point.display_value ? point.display_value !== "OK" : point.value === 0)
-      const lossy = line.metric === "icmp.loss_pct" && point.value >= 3
-      if (failed || lossy) status = "down"
+      const exceeded = view.thresholds
+        ? point.value >= view.thresholds.bad
+        : false
+      if (failed || exceeded) status = "down"
       const text =
         point.display_value ||
-        formatWithUnit(point.value, unitFor(line.metric, line.display))
+        formatWithUnit(point.value, view.unit ?? "")
       return { text: `${line.series} ${text}` }
     })
     const ts = latest
@@ -291,7 +284,7 @@ function mergedSensors(
         values: (history.get(latest[0].line.metric) ?? [])
           .slice(-40)
           .map((point) => point.value),
-        unit: unitFor(latest[0].line.metric, latest[0].line.display),
+        unit: resolver.resolve(latest[0].line.metric).unit ?? "",
       },
     })
   }
@@ -310,47 +303,76 @@ function formatUptime(seconds: number): string {
 // Availability is device uptime, not a second "OK" badge: the status column
 // already carries reachability. sysUpTime is TimeTicks (centiseconds). An
 // ICMP-only target has no sysUpTime, so it keeps the reachability row.
-function availabilitySensor(points: Metric[]): Sensor | null {
-  const history = points
-    .filter((point) => point.metric === "sysUpTime")
-    .sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts))
+function availabilitySensor(
+  points: Metric[],
+  resolver: MetricResolver
+): Sensor | null {
+  // The uptime metric is the scalar availability view (sysUpTime today); the
+  // template, not a literal, names it.
+  const uptimeMetric = [...new Set(points.map((point) => point.metric))].find(
+    (metric) => {
+      const view = resolver.resolve(metric)
+      return view.kind === "scalar" && view.section === "availability"
+    }
+  )
+  const history = uptimeMetric
+    ? points
+        .filter((point) => point.metric === uptimeMetric)
+        .sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts))
+    : []
   const latest = history[history.length - 1]
-  if (latest) {
-    const text = formatUptime(latest.value / 100)
+  if (latest && uptimeMetric) {
+    const view = resolver.resolve(uptimeMetric)
+    const seconds = view.scale ? latest.value * view.scale : latest.value
+    const text = formatUptime(seconds)
     return {
-      key: "sysUpTime",
+      key: uptimeMetric,
       group: "availability",
-      label: "Uptime",
+      label: view.label ?? "Uptime",
       valueLines: [{ text }],
       spokenText: `Uptime ${text}`,
-      series: [{ metric: "sysUpTime", seriesId: "" }],
+      series: [{ metric: uptimeMetric, seriesId: "" }],
       ts: latest.ts,
       spark: {
-        values: history.slice(-40).map((point) => point.value / 100),
-        unit: "s",
+        values: history.slice(-40).map((point) =>
+          view.scale ? point.value * view.scale : point.value
+        ),
+        unit: view.unit ?? "s",
       },
     }
   }
-  return pingSensor(points)
+  return pingSensor(points, resolver)
 }
 
-function pingSensor(points: Metric[]): Sensor | null {
-  const icmp = points.filter((point) => point.metric === "icmp.up")
-  if (!icmp.length) return null
-  const sorted = [...icmp].sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts))
-  const latest = sorted[sorted.length - 1]
+function pingSensor(points: Metric[], resolver: MetricResolver): Sensor | null {
+  // Reachability is the availability state metric (icmp.up today).
+  const reachMetric = [...new Set(points.map((point) => point.metric))].find(
+    (metric) => {
+      const view = resolver.resolve(metric)
+      return view.kind === "state" && view.section === "availability"
+    }
+  )
+  if (!reachMetric) return null
+  const latestPoints = points
+    .filter((point) => point.metric === reachMetric)
+    .sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts))
+  if (!latestPoints.length) return null
+  const latest = latestPoints[latestPoints.length - 1]
   const up = latest.value === 1
   const text = up ? "Online" : "Offline"
   return {
-    key: "icmp.up",
+    key: reachMetric,
     group: "availability",
     label: "Reachability",
     valueLines: [{ text }],
     spokenText: text,
-    series: [{ metric: "icmp.up", seriesId: "" }],
+    series: [{ metric: reachMetric, seriesId: "" }],
     ts: latest.ts,
     status: up ? "up" : "down",
-    spark: { values: sorted.slice(-40).map((point) => point.value), unit: "" },
+    spark: {
+      values: latestPoints.slice(-40).map((point) => point.value),
+      unit: "",
+    },
   }
 }
 
@@ -359,7 +381,8 @@ function placeholderSensors(
   live: Sensor[],
   selected: Set<string>,
   interfaces: [string, string][],
-  onuSearch: string
+  onuSearch: string,
+  resolver: MetricResolver
 ): Sensor[] {
   const groupOf = new Map<string, string>()
   const displayOf = new Map<string, string>()
@@ -391,19 +414,38 @@ function placeholderSensors(
   })
   const out: Sensor[] = []
 
-  if (!live.some((sensor) => sensor.group === "availability"))
-    out.push(
-      empty(
-        "catalog|icmp.up",
-        "availability",
-        groupOf.has("sysUpTime") ? "Uptime" : "Reachability",
-        [{ metric: groupOf.has("sysUpTime") ? "sysUpTime" : "icmp.up", seriesId: "" }]
+  if (!live.some((sensor) => sensor.group === "availability")) {
+    // First available scalar is the uptime row, else the reachability state.
+    const uptime = [...groupOf.keys()].find((name) => {
+      const view = resolver.resolve(name)
+      return view.kind === "scalar" && view.section === "availability"
+    })
+    const reach = [...groupOf.keys()].find((name) => {
+      const view = resolver.resolve(name)
+      return view.kind === "state" && view.section === "availability"
+    })
+    const pick = uptime ?? reach
+    if (pick)
+      out.push(
+        empty(
+          `catalog|${pick}`,
+          "availability",
+          resolver.resolve(pick).label ??
+            (uptime ? "Uptime" : "Reachability"),
+          [{ metric: pick, seriesId: "" }]
+        )
       )
-    )
+  }
 
-  const octets = [...groupOf.keys()].filter((name) =>
-    /^if(In|Out)Octets$/.test(name)
-  )
+  // Traffic series are the per-interface trend metrics of category traffic.
+  const octets = [...groupOf.keys()].filter((name) => {
+    const view = resolver.resolve(name, groupOf.get(name))
+    return (
+      view.kind === "trend" &&
+      view.category === "traffic" &&
+      view.seriesKey === "ifIndex"
+    )
+  })
   const ports: [string, string][] = interfaces.length ? interfaces : [["", ""]]
   for (const [id, name] of ports) {
     if (id && !selected.has(id)) continue
@@ -424,7 +466,7 @@ function placeholderSensors(
 
   // A merged sensor still gets one row when the device reports nothing: its
   // lines (Board 1+2, PSU 1+2, ping family) belong together either way.
-  const { specs, metricToSensor } = mergedSpecs(available)
+  const { specs, metricToSensor } = mergedSpecs(available, resolver)
   for (const spec of specs.values()) {
     if (live.some((sensor) => sensor.key === `merged|${spec.id}`)) continue
     out.push(
@@ -440,9 +482,12 @@ function placeholderSensors(
   const byGroup = new Map<string, string[]>()
   for (const [metric] of groupOf) {
     if (metricToSensor.has(metric)) continue
-    const target = groupFor(metric, groupOf)
+    const target = groupFor(metric, groupOf, resolver)
     if (!target || target === "interfaces" || target === "interface-health")
       continue
+    // Availability rows are placed by the block above (uptime or reachability);
+    // a generic catalog copy here would duplicate that key.
+    if (target === "availability") continue
     if (target === "olt" && onuSearch.trim()) continue
     if ([...covered].some((line) => line.startsWith(`${metric}|`))) continue
     byGroup.set(target, [...(byGroup.get(target) ?? []), metric])
@@ -460,19 +505,32 @@ function placeholderSensors(
   return out
 }
 
-// Extra scalar/state sensors replace the old memory, ICMP, OLT and status
-// cards. All use the same Sensor shape and therefore the same history dialog.
+// Format a scalar by its template `format` token, falling back to the shared
+// unit formatter. Keeps OLT/health number styling out of a metric-name switch.
+function formatScalar(value: number, format?: string, unit?: string): string {
+  switch (format) {
+    case "int":
+      return Intl.NumberFormat("id-ID").format(value)
+    case "%":
+      return `${value.toFixed(1)}%`
+    case "°C":
+      return `${value.toFixed(1)} °C`
+    case "uptime":
+      return formatUptime(value)
+    case "bytes":
+      return formatBytes(value)
+    default:
+      return formatWithUnit(value, unit ?? "")
+  }
+}
+
+// Extra scalar/state/capacity sensors, driven entirely by the template kind.
+// Every row uses the same Sensor shape and therefore the same history dialog.
 function extraSensors(
   points: Metric[],
-  groupOf: Map<string, string>
+  groupOf: Map<string, string>,
+  resolver: MetricResolver
 ): Sensor[] {
-  const latest = new Map<string, Metric>()
-  for (const point of points) {
-    const key = `${point.metric}|${JSON.stringify(point.labels ?? {})}`
-    const current = latest.get(key)
-    if (!current || Date.parse(point.ts) > Date.parse(current.ts))
-      latest.set(key, point)
-  }
   const histories = new Map<string, Metric[]>()
   for (const point of [...points].sort(
     (a, b) => Date.parse(a.ts) - Date.parse(b.ts)
@@ -484,59 +542,28 @@ function extraSensors(
   const at = (metric: string) => histories.get(metric) ?? []
   const out: Sensor[] = []
 
-  const latencyNames: Record<string, string> = {
-    "icmp.rtt_avg_ms": "Ping Latency",
-    "icmp.rtt_min_ms": "Ping Minimum",
-    "icmp.rtt_max_ms": "Ping Maximum",
-    "icmp.rtt_stddev_ms": "Ping Jitter",
-    "icmp.jitter_ms": "Jitter",
-    "icmp.loss_pct": "Packet Loss",
-  }
-  for (const [metric, label] of Object.entries(latencyNames)) {
-    const history = at(metric)
-    const point = history[history.length - 1]
-    if (!point) continue
-    const unreachable = metric !== "icmp.loss_pct" && point.value === 0
-    const unit = metric === "icmp.loss_pct" ? "%" : "ms"
-    const value = unreachable ? 0 : point.value
-    out.push({
-      key: `extra|${metric}`,
-      group: "latency",
-      label,
-      valueLines: [
-        {
-          text: unreachable
-            ? "Tidak tersedia"
-            : `${value.toFixed(value >= 10 ? 1 : 2)} ${unit}`,
-        },
-      ],
-      spokenText: unreachable ? "Tidak tersedia" : `${value} ${unit}`,
-      series: [{ metric, seriesId: "" }],
-      ts: point.ts,
-      status: metric === "icmp.loss_pct" && value >= 3 ? "down" : undefined,
-      spark: { values: history.slice(-40).map((item) => item.value), unit },
-    })
-  }
-
+  // Capacity pairs (used/total bytes) are one fill-bar row keyed by labels.name.
   const volumes = new Map<string, { used?: Metric; total?: Metric }>()
   for (const point of points) {
-    if (!isTotalBytes(point.metric) || point.labels?.name === undefined)
-      continue
+    const view = resolver.resolve(point.metric, groupOf.get(point.metric))
+    if (view.kind !== "volume" && view.kind !== "capacity") continue
+    if (point.labels?.name === undefined) continue
     const name = String(point.labels.name)
-    const kind = point.metric.endsWith("TotalBytes") ? "total" : "used"
+    const slot = view.kind === "capacity" ? "total" : "used"
     const volume = volumes.get(name) ?? {}
-    if (!volume[kind] || Date.parse(point.ts) > Date.parse(volume[kind]!.ts))
-      volume[kind] = point
+    if (!volume[slot] || Date.parse(point.ts) > Date.parse(volume[slot]!.ts))
+      volume[slot] = point
     volumes.set(name, volume)
   }
   for (const [name, volume] of volumes) {
     if (!volume.used || !volume.total) continue
     const used = volume.used
     const total = volume.total
+    const view = resolver.resolve(used.metric, groupOf.get(used.metric))
     const pct = total.value > 0 ? (used.value / total.value) * 100 : 0
     out.push({
       key: `volume|${name}`,
-      group: "memory",
+      group: view.section ?? "memory",
       label: name,
       section: `${pct.toFixed(0)}% terpakai`,
       valueLines: [
@@ -549,78 +576,67 @@ function extraSensors(
       ],
       ts: used.ts,
       status: pct >= 90 ? "down" : pct >= 75 ? "warning" : undefined,
-      spark: sparkFor(
-        makeChart(
-          points.filter(
-            (point) => point.labels?.name === name && isTotalBytes(point.metric)
+      // The used-bytes history only: the same labels.name also carries the
+      // percentage trend, which would otherwise win "series_0" and show a "%"
+      // sparkline next to a byte row.
+      spark: {
+        values: points
+          .filter(
+            (point) =>
+              point.metric === used.metric && String(point.labels?.name) === name
           )
-        ),
-        "series_0"
-      ),
+          .sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts))
+          .slice(-40)
+          .map((point) => point.value),
+        unit: "B",
+      },
     })
   }
 
-  for (const point of points) {
-    const isHealthState =
-      /state/i.test(point.metric) && groupOf.get(point.metric) === "health"
-    if (!isHealthState) continue
-    const history = at(point.metric)
-    if (point !== history[history.length - 1]) continue
-    {
-      const ok = point.value === 1
-      out.push({
-        key: `state|${point.metric}`,
-        group: "health",
-        label: point.display || point.metric,
-        valueLines: [
-          { text: point.display_value || (ok ? "Normal" : "Gangguan") },
-        ],
-        spokenText: ok ? "Normal" : "Gangguan",
-        series: [{ metric: point.metric, seriesId: "" }],
-        ts: point.ts,
-        status: ok ? "up" : "down",
-        spark: {
-          values: history.slice(-40).map((item) => item.value),
-          unit: "",
-        },
-      })
-    }
-  }
-
-  const oltNames: Record<string, string> = {
-    olt_cdata_total_onu: "Total ONU",
-    olt_cdata_registered_onu: "Registered ONU",
-    olt_cdata_online_onu: "Online ONU",
-    olt_cdata_active_onu: "Active ONU",
-    olt_cdata_onu_alarm: "ONU Alarms",
-    olt_cdata_alarms_active: "Active Alarms",
-    olt_cdata_cpu_pct: "CPU",
-    olt_cdata_ram_pct: "RAM",
-    olt_cdata_temp_c: "Temperature",
-    olt_cdata_uptime_s: "Uptime",
-  }
-  for (const [metric, label] of Object.entries(oltNames)) {
+  // Scalar and state metrics: one row each, latest sample wins.
+  for (const metric of histories.keys()) {
+    const view = resolver.resolve(metric, groupOf.get(metric))
+    if (view.kind !== "scalar" && view.kind !== "state") continue
+    if (view.section === "availability") continue
+    if (view.merge) continue
     const history = at(metric)
     const point = history[history.length - 1]
     if (!point) continue
-    let text = Intl.NumberFormat("id-ID").format(point.value)
-    if (/pct$/.test(metric)) text = `${point.value.toFixed(1)}%`
-    if (/temp_c$/.test(metric)) text = `${point.value.toFixed(1)} °C`
-    if (/uptime_s$/.test(metric)) {
-      const days = Math.floor(point.value / 86400)
-      const hours = Math.floor((point.value % 86400) / 3600)
-      text = days ? `${days} hari ${hours} jam` : `${hours} jam`
-    }
+    const unit = view.unit ?? ""
+    const ok =
+      view.kind === "state"
+        ? point.display_value
+          ? point.display_value === "OK" || point.display_value === "Up"
+          : point.value === (view.stateTrue === "down" ? 0 : 1)
+        : undefined
+    const text =
+      point.display_value ||
+      formatScalar(point.value, view.format, unit)
+    let status: Sensor["status"] | undefined
+    if (ok !== undefined) status = ok ? "up" : "down"
+    else if (view.thresholds)
+      status =
+        point.value >= view.thresholds.bad
+          ? "down"
+          : point.value >= view.thresholds.warn
+            ? "warning"
+            : undefined
     out.push({
-      key: `olt|${metric}`,
-      group: "olt",
-      label,
+      key: `extra|${metric}`,
+      group: view.section ?? groupOf.get(metric) ?? "other",
+      label: view.label ?? (point.display || metric),
       valueLines: [{ text }],
-      spokenText: `${label} ${text}`,
+      spokenText:
+        ok !== undefined
+          ? `${view.label ?? metric} ${ok ? "Normal" : "Gangguan"}`
+          : `${view.label ?? metric} ${text}`,
       series: [{ metric, seriesId: "" }],
       ts: point.ts,
-      status: /alarm/.test(metric) && point.value > 0 ? "down" : undefined,
-      spark: { values: history.slice(-40).map((item) => item.value), unit: "" },
+      status,
+      spark: {
+        values: history.slice(-40).map((item) => item.value),
+        unit,
+      },
     })
   }
   return out.filter((sensor) => sensor.series.length > 0)
@@ -632,17 +648,27 @@ export function buildSensors(
   selectedInterfaces: string[],
   onuSearch: string,
   available: MetricGroup[] = [],
-  interfaces: [string, string][] = []
+  interfaces: [string, string][] = [],
+  resolver: MetricResolver = defaultResolver
 ): Sensor[] {
   const selected = new Set(selectedInterfaces)
   const query = onuSearch.trim().toLowerCase()
   // Merged metrics (board 1+2, PSU 1+2, ping family) are consumed by
   // mergedSensors below; drop them here so they never appear as their own row.
-  const merged = mergedSensors(points, available)
+  const merged = mergedSensors(points, available, resolver)
   // Only the merged metrics leave the generic passes; `starved` still judges
   // the raw window, otherwise an ICMP-only device (all its rows just merged)
-  // would look empty and sprout placeholder rows.
-  const starved = !points.some((point) => !point.metric.startsWith("icmp."))
+  // would look empty and sprout placeholder rows. A metric is "icmp housekeeping"
+  // when its template says latency, or it is the reachability state — not by
+  // name prefix.
+  const icmpLike = (metric: string) => {
+    const view = resolver.resolve(metric, groupOf.get(metric))
+    return (
+      view.card === true ||
+      (view.section === "availability" && view.kind === "state")
+    )
+  }
+  const starved = !points.some((point) => !icmpLike(point.metric))
   if (merged.covered.size)
     points = points.filter((point) => !merged.covered.has(point.metric))
   const byGroup = new Map<string, Metric[]>()
@@ -657,15 +683,20 @@ export function buildSensors(
     }
   >()
   for (const point of points) {
-    const group = groupFor(point.metric, groupOf)
+    const group = groupFor(point.metric, groupOf, resolver)
     if (!group) continue
     if (group === "interfaces" || group === "interface-health") {
       const ifIndex = point.labels?.ifIndex
       if (ifIndex === undefined || !selected.has(String(ifIndex))) continue
+      // Interface health keeps its own per-port row (RX/TX + module temp
+      // together); traffic/errors/power/temperature each get their own. The
+      // original group (not the display section) decides this split.
+      const rawGroup = groupOf.get(point.metric)
+      const view = resolver.resolve(point.metric, rawGroup)
       const category =
-        group === "interface-health"
+        rawGroup === "interface-health"
           ? interfaceHealthCategory
-          : categoryFor(point.metric)
+          : (view.category ?? "traffic")
       const key = `${String(ifIndex)}|${category}`
       const name =
         typeof point.labels?.name === "string" && point.labels.name
@@ -673,7 +704,7 @@ export function buildSensors(
           : `Interface ${String(ifIndex)}`
       const bucket = interfaceBuckets.get(key) ?? {
         ifIndex: String(ifIndex),
-        group,
+        group: rawGroup ?? group,
         category,
         name,
         points: [],
@@ -686,6 +717,11 @@ export function buildSensors(
       const onu = String(point.labels?.onu_name ?? "").toLowerCase()
       if (!onu.includes(query)) continue
     }
+    // Only trend metrics become a per-group chart line here. Scalar/state/
+    // capacity rows are built by extraSensors, and their catalog placeholders
+    // by placeholderSensors; bucketing them here would duplicate every row.
+    const kind = resolver.resolve(point.metric, groupOf.get(point.metric)).kind
+    if (kind !== "trend") continue
     const bucket = byGroup.get(group)
     if (bucket) bucket.push(point)
     else byGroup.set(group, [point])
@@ -702,13 +738,20 @@ export function buildSensors(
     const n = point.labels?.ifIndex
     const id = n === undefined ? "" : String(n)
     if (!id) continue
-    if (point.metric === "ifOperStatus") linkStatus.set(id, point.value === 1)
-    // ifHighSpeed (converted to bps by the backend) wins over the 32-bit
-    // ifSpeed, which saturates near 4.29 Gbps and misreports 10G+ links.
-    else if (point.metric === "ifHighSpeed") {
-      highSpeed.add(id)
-      linkSpeed.set(id, point.value)
-    } else if (point.metric === "ifSpeed") lowSpeed.set(id, point.value)
+    const view = resolver.resolve(point.metric, groupOf.get(point.metric))
+    if (view.kind !== "link") continue
+    // The link view with stateTrue is the up/down flag; a link view carrying a
+    // unit is the speed. A `preferred` speed (ifHighSpeed, already bps) wins
+    // over the 32-bit ifSpeed, which saturates near 4.29 Gbps on 10G+ links.
+    if (view.stateTrue) linkStatus.set(id, point.value === 1)
+    else if (view.unit === "bps") {
+      if (view.preferred) {
+        highSpeed.add(id)
+        linkSpeed.set(id, point.value)
+      } else {
+        lowSpeed.set(id, point.value)
+      }
+    }
   }
   for (const [id, speed] of lowSpeed) if (!highSpeed.has(id)) linkSpeed.set(id, speed)
 
@@ -729,8 +772,9 @@ export function buildSensors(
         `interface|${key}`,
         bucket.group,
         categoryNames[bucket.category],
-        makeChart(bucket.points),
-        bucket.name
+        makeChart(bucket.points, resolver),
+        bucket.name,
+        resolver
       )
       if (!sensor) return []
       if (bucket.category === "traffic") {
@@ -742,7 +786,7 @@ export function buildSensors(
       return [sensor]
     })
 
-  const availability = availabilitySensor(points)
+  const availability = availabilitySensor(points, resolver)
   const sensors: Sensor[] = availability ? [availability] : []
   for (const group of sensorGroupOrder) {
     if (group === "interfaces" || group === "interface-health") {
@@ -751,7 +795,7 @@ export function buildSensors(
     }
     const groupPoints = byGroup.get(group)
     if (!groupPoints) continue
-    const chart = makeChart(groupPoints)
+    const chart = makeChart(groupPoints, resolver)
     const latest = lastBySeries(chart)
     const groupSensors = chart.series
       .filter((series) => latest.has(series.key))
@@ -773,10 +817,17 @@ export function buildSensors(
     sensors.push(...groupSensors)
   }
   sensors.unshift(...merged.sensors)
-  sensors.push(...extraSensors(points, groupOf))
+  sensors.push(...extraSensors(points, groupOf, resolver))
   if (starved)
     sensors.push(
-      ...placeholderSensors(available, sensors, selected, interfaces, onuSearch)
+      ...placeholderSensors(
+        available,
+        sensors,
+        selected,
+        interfaces,
+        onuSearch,
+        resolver
+      )
     )
   // Stable group sort: merged rows land next to their group's siblings instead
   // of all piling up at the top.

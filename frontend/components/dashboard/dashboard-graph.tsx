@@ -28,35 +28,18 @@ import {
 } from "@/components/ui/select"
 
 import {
+  buildChartSpecs,
   ChartGrid,
   downSpans,
   hiddenMetrics,
   type ChartSpec,
+  type MetricResolver,
 } from "../graph/chart"
-import {
-  buildSystemCharts,
-  buildSystemCards,
-  SystemCardGrid,
-} from "../graph/system_graph"
-import { buildMetricCards, MetricCardGrid } from "../graph/metric_cards"
-import { buildCpuCharts } from "../graph/cpu_graph"
-import { buildMemoryCharts } from "../graph/memory_graph"
-import { buildInterfaceCharts } from "../graph/interface_graph"
-import { buildHealthCharts } from "../graph/health_graph"
-import { buildOltCharts } from "../graph/olt_graph"
-import { buildOtherCharts } from "../graph/other_graph"
+import { createMetricResolver } from "../graph/views/resolver"
+import { buildCards, CardGrid } from "../graph/cards"
 
 export const defaultGraphConfig: GraphWidgetConfig = {
   devices: [],
-}
-
-const builders: Record<string, (points: Metric[]) => ChartSpec[]> = {
-  system: buildSystemCharts,
-  cpu: buildCpuCharts,
-  memory: buildMemoryCharts,
-  health: buildHealthCharts,
-  olt: buildOltCharts,
-  other: buildOtherCharts,
 }
 
 type DeviceData = {
@@ -90,7 +73,8 @@ function chartsFor(
   points: Metric[],
   groupByMetric: Map<string, string>,
   metrics: string[],
-  interfaces: string[]
+  interfaces: string[],
+  resolver: MetricResolver
 ): ChartSpec[] {
   const selected = new Set(metrics)
   if (!selected.size) return []
@@ -103,21 +87,9 @@ function chartsFor(
     if (bucket) bucket.push(point)
     else byGroup.set(group, [point])
   }
-  return [...byGroup.entries()].flatMap(([group, values]) => {
-    const build = builders[group]
-    if (build) return build(values)
-    if (group === "interfaces" || group === "interface-health") {
-      const ids = interfaces.length
-        ? interfaces
-        : [
-            ...new Set(
-              values.map((point) => String(point.labels?.ifIndex ?? ""))
-            ),
-          ].filter(Boolean)
-      return buildInterfaceCharts(values, ids)
-    }
-    return buildOtherCharts(values)
-  })
+  return [...byGroup.entries()].flatMap(([group, values]) =>
+    buildChartSpecs(values, group, resolver, { interfaces })
+  )
 }
 
 // Same contract as SensorDialog: icmp.up is fetched but never plotted as a
@@ -162,21 +134,19 @@ function isDown(points: Metric[]) {
   return latest?.value === 0
 }
 
-function systemCardsFor(
+function cardsFor(
   points: Metric[],
   groupByMetric: Map<string, string>,
   metrics: string[],
-  selected: Set<string>
+  selected: Set<string>,
+  resolver: MetricResolver
 ) {
-  // ICMP latency/jitter/loss are excluded from buildSystemCharts and surface as
-  // stat cards instead, so a System-only graph must render these or it looks
-  // empty.
-  if (!metrics.some((name) => groupByMetric.get(name) === "system")) return []
-  return buildSystemCards(
-    points.filter(
-      (point) =>
-        selected.has(point.metric) && groupByMetric.get(point.metric) === "system"
-    )
+  // Scalar/state tiles and template `card` trends come from the selected
+  // metrics only; the template says which they are, not the poll group.
+  return buildCards(
+    points.filter((point) => selected.has(point.metric)),
+    (metric) => groupByMetric.get(metric),
+    resolver
   )
 }
 
@@ -438,6 +408,11 @@ export function DashboardGraph({
       const groupByMetric = groupMapOf(data.groups)
       const selected = new Set(entry.metrics)
       const device = devices.find((item) => item.id === entry.deviceId)
+      // Each device gets its own template: vendor defaults + device overrides.
+      const resolver = createMetricResolver({
+        vendor: device?.config?.vendor,
+        override: device?.config?.sensor_template,
+      })
       return {
         entry,
         device,
@@ -449,21 +424,33 @@ export function DashboardGraph({
         ready: entry.metrics.length > 0,
         down: isDown(data.points),
         charts: withOutages(
-          chartsFor(data.points, groupByMetric, entry.metrics, entry.interfaces),
+          chartsFor(
+            data.points,
+            groupByMetric,
+            entry.metrics,
+            entry.interfaces,
+            resolver
+          ),
           data.points
         ),
-        systemCards: systemCardsFor(
+        systemCards: cardsFor(
           data.points,
           groupByMetric,
           entry.metrics,
-          selected
+          selected,
+          resolver
         ),
         cards:
           template === "card" && selected.size
-            ? buildMetricCards(
+            ? buildCards(
                 data.points.filter((point) => selected.has(point.metric)),
-                entry.interfaces,
-                device?.name ?? entry.deviceId
+                (metric) => groupByMetric.get(metric),
+                resolver,
+                {
+                  trends: true,
+                  interfaces: entry.interfaces,
+                  deviceName: device?.name ?? entry.deviceId,
+                }
               )
             : [],
         interfaceChoices: interfaceChoicesFor(device, entry, data.points),
@@ -573,8 +560,8 @@ export function DashboardGraph({
       stats: view.stats,
     }))
   )
-  // buildSystemCards returns fixed keys (latency/jitter/loss); prefix them so
-  // combining devices in one grid does not collide.
+  // Cards carry metric-scoped keys; prefix them so combining devices in one
+  // grid does not collide.
   const allSystemCards = views.flatMap((view) =>
     view.systemCards.map((card) =>
       multi
@@ -666,7 +653,7 @@ export function DashboardGraph({
                 </p>
               )
             ) : (
-              <MetricCardGrid cards={allCards} />
+              <CardGrid cards={allCards} layout="grid" />
             )
           ) : anyLoading && !anyChart ? (
             <LoadingText
@@ -690,7 +677,7 @@ export function DashboardGraph({
             )
           ) : (
             <div className="grid gap-6">
-              <SystemCardGrid cards={allSystemCards} />
+              <CardGrid cards={allSystemCards} />
               <ChartGrid charts={allCharts} />
             </div>
           )}

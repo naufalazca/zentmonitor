@@ -15,9 +15,14 @@ const palette = [
   "var(--primary)",
 ]
 
-export function seriesColor(metric: string = "") {
-  if (/^ifIn[A-Z]/.test(metric)) return "var(--color-success)"
-  if (/^ifOut[A-Z]/.test(metric)) return "var(--color-destructive)"
+export function seriesColor(
+  metric: string = "",
+  direction?: "down" | "up"
+) {
+  // Traffic direction comes from the metric template, not the name prefix, so a
+  // renamed vendor metric still gets the download-green / upload-red cue.
+  if (direction === "down") return "var(--color-success)"
+  if (direction === "up") return "var(--color-destructive)"
   let hash = 0
   for (let i = 0; i < metric.length; i++) {
     hash = (Math.imul(hash, 31) + metric.charCodeAt(i)) | 0

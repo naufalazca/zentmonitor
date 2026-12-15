@@ -11,6 +11,9 @@ export type TargetConfig = {
   interface_labels?: Record<string, string>
   vendor?: string
   profile?: string
+  // Per-device MetricView overrides (keyed by metric name). Layers on top of the
+  // vendor template so one device's presentation never touches another's.
+  sensor_template?: Record<string, Record<string, unknown>>
   path?: string
   args?: string[]
   env?: Record<string, string>

@@ -26,23 +26,16 @@ import {
   CardTitle,
 } from "./card"
 import { seriesColor } from "./series-color"
+import { createMetricResolver, type MetricResolver } from "./views/resolver"
 
-// Optical power and module temperature are per-interface (keyed by ifIndex) and
-// live in the backend's "Interface Health" group, not the device health roll-up,
-// so an SFP link's power and temperature read together.
-export const opticalMetrics = new Set([
-  "mtxrOpticalRxPower",
-  "mtxrOpticalTxPower",
-  "mtxrOpticalTemperature",
-])
+// Presentation rules live in the MetricView templates (./views). A caller that
+// has a device context passes its own resolver; everything else falls back to
+// the generic template set. No metric name is special-cased below.
+export const defaultResolver = createMetricResolver()
 
-export const hiddenMetrics = new Set([
-  "icmp.sent",
-  "icmp.recv",
-  "icmp.up",
-  "sysUpTime",
-  "mtxrHlProcessorFrequency",
-])
+// Housekeeping metrics hidden from every board. Derived from the templates so
+// "hidden" is one concept, not a second list to keep in sync.
+export const hiddenMetrics = createMetricResolver().hidden
 
 export type Chart = { data: Record<string, number>[]; series: Series[] }
 type Axis = "rate" | "count"
@@ -55,6 +48,12 @@ type Series = {
   label: string
   axis: Axis
   unit: string
+  // Value transform from the template, carried on the series so the stats row
+  // and peak callout can undo it without re-resolving by metric name.
+  invert?: boolean
+  scale?: number
+  // Traffic direction from the template (download/upload color cue).
+  direction?: "down" | "up"
 }
 // stats is optional per chart so a single grid can mix devices whose series ids
 // would otherwise collide when matched against one shared stats array.
@@ -86,6 +85,7 @@ const outageFill = {
   }),
 }
 
+export type { MetricResolver }
 // Axis type is data, so it speaks the same compact mono as the stat tiles.
 const tickStyle = {
   fill: "var(--muted-foreground)",
@@ -93,17 +93,14 @@ const tickStyle = {
   fontSize: 10,
 }
 
-// ifIn* is traffic received by the device (download); ifOut* is sent (upload).
-// Mirrors backend metric_display so labels stay right even without `display`.
-const fallbackDisplay: Record<string, string> = {
-  ifInOctets: "Download",
-  ifOutOctets: "Upload",
-  ifInErrors: "Download Errors",
-  ifOutErrors: "Upload Errors",
-}
-
+// Fallback label when a raw row carries no `display`. The template owns it
+// (generic.ts), so "Download"/"Upload" no longer lives in a second map.
 function displayName(metric: Metric) {
-  return metric.display || fallbackDisplay[metric.metric] || metric.metric
+  return (
+    metric.display ||
+    defaultResolver.resolve(metric.metric, undefined, metric.display).label ||
+    metric.metric
+  )
 }
 export { displayName }
 
@@ -126,43 +123,7 @@ function seriesName(metric: Metric) {
   return name ? `${displayName(metric)} · ${name}` : displayName(metric)
 }
 
-function isCounter(metric: string) {
-  // ifInOctets/ifOutOctets are converted to bps by the poller before storage,
-  // so they must not be diffed again here. Errors are still raw counters.
-  return ["ifInErrors", "ifOutErrors"].includes(metric)
-}
-
-// PRTG runs a left axis for throughput and a right axis for packet counts. Any
-// series whose values are not a rate (line speed, octets already turned to bps)
-// goes left; error counters and other pure counts go right. This keeps a
-// traffic+error interface sensor readable on one chart, PRTG-style.
-export function axisFor(metric: string): Axis {
-  if (/error/i.test(metric)) return "count"
-  return "rate"
-}
-
-// Per-series unit for axis labels, legend suffixes and the Max callout.
-export function unitFor(metric: string, display?: string): string {
-  const text = `${metric} ${display ?? ""}`
-  // State rows (PSU, link status) are 0/1 flags. Checked first because
-  // "PowerSupplyState" would otherwise match the dBm rule below.
-  if (/state|status/i.test(text)) return ""
-  if (/fan|rpm/i.test(text)) return "rpm"
-  if (/%|pct/i.test(text)) return "%"
-  if (/temp/i.test(text)) return "°C"
-  if (/optical|power|dbm|mtxroptical/i.test(text)) return "dBm"
-  if (/uptime/i.test(text)) return "s"
-  if (/latency|jitter|rtt/i.test(text)) return "ms"
-  if (/error/i.test(text)) return "/s"
-  if (/octet|byte|speed|traffic/i.test(text)) return "bps"
-  return ""
-}
-
-export function isTotalBytes(metric: string) {
-  return /(?:Total|Used)Bytes$/.test(metric)
-}
-
-function ratePoints(metrics: Metric[]) {
+function ratePoints(metrics: Metric[], resolver: MetricResolver) {
   const bySeries = new Map<string, Metric[]>()
   for (const point of metrics) {
     const id = String(point.labels?.ifIndex ?? "")
@@ -175,7 +136,10 @@ function ratePoints(metrics: Metric[]) {
     const sorted = [...series].sort(
       (a, b) => Date.parse(a.ts) - Date.parse(b.ts)
     )
-    if (!sorted.length || !isCounter(sorted[0].metric)) return sorted
+    // Octets arrive already converted to bps; only templates flagged `counter`
+    // (error counters) are diffed here.
+    if (!sorted.length || !resolver.resolve(sorted[0].metric).counter)
+      return sorted
     return sorted.map((point, index) => {
       if (index === 0) return { ...point, value: 0 }
       const seconds =
@@ -189,12 +153,16 @@ function ratePoints(metrics: Metric[]) {
   })
 }
 
-export function makeChart(metrics: Metric[]): Chart {
+export function makeChart(
+  metrics: Metric[],
+  resolver: MetricResolver = defaultResolver
+): Chart {
   const keys = new Map<string, Series>()
   const data = new Map<number, Record<string, number>>()
-  for (const point of ratePoints(metrics).sort(
+  for (const point of ratePoints(metrics, resolver).sort(
     (a, b) => Date.parse(a.ts) - Date.parse(b.ts)
   )) {
+    const view = resolver.resolve(point.metric, undefined, point.display)
     const labels = point.labels ?? {}
     const identity =
       labels.ifIndex !== undefined
@@ -220,8 +188,11 @@ export function makeChart(metrics: Metric[]): Chart {
         seriesId,
         metric: point.metric,
         label: seriesName(point),
-        axis: axisFor(point.metric),
-        unit: unitFor(point.metric, point.display),
+        axis: view.axis ?? "rate",
+        unit: view.unit ?? "",
+        invert: view.invert,
+        scale: view.scale,
+        direction: view.direction,
       }
       keys.set(key, series)
     } else {
@@ -236,13 +207,10 @@ export function makeChart(metrics: Metric[]): Chart {
       row = { timestamp }
       data.set(timestamp, row)
     }
-    // sysUpTime is TimeTicks (centiseconds): plot seconds, not ticks.
-    row[series.key] =
-      series.unit === "dBm"
-        ? -point.value
-        : point.metric === "sysUpTime"
-          ? point.value / 100
-          : point.value
+    // Template flags own the value transform: sysUpTime TimeTicks → seconds
+    // (scale), dBm plotted inverted from a 0 baseline.
+    const value = view.scale ? point.value * view.scale : point.value
+    row[series.key] = view.invert ? -value : value
   }
   return { data: [...data.values()], series: [...keys.values()] }
 }
@@ -384,12 +352,98 @@ export function groupBy(
   return grouped
 }
 
+// The one chart builder. The template decides what is a line (kind trend),
+// what a line is called (merge label / display) and which series share a plot
+// (merge id), so a new vendor only needs a template entry — not a new
+// *_graph.tsx file. Interface points are split further: one plot per interface
+// (ifIndex) and per template category, because unrelated scales (traffic bps,
+// optical dBm, module °C) never belong on one axis.
+const categoryOrder = ["traffic", "power", "temperature", "errors"]
+const categoryLabels: Record<string, string> = {
+  traffic: "Traffic",
+  power: "Optical Power",
+  temperature: "Temperature",
+  errors: "Errors",
+}
+
+export function buildChartSpecs(
+  points: Metric[],
+  group?: string,
+  resolver: MetricResolver = defaultResolver,
+  opts: { interfaces?: string[] } = {}
+): ChartSpec[] {
+  const byInterface = new Map<string, Metric[]>()
+  const rest: Metric[] = []
+  for (const point of points) {
+    if (resolver.hidden.has(point.metric)) continue
+    const view = resolver.resolve(point.metric, group)
+    if (view.kind === "link" || view.kind === "hidden") continue
+    const ifIndex = point.labels?.ifIndex
+    const isInterface = view.seriesKey === "ifIndex" && ifIndex !== undefined
+    if (isInterface) {
+      if (opts.interfaces?.length && !opts.interfaces.includes(String(ifIndex)))
+        continue
+      const id = String(ifIndex)
+      const bucket = byInterface.get(id)
+      if (bucket) bucket.push(point)
+      else byInterface.set(id, [point])
+    } else rest.push(point)
+  }
+
+  const out: ChartSpec[] = []
+  const ids = [...byInterface.keys()].sort((a, b) => Number(a) - Number(b))
+  for (const id of ids) {
+    const ifPoints = byInterface.get(id)!
+    const name = ifPoints.find(
+      (point) => typeof point.labels?.name === "string"
+    )?.labels?.name
+    const label = typeof name === "string" && name ? name : `Interface ${id}`
+    const byCategory = new Map<string, Metric[]>()
+    for (const point of ifPoints) {
+      const category = resolver.resolve(point.metric, group).category ?? "traffic"
+      const bucket = byCategory.get(category)
+      if (bucket) bucket.push(point)
+      else byCategory.set(category, [point])
+    }
+    for (const category of categoryOrder) {
+      const categoryPoints = byCategory.get(category)?.filter((point) => {
+        const view = resolver.resolve(point.metric, group)
+        return view.kind === "trend" && !view.card
+      })
+      if (!categoryPoints?.length) continue
+      const chart = makeChart(categoryPoints, resolver)
+      // The card title already names the interface, so strip the " · <label>"
+      // suffix from each legend entry.
+      for (const series of chart.series)
+        series.label = series.label.replace(` · ${label}`, "")
+      out.push({
+        name: `${label} · ${categoryLabels[category] ?? category}`,
+        chart,
+      })
+    }
+  }
+
+  const grouped = groupBy(rest, (point) => {
+    const view = resolver.resolve(point.metric, group)
+    if (view.kind !== "trend" || view.card) return null
+    return view.merge?.id ?? point.metric
+  })
+  const names: Record<string, string> = {}
+  for (const [key, values] of grouped) {
+    const view = resolver.resolve(values[0].metric, group)
+    names[key] = view.merge?.label ?? displayName(values[0])
+  }
+  out.push(...toCharts(grouped, names, [], resolver))
+  return out
+}
+
 // toCharts turns a key→points map into ordered chart specs. Keys not in `names`
 // fall back to the group label or the last resort name.
 export function toCharts(
   grouped: Map<string, Metric[]>,
   names: Record<string, string>,
-  order: string[] = []
+  order: string[] = [],
+  resolver: MetricResolver = defaultResolver
 ) {
   const rank = (k: string) => {
     const i = order.indexOf(k)
@@ -399,7 +453,7 @@ export function toCharts(
     .sort(([a], [b]) => rank(a) - rank(b))
     .map(([key, values]) => ({
       name: names[key] ?? (values[0] ? displayName(values[0]) : key),
-      chart: makeChart(values),
+      chart: makeChart(values, resolver),
     }))
 }
 
@@ -638,32 +692,30 @@ function ChartCard({
 
   // Per-series min/avg/max come straight from the backend aggregate, matched to
   // each plotted line by seriesId. Only visible series show, so the row tracks
-  // the legend toggles. dBm stats are stored positive (the chart plots -value)
-  // so flip them back to real negative dBm for display.
+  // the legend toggles. The template's transform is undone the same way
+  // makeChart applied it, so the stats row reads in real-world units.
   const visibleStats = useMemo(() => {
     if (!stats?.length) return []
     const byId = new Map<string, SeriesStat>()
     for (const stat of stats) byId.set(`${stat.metric}|${stat.series_id}`, stat)
-    const flip = (value: number, unit: string) =>
-      unit === "dBm" ? -value : value
     return chart.series
       .filter((series) => !hidden.has(series.key))
       .map((series) => {
         const stat = byId.get(`${series.metric}|${series.seriesId}`)
         if (!stat) return null
-        const scale = (value: number) =>
-          series.metric === "sysUpTime" ? value / 100 : value
+        const transform = (value: number) => {
+          const scaled = series.scale ? value * series.scale : value
+          return series.invert ? -scaled : scaled
+        }
         return {
           key: series.key,
           metric: series.metric,
           label: series.label,
           unit: series.unit,
-          // sysUpTime is TimeTicks (centiseconds) while makeChart plots seconds;
-          // the raw-row aggregate must be scaled the same way. OLT uptime is
-          // already in seconds, so key off the metric, not the unit.
-          min: flip(scale(stat.min), series.unit),
-          avg: flip(scale(stat.avg), series.unit),
-          max: flip(scale(stat.max), series.unit),
+          direction: series.direction,
+          min: transform(stat.min),
+          avg: transform(stat.avg),
+          max: transform(stat.max),
         }
       })
       .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
@@ -851,7 +903,7 @@ function ChartCard({
                     wrapperStyle={{ outline: "none", zIndex: 20 }}
                   />
                   {chart.series.map((series, index) => {
-                    const color = seriesColor(series.metric)
+                    const color = seriesColor(series.metric, series.direction)
                     return (
                       <Line
                         // A square handle with an ink outline, the same shape
@@ -955,7 +1007,7 @@ function ChartCard({
             {chart.series.length > 1 && (
             <div className="flex flex-wrap gap-x-5 gap-y-2">
               {chart.series.map((series) => {
-                const color = seriesColor(series.metric)
+                const color = seriesColor(series.metric, series.direction)
                 const off = hidden.has(series.key)
                 return (
                   <button
@@ -1009,7 +1061,7 @@ function ChartCard({
                   <div className="contents" key={stat.key}>
                     <dt className="flex min-w-0 items-center gap-2 py-0.5">
                       <SeriesSwatch
-                        color={seriesColor(stat.metric)}
+                        color={seriesColor(stat.metric, stat.direction)}
                         muted={false}
                       />
                       <span className="truncate text-muted-foreground">

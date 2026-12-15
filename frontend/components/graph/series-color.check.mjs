@@ -5,10 +5,10 @@ import { seriesColor } from "./series-color.ts"
 const green = "var(--color-success)"
 const red = "var(--color-destructive)"
 
-assert.equal(seriesColor("ifInOctets"), green)
-assert.equal(seriesColor("ifInErrors"), green)
-assert.equal(seriesColor("ifOutOctets"), red)
-assert.equal(seriesColor("ifOutErrors"), red)
+assert.equal(seriesColor("ifInOctets", "down"), green)
+assert.equal(seriesColor("ifInErrors", "down"), green)
+assert.equal(seriesColor("ifOutOctets", "up"), red)
+assert.equal(seriesColor("ifOutErrors", "up"), red)
 assert.notEqual(seriesColor("ifIndex"), green)
 assert.notEqual(seriesColor("ifIndex"), red)
 

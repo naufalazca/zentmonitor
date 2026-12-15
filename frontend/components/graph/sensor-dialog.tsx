@@ -16,25 +16,16 @@ import {
 
 import {
   ChartGrid,
+  defaultResolver,
   downSpans,
   formatWithUnit,
   makeChart,
   type ChartSpec,
 } from "./chart"
+import type { MetricResolver } from "./views/resolver"
 import { MetricRangeControls, RANGE_OPTIONS } from "./metric-range-controls"
 import { StatCard } from "./card"
 import { type Sensor } from "./sensors"
-
-// A binary flag (PSU OK/Fail, link up/down, reachable) is not a trend: a 0/1
-// step chart over a day says less than "98% up, last changed 2 h ago". Link
-// speed is likewise a current value, not a trend. Sensors made only of these
-// open as state cards instead of a chart.
-export function isStateMetric(metric: string) {
-  return /state|status/i.test(metric) || metric === "icmp.up"
-}
-const isSpeedMetric = (metric: string) => /^if(High)?Speed$/.test(metric)
-const isNonTrendMetric = (metric: string) =>
-  isStateMetric(metric) || isSpeedMetric(metric)
 
 type StateLine = {
   label: string
@@ -70,10 +61,12 @@ export function SensorDialog({
   sensor,
   targetId,
   onClose,
+  resolver = defaultResolver,
 }: {
   sensor: Sensor | null
   targetId: string
   onClose: () => void
+  resolver?: MetricResolver
 }) {
   // A catalog tile (ts "") means the device reported nothing in the live window,
   // so its history is almost certainly an outage older than an hour: open on the
@@ -90,20 +83,39 @@ export function SensorDialog({
   const [loaded, setLoaded] = useState<Loaded | null>(null)
   const requestId = useRef(0)
 
-  // Traffic has exactly two channels. Also sanitize a dialog left open across
-  // HMR: its pinned sensor may predate this invariant.
-  const lines =
-    sensor?.label === "Traffic"
-      ? sensor.series.filter((line) => /^if(In|Out)Octets$/.test(line.metric))
-      : (sensor?.series ?? [])
+  // Only trend lines get a chart. State flags and link speed are not trends: a
+  // 0/1 step chart says less than "98% up, last changed 2 h ago", and link
+  // speed is a current value. Trend-only also keeps a traffic tile to its two
+  // octet channels (speed/status resolve to other kinds). A dialog left open
+  // across HMR still resolves through the same views.
+  const sensorLines = sensor?.series ?? []
+  // Chartable = anything that has a history worth plotting: trends plus the
+  // numeric scalars/volumes (uptime, ONU counts). Only states, link flags and
+  // hidden housekeeping are excluded.
+  const chartable = (metric: string) => {
+    const kind = resolver.resolve(metric).kind
+    return (
+      kind === "trend" ||
+      kind === "scalar" ||
+      kind === "volume" ||
+      kind === "capacity"
+    )
+  }
+  const lines = sensorLines.filter((line) => chartable(line.metric))
+  const stateSourceLines = sensorLines.filter((line) => {
+    const kind = resolver.resolve(line.metric).kind
+    return kind === "state" || kind === "link"
+  })
+  // A reachability line is any state metric filed under availability, not a
+  // literal metric name.
+  const isReachability = (line: { metric: string }) => {
+    const view = resolver.resolve(line.metric)
+    return view.kind === "state" && view.section === "availability"
+  }
   // Identity of the sensor's lines, stable across the page's polling renders.
-  const sensorKey = lines
+  const sensorKey = sensorLines
     .map((line) => `${line.metric}|${line.seriesId}`)
     .join(",")
-  // State flags and link speed never enter the chart: a merged Fan tile mixes
-  // fan-speed trends with a 0/1 fan-state, so the state line becomes a card
-  // next to the chart instead of a flat step line on the same plot.
-  const trendLines = lines.filter((line) => !isNonTrendMetric(line.metric))
   const requestKey = `${sensorKey}|${rangeMs}`
 
   useEffect(() => {
@@ -115,11 +127,16 @@ export function SensorDialog({
       if (id === requestId.current)
         setLoaded({ key, specs: [], states: [], stats: [], error: message })
     }
-    // icmp.up rides along in the same request: it is ~8ms of server work and the
-    // only honest source for "the device was down here" (every other metric is
-    // simply absent during an outage). The series filter below drops it again
-    // unless this sensor IS the reachability tile.
-    const wanted = new Set([...lines.map((line) => line.metric), "icmp.up"])
+    // The outage source ("icmp.up") rides along in the same request: it is a
+    // few ms of server work and the only honest source for "the device was down
+    // here" (every other metric is simply absent during an outage). The literal
+    // name is kept only for this fetch and the downSpans below, never for label
+    // logic. Any availability state metric in this sensor is wanted too.
+    const wanted = new Set([
+      ...sensorLines.map((line) => line.metric),
+      ...sensorLines.filter(isReachability).map((line) => line.metric),
+      "icmp.up",
+    ])
     fetchMetrics({
       targetId,
       metric: [...wanted],
@@ -130,19 +147,20 @@ export function SensorDialog({
         if (id !== requestId.current) return
         // Non-trend sensors (state flags, link speed): summarize the range as
         // cards, not a 0/1 or flat step plot.
-        const stateLines = lines
-          .filter((line) => isNonTrendMetric(line.metric))
+        const stateLines = stateSourceLines
           .map((line) => {
+            const view = resolver.resolve(line.metric)
             const samples = result.points
               .filter((point) => point.metric === line.metric)
               .sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts))
             if (!samples.length) return null
             const latest = samples[samples.length - 1]
+            const reachability = isReachability(line)
             const label =
-              line.metric === "icmp.up"
+              reachability
                 ? "Reachability"
                 : latest.display || samples[0].display || line.metric
-            if (isSpeedMetric(line.metric)) {
+            if (view.kind === "link" && view.unit === "bps") {
               const text = formatWithUnit(latest.value, "bps")
               const seen = samples
                 .map((point) => point.value)
@@ -169,14 +187,14 @@ export function SensorDialog({
             return {
               label,
               ok,
-              text: line.metric === "icmp.up" ? (ok ? "Online" : "Offline") : ok ? "OK" : "Gangguan",
+              text: reachability ? (ok ? "Online" : "Offline") : ok ? "OK" : "Gangguan",
               hint: lastChange
                 ? `Aktif ${upPct.toFixed(1)}% · berubah ${sinceLabel(lastChange)}`
                 : `Aktif ${upPct.toFixed(1)}% sepanjang rentang`,
             }
           })
           .filter((line) => line !== null) as StateLine[]
-        if (lines.length > 0 && !trendLines.length) {
+        if (sensorLines.length > 0 && !lines.length) {
           setLoaded({
             key,
             specs: [],
@@ -187,11 +205,11 @@ export function SensorDialog({
           })
           return
         }
-        const chart = makeChart(result.points)
+        const chart = makeChart(result.points, resolver)
         // A long-lived series can be served under one identity per label set;
         // keep only this tile's trending lines.
         const series = chart.series.filter((item) =>
-          trendLines.some(
+          lines.some(
             (line) =>
               line.metric === item.metric &&
               (line.seriesId === "" || line.seriesId === item.seriesId)
@@ -203,7 +221,7 @@ export function SensorDialog({
         const kept = series.length
           ? series
           : chart.series.filter((item) =>
-              trendLines.some((line) => line.metric === item.metric)
+              lines.some((line) => line.metric === item.metric)
             )
         for (const item of kept)
           if (sensor.strip)
@@ -212,9 +230,11 @@ export function SensorDialog({
         // went down before the window opened): chart its reachability line
         // instead of a blank "no data" panel, so the outage is still visible
         // and its duration readable.
-        const fallback = !kept.length && sensor.series[0]?.metric !== "icmp.up"
+        const fallback =
+          !kept.length &&
+          !(sensor.series[0] && isReachability(sensor.series[0]))
         const shown = fallback
-          ? chart.series.filter((item) => item.metric === "icmp.up")
+          ? chart.series.filter((item) => isReachability({ metric: item.metric }))
           : kept
         const baseName = fallback
           ? `${sensor.label} · Reachability`
@@ -261,17 +281,22 @@ export function SensorDialog({
   const charts = useMemo(() => current?.specs ?? [], [current])
 
   // A traffic sensor's lines carry the ifIndex in seriesId, so the export can
-  // hand the PDF exactly the interfaces this dialog is charting.
+  // hand the PDF exactly the interfaces this dialog is charting. Only traffic
+  // lines qualify: exporting traffic from an optical/temperature dialog would
+  // report the wrong thing (old rule: ifIn/ifOutOctets only).
   const trafficInterfaces = useMemo(
     () => [
       ...new Set(
         (sensor?.series ?? [])
-          .filter((line) => /^if(In|Out)Octets$/.test(line.metric))
+          .filter((line) => {
+            const view = resolver.resolve(line.metric)
+            return view.kind === "trend" && view.category === "traffic"
+          })
           .map((line) => line.seriesId)
           .filter(Boolean)
       ),
     ],
-    [sensor]
+    [sensor, resolver]
   )
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<string | null>(null)
