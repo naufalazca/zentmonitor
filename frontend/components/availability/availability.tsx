@@ -407,6 +407,7 @@ export function Availability() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [prefill, setPrefill] = useState<Prefill | null>(null)
+  const [prefillOpen, setPrefillOpen] = useState(false)
   const [monthOffset, setMonthOffset] = useState(0)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [group, setGroup] = useState("all")
@@ -500,6 +501,7 @@ export function Availability() {
       startedAt: toLocalInput(segment.start),
       endedAt: segment.ongoing ? "" : toLocalInput(segment.end),
     })
+    setPrefillOpen(true)
   }
 
   return (
@@ -712,8 +714,9 @@ export function Availability() {
       )}
 
       <Dialog
-        open={prefill !== null}
-        onOpenChange={(next) => !next && setPrefill(null)}
+        open={prefillOpen}
+        onOpenChange={setPrefillOpen}
+        onOpenChangeComplete={(open) => !open && setPrefill(null)}
       >
         <DialogContent
           className="max-h-[90vh] sm:max-w-lg"
@@ -734,9 +737,9 @@ export function Availability() {
                   startedAt: prefill.startedAt,
                   endedAt: prefill.endedAt,
                 }}
-                onCancel={() => setPrefill(null)}
+                onCancel={() => setPrefillOpen(false)}
                 onSaved={() => {
-                  setPrefill(null)
+                  setPrefillOpen(false)
                   void load()
                 }}
               />
