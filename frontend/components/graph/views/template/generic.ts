@@ -175,7 +175,7 @@ export const genericViews: Record<string, MetricView> = {
     section: "latency",
     unit: "ms",
     format: "ms",
-    card: true,
+    fetch: true,
     merge: { id: "ping", label: "Ping", line: "Minimum" },
   },
   "icmp.rtt_max_ms": {
@@ -184,7 +184,7 @@ export const genericViews: Record<string, MetricView> = {
     section: "latency",
     unit: "ms",
     format: "ms",
-    card: true,
+    fetch: true,
     merge: { id: "ping", label: "Ping", line: "Maximum" },
   },
   "icmp.rtt_stddev_ms": {
@@ -193,7 +193,7 @@ export const genericViews: Record<string, MetricView> = {
     section: "latency",
     unit: "ms",
     format: "ms",
-    card: true,
+    fetch: true,
     merge: { id: "ping", label: "Ping", line: "Stddev" },
   },
   "icmp.jitter_ms": {

@@ -3,7 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { FileDown } from "lucide-react"
 
-import { downloadTrafficPdf, fetchMetrics, type SeriesStat } from "@/lib/api"
+import {
+  downloadTrafficPdf,
+  fetchMetrics,
+  type Metric,
+  type SeriesStat,
+} from "@/lib/api"
 import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import {
@@ -40,6 +45,7 @@ type Loaded = {
   specs: ChartSpec[]
   stats: SeriesStat[]
   states: StateLine[]
+  points: Metric[]
   bucketSeconds?: number
   error: string | null
 }
@@ -125,7 +131,14 @@ export function SensorDialog({
     const to = new Date()
     const fail = (message: string) => {
       if (id === requestId.current)
-        setLoaded({ key, specs: [], states: [], stats: [], error: message })
+        setLoaded({
+          key,
+          specs: [],
+          states: [],
+          stats: [],
+          points: [],
+          error: message,
+        })
     }
     // The outage source ("icmp.up") rides along in the same request: it is a
     // few ms of server work and the only honest source for "the device was down
@@ -156,10 +169,9 @@ export function SensorDialog({
             if (!samples.length) return null
             const latest = samples[samples.length - 1]
             const reachability = isReachability(line)
-            const label =
-              reachability
-                ? "Reachability"
-                : latest.display || samples[0].display || line.metric
+            const label = reachability
+              ? "Reachability"
+              : latest.display || samples[0].display || line.metric
             if (view.kind === "link" && view.unit === "bps") {
               const text = formatWithUnit(latest.value, "bps")
               const seen = samples
@@ -168,7 +180,8 @@ export function SensorDialog({
               return {
                 label,
                 text,
-                hint: seen.length > 1 ? `${seen.length} nilai berbeda` : "Stabil",
+                hint:
+                  seen.length > 1 ? `${seen.length} nilai berbeda` : "Stabil",
               }
             }
             const okAt = (point: (typeof samples)[number]) =>
@@ -187,7 +200,13 @@ export function SensorDialog({
             return {
               label,
               ok,
-              text: reachability ? (ok ? "Online" : "Offline") : ok ? "OK" : "Gangguan",
+              text: reachability
+                ? ok
+                  ? "Online"
+                  : "Offline"
+                : ok
+                  ? "OK"
+                  : "Gangguan",
               hint: lastChange
                 ? `Aktif ${upPct.toFixed(1)}% · berubah ${sinceLabel(lastChange)}`
                 : `Aktif ${upPct.toFixed(1)}% sepanjang rentang`,
@@ -200,6 +219,7 @@ export function SensorDialog({
             specs: [],
             states: stateLines,
             stats: result.stats,
+            points: result.points,
             bucketSeconds: result.bucketSeconds,
             error: null,
           })
@@ -234,7 +254,9 @@ export function SensorDialog({
           !kept.length &&
           !(sensor.series[0] && isReachability(sensor.series[0]))
         const shown = fallback
-          ? chart.series.filter((item) => isReachability({ metric: item.metric }))
+          ? chart.series.filter((item) =>
+              isReachability({ metric: item.metric })
+            )
           : kept
         const baseName = fallback
           ? `${sensor.label} · Reachability`
@@ -257,6 +279,7 @@ export function SensorDialog({
           specs: shown.length ? charts : [],
           states: stateLines,
           stats: result.stats,
+          points: result.points,
           bucketSeconds: result.bucketSeconds,
           error: null,
         })
@@ -392,11 +415,19 @@ export function SensorDialog({
               </div>
             ) : null}
             {charts.length ? (
-              <ChartGrid
-                charts={charts}
-                stats={current.stats}
-                className="xl:grid-cols-1"
-              />
+              sensor?.key === "merged|ping" ? (
+                <PingContent
+                  points={current.points}
+                  charts={charts}
+                  stats={current.stats}
+                />
+              ) : (
+                <ChartGrid
+                  charts={charts}
+                  stats={current.stats}
+                  className="xl:grid-cols-1"
+                />
+              )
             ) : !current?.states.length ? (
               <p className="text-sm text-muted-foreground">
                 Tidak ada data untuk sensor ini pada rentang yang dipilih.
@@ -406,5 +437,128 @@ export function SensorDialog({
         )}
       </DialogContent>
     </Dialog>
+  )
+}
+
+function pingLatest(points: Metric[], metric: string): number | null {
+  for (let i = points.length - 1; i >= 0; i--) {
+    if (points[i].metric === metric && Number.isFinite(points[i].value))
+      return points[i].value
+  }
+  return null
+}
+
+function PingContent({
+  points,
+  charts,
+  stats,
+}: {
+  points: Metric[]
+  charts: ChartSpec[]
+  stats: SeriesStat[]
+}) {
+  const rtt =
+    pingLatest(points, "icmp.rtt_avg_ms") ?? pingLatest(points, "icmp.rtt_ms")
+  const min = pingLatest(points, "icmp.rtt_min_ms")
+  const max = pingLatest(points, "icmp.rtt_max_ms")
+  const jitter = pingLatest(points, "icmp.jitter_ms")
+  const loss = pingLatest(points, "icmp.loss_pct")
+
+  // Keep only avg + jitter in the ms chart; min/max/stddev live in the KPI strip
+  // and distribution bar above, not as overlapping lines.
+  const PING_CHART_METRICS = new Set([
+    "icmp.rtt_avg_ms",
+    "icmp.rtt_ms",
+    "icmp.jitter_ms",
+  ])
+  const msChartRaw = charts.find((c) =>
+    c.chart.series.some(
+      (s) => s.metric === "icmp.rtt_avg_ms" || s.metric === "icmp.rtt_ms"
+    )
+  )
+  const msChart = msChartRaw
+    ? {
+        ...msChartRaw,
+        chart: {
+          ...msChartRaw.chart,
+          series: msChartRaw.chart.series.filter((s) =>
+            PING_CHART_METRICS.has(s.metric)
+          ),
+        },
+      }
+    : undefined
+  const pctChart = charts.find((c) =>
+    c.chart.series.some((s) => s.metric === "icmp.loss_pct")
+  )
+
+  return (
+    <div className="space-y-4">
+      {/* KPI strip */}
+      <div className="grid grid-cols-3 divide-x-2 divide-border border-2 border-border">
+        {(
+          [
+            { label: "Latency", value: rtt, unit: "ms" },
+            { label: "Jitter", value: jitter, unit: "ms" },
+            { label: "Packet Loss", value: loss, unit: "%" },
+          ] as const
+        ).map(({ label, value, unit }) => (
+          <div key={label} className="flex flex-col gap-1 px-4 py-3">
+            <span className="font-mono text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
+              {label}
+            </span>
+            <span className="font-mono text-xl font-bold tabular-nums">
+              {value !== null ? formatWithUnit(value, unit) : "—"}
+            </span>
+          </div>
+        ))}
+      </div>
+
+      {/* Latency distribution bar */}
+      {min !== null && max !== null && rtt !== null && (
+        <div className="space-y-2 border-2 border-border px-4 py-3">
+          <p className="font-mono text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
+            Distribusi Latency
+          </p>
+          <div className="relative h-5">
+            <div className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 bg-muted" />
+            {max > min && (
+              <div
+                className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 border-2 border-border bg-primary"
+                style={{
+                  left: `${Math.min(100, Math.max(0, ((rtt - min) / (max - min)) * 100))}%`,
+                }}
+              />
+            )}
+          </div>
+          <div className="flex justify-between font-mono text-xs tabular-nums">
+            <span className="text-muted-foreground">
+              Min {formatWithUnit(min, "ms")}
+            </span>
+            <span className="font-bold">{formatWithUnit(rtt, "ms")}</span>
+            <span className="text-muted-foreground">
+              Max {formatWithUnit(max, "ms")}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* ms chart */}
+      {msChart && (
+        <ChartGrid
+          charts={[msChart]}
+          stats={stats}
+          className="xl:grid-cols-1"
+        />
+      )}
+
+      {/* % chart — separate axis */}
+      {pctChart && (
+        <ChartGrid
+          charts={[pctChart]}
+          stats={stats}
+          className="xl:grid-cols-1"
+        />
+      )}
+    </div>
   )
 }
