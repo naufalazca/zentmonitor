@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -107,6 +108,14 @@ func (s *Server) incidentPDF(w http.ResponseWriter, r *http.Request) {
 		Summary:  report,
 		Actions:  actions,
 		Photos:   photos,
+		Ctx:      r.Context(),
+		vendorName: func(ctx context.Context, id string) (string, error) {
+			v, err := s.Vendors.Get(ctx, id)
+			if err != nil {
+				return "", err
+			}
+			return v.Name, nil
+		},
 	})
 	if err != nil {
 		writeServiceError(w, err)
@@ -145,6 +154,19 @@ type pdfReport struct {
 	Summary  models.TargetAvailability
 	Actions  []models.IncidentAction
 	Photos   map[string][]byte
+	// Ctx bounds helper lookups during render; nil falls back to Background.
+	Ctx context.Context
+	// vendorName resolves the SoF vendor at render time; nil in tests.
+	vendorName func(context.Context, string) (string, error)
+}
+
+// VendorName looks up the incident's SoF vendor. A missing vendor or no
+// resolver degrades to an empty name, never an error page.
+func (rep pdfReport) VendorName(ctx context.Context, id string) (string, error) {
+	if rep.vendorName == nil {
+		return "", nil
+	}
+	return rep.vendorName(ctx, id)
 }
 
 // displayLocation resolves the zone the report should print in. An unknown or
@@ -294,6 +316,28 @@ func buildIncidentPDF(rep pdfReport) ([]byte, error) {
 
 	row("ID Insiden", rep.Incident.ID, "Device", rep.Target.Name)
 	row("Waktu Mulai", formatIDTime(rep.Incident.StartedAt.In(rep.Loc)), "Waktu Selesai", endLabel)
+	// Segment of Fault: rendered only when recorded, so older reports keep
+	// their two-column rhythm.
+	if rep.Incident.SoF != nil && *rep.Incident.SoF != "" {
+		sofLabel := map[string]string{
+			"kita":      "Kita",
+			"vendor":    "Vendor",
+			"pelanggan": "Pelanggan",
+		}[*rep.Incident.SoF]
+		if sofLabel == "" {
+			sofLabel = *rep.Incident.SoF
+		}
+		if *rep.Incident.SoF == "vendor" && rep.Incident.VendorID != nil {
+			ctx := rep.Ctx
+			if ctx == nil {
+				ctx = context.Background()
+			}
+			if v, err := rep.VendorName(ctx, *rep.Incident.VendorID); err == nil && v != "" {
+				sofLabel += " - " + v
+			}
+		}
+		row("Segment of Fault", sofLabel, "", "")
+	}
 	pdf.SetDrawColor(faintR, faintG, faintB)
 	pdf.Line(left, yy, right, yy)
 	yy += 6

@@ -15,6 +15,8 @@ type incidentRequest struct {
 	StartedAt time.Time  `json:"started_at"`
 	EndedAt   *time.Time `json:"ended_at"`
 	RFO       string     `json:"rfo"`
+	SoF       string     `json:"sof"`
+	VendorID  *string    `json:"vendor_id"`
 }
 
 func (s *Server) listIncidents(w http.ResponseWriter, r *http.Request) {
@@ -42,6 +44,8 @@ func (s *Server) createIncident(w http.ResponseWriter, r *http.Request) {
 		StartedAt: req.StartedAt,
 		EndedAt:   req.EndedAt,
 		RFO:       req.RFO,
+		SoF:       req.SoF,
+		VendorID:  req.VendorID,
 		UserID:    callerID(r),
 	}
 	created, err := s.Incidents.Create(r.Context(), in, corporateScope(r))
@@ -67,6 +71,8 @@ func (s *Server) updateIncident(w http.ResponseWriter, r *http.Request) {
 		StartedAt: req.StartedAt,
 		EndedAt:   req.EndedAt,
 		RFO:       req.RFO,
+		SoF:       req.SoF,
+		VendorID:  req.VendorID,
 		UserID:    callerID(r),
 	}
 	updated, err := s.Incidents.Update(r.Context(), id, in, corporateScope(r))

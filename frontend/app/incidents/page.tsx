@@ -132,6 +132,8 @@ function IncidentsContent() {
         started_at: incident.started_at,
         ended_at: new Date().toISOString(),
         rfo: incident.rfo,
+        sof: incident.sof,
+        vendor_id: incident.vendor_id,
       })
       await load()
     } catch (caught) {

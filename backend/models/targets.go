@@ -14,7 +14,7 @@ var ErrNotFound = errors.New("not found")
 // 400 instead of surfacing the ::uuid cast failure as a 500.
 var ErrInvalidTargetID = errors.New("invalid target_id")
 
-const targetCols = `id, name, kind, config, interval_seconds, timeout_seconds, enabled, corporate_id, created_at, ip_asn, as_name, as_domain, country_code, country`
+const targetCols = `id, name, kind, config, interval_seconds, timeout_seconds, enabled, corporate_id, created_at, ip_asn, as_name, as_domain, country_code, country, vendor_id, circuit_id`
 
 // targetColsWithCredential joins the credential host so script targets can show
 // which OLT they poll. Every column is qualified with t. — both tables share
@@ -61,11 +61,11 @@ func (s *DB) GetTarget(ctx context.Context, id string) (Target, error) {
 
 func (s *DB) CreateTarget(ctx context.Context, t Target) (Target, error) {
 	row := s.pool.QueryRow(ctx, `
-		INSERT INTO targets (name, kind, config, interval_seconds, timeout_seconds, enabled, corporate_id, ip_asn, as_name, as_domain, country_code, country)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+		INSERT INTO targets (name, kind, config, interval_seconds, timeout_seconds, enabled, corporate_id, ip_asn, as_name, as_domain, country_code, country, vendor_id, circuit_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 		RETURNING `+targetCols+`, (SELECT c.host FROM olt_credentials c WHERE c.id::text = targets.config->>'credential_id')`,
 		t.Name, t.Kind, []byte(t.Config), t.IntervalSeconds, t.TimeoutSeconds, t.Enabled, t.CorporateID,
-		t.IPASN, t.ASName, t.ASDomain, t.CountryCode, t.Country)
+		t.IPASN, t.ASName, t.ASDomain, t.CountryCode, t.Country, t.VendorID, t.CircuitID)
 	return scanTarget(row)
 }
 
@@ -73,11 +73,11 @@ func (s *DB) UpdateTarget(ctx context.Context, t Target) (Target, error) {
 	row := s.pool.QueryRow(ctx, `
 		UPDATE targets
 		SET name=$1, kind=$2, config=$3, interval_seconds=$4, timeout_seconds=$5, enabled=$6, corporate_id=$7,
-		    ip_asn=$8, as_name=$9, as_domain=$10, country_code=$11, country=$12
-		WHERE id=$13
+		    ip_asn=$8, as_name=$9, as_domain=$10, country_code=$11, country=$12, vendor_id=$13, circuit_id=$14
+		WHERE id=$15
 		RETURNING `+targetCols+`, (SELECT c.host FROM olt_credentials c WHERE c.id::text = targets.config->>'credential_id')`,
 		t.Name, t.Kind, []byte(t.Config), t.IntervalSeconds, t.TimeoutSeconds, t.Enabled, t.CorporateID,
-		t.IPASN, t.ASName, t.ASDomain, t.CountryCode, t.Country, t.ID)
+		t.IPASN, t.ASName, t.ASDomain, t.CountryCode, t.Country, t.VendorID, t.CircuitID, t.ID)
 	out, err := scanTarget(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return out, ErrNotFound
@@ -109,7 +109,7 @@ func scanTarget(row pgx.Row) (Target, error) {
 	var cfg []byte
 	var credHost *string
 	err := row.Scan(&t.ID, &t.Name, &t.Kind, &cfg, &t.IntervalSeconds, &t.TimeoutSeconds, &t.Enabled, &t.CorporateID, &t.CreatedAt,
-		&t.IPASN, &t.ASName, &t.ASDomain, &t.CountryCode, &t.Country, &credHost)
+		&t.IPASN, &t.ASName, &t.ASDomain, &t.CountryCode, &t.Country, &t.VendorID, &t.CircuitID, &credHost)
 	if credHost != nil {
 		t.CredentialHost = *credHost
 	}
@@ -124,7 +124,7 @@ func scanTargets(rows pgx.Rows) ([]Target, error) {
 		var cfg []byte
 		var credHost *string
 		if err := rows.Scan(&t.ID, &t.Name, &t.Kind, &cfg, &t.IntervalSeconds, &t.TimeoutSeconds, &t.Enabled, &t.CorporateID, &t.CreatedAt,
-			&t.IPASN, &t.ASName, &t.ASDomain, &t.CountryCode, &t.Country, &credHost); err != nil {
+			&t.IPASN, &t.ASName, &t.ASDomain, &t.CountryCode, &t.Country, &t.VendorID, &t.CircuitID, &credHost); err != nil {
 			return nil, err
 		}
 		if credHost != nil {

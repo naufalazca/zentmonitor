@@ -28,11 +28,13 @@ import {
   discoverDevice,
   fetchCorporates,
   fetchCredentials,
+  fetchVendors,
   type Corporate,
   type Device,
   type DeviceInput,
   type OLTCredential,
   type TargetConfig,
+  type Vendor,
   updateDevice,
 } from "@/lib/api"
 
@@ -71,6 +73,8 @@ function initialForm(device: Device | null): FormState {
     timeout_seconds: device?.timeout_seconds ?? 10,
     enabled: device?.enabled ?? true,
     corporate_id: device?.corporate_id ?? "",
+    vendor_id: device?.vendor_id ?? "",
+    circuit_id: device?.circuit_id ?? "",
   }
 }
 
@@ -107,6 +111,7 @@ export function DeviceFormDialog({
   const [warning, setWarning] = useState("")
   const [credentials, setCredentials] = useState<OLTCredential[]>([])
   const [corporates, setCorporates] = useState<Corporate[]>([])
+  const [vendors, setVendors] = useState<Vendor[]>([])
 
   useEffect(() => {
     if (!open) return
@@ -147,6 +152,13 @@ export function DeviceFormDialog({
       .catch(() => {
         if (active) setCorporates([])
       })
+    fetchVendors()
+      .then((list) => {
+        if (active) setVendors(list)
+      })
+      .catch(() => {
+        if (active) setVendors([])
+      })
     return () => {
       active = false
     }
@@ -164,6 +176,14 @@ export function DeviceFormDialog({
       ...Object.fromEntries(corporates.map((item) => [item.id, item.name])),
     }),
     [corporates]
+  )
+
+  const vendorItems = useMemo(
+    () => ({
+      [NONE]: "Tanpa vendor",
+      ...Object.fromEntries(vendors.map((item) => [item.id, item.name])),
+    }),
+    [vendors]
   )
 
   const credentialItems = useMemo(
@@ -446,6 +466,48 @@ export function DeviceFormDialog({
                 Client hanya melihat device milik korporatnya.
               </p>
             </div>
+            <div className="grid gap-2">
+              <Label>Vendor</Label>
+              <Select
+                items={vendorItems}
+                value={form.vendor_id || NONE}
+                onValueChange={(value) => {
+                  const id = value && value !== NONE ? value : ""
+                  setForm({ ...form, vendor_id: id })
+                }}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE}>Tanpa vendor</SelectItem>
+                  {vendors.map((item) => (
+                    <SelectItem key={item.id} value={item.id}>
+                      {item.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                Kosongkan bila device tidak melewati link vendor.
+              </p>
+            </div>
+            {form.vendor_id ? (
+              <div className="grid gap-2">
+                <Label htmlFor="device-circuit">CID (Circuit ID)</Label>
+                <Input
+                  id="device-circuit"
+                  placeholder="mis. SPD-0123456"
+                  value={form.circuit_id ?? ""}
+                  onChange={(event) =>
+                    setForm({ ...form, circuit_id: event.target.value })
+                  }
+                />
+                <p className="text-xs text-muted-foreground">
+                  Nomor sirkuit dari vendor untuk link device ini.
+                </p>
+              </div>
+            ) : null}
           </section>
           <section className="grid gap-4">
             <SectionLabel>Pemantauan</SectionLabel>

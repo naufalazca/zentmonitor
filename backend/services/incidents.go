@@ -92,5 +92,27 @@ func normalizeIncident(in models.IncidentInput, requiresTarget bool) (models.Inc
 		}
 		in.EndedAt = &end
 	}
+	// Segment of Fault: optional, but a chosen vendor only makes sense when
+	// the faulted segment is the vendor's.
+	in.SoF = strings.TrimSpace(in.SoF)
+	if in.SoF != "" {
+		if !validSoF[in.SoF] {
+			return in, &ValidationError{"sof must be kita, vendor or pelanggan"}
+		}
+		if in.SoF == "vendor" && (in.VendorID == nil || strings.TrimSpace(*in.VendorID) == "") {
+			return in, &ValidationError{"vendor_id required when sof is vendor"}
+		}
+	}
+	if in.VendorID != nil {
+		trimmed := strings.TrimSpace(*in.VendorID)
+		if trimmed == "" {
+			in.VendorID = nil
+		} else {
+			in.VendorID = &trimmed
+		}
+	}
 	return in, nil
 }
+
+// validSoF lists the selectable fault segments.
+var validSoF = map[string]bool{"kita": true, "vendor": true, "pelanggan": true}

@@ -109,6 +109,7 @@ func run() error {
 			Incidents:    services.NewIncidentService(st),
 			Discovery:    services.NewDiscoveryService(),
 			Credentials:  services.NewOLTCredentialService(st),
+			Vendors:      services.NewVendorService(st),
 			PageLayout:   services.NewPageLayoutService(st),
 			Auth:         services.NewAuthService(st, jwtSecret),
 			Users:        users,

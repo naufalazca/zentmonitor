@@ -36,7 +36,11 @@ type Target struct {
 	TimeoutSeconds  int             `json:"timeout_seconds"`
 	Enabled         bool            `json:"enabled"`
 	CorporateID     *string         `json:"corporate_id"`
-	CreatedAt       time.Time       `json:"created_at"`
+	// VendorID is the vendor whose link carries this device; nil when none.
+	VendorID *string `json:"vendor_id"`
+	// CircuitID is the vendor's circuit number (CID) for this device's link.
+	CircuitID *string   `json:"circuit_id"`
+	CreatedAt time.Time `json:"created_at"`
 	GeoFields
 	// CredentialHost is the olt_credentials.host of the credential a script
 	// target references. Resolved by the read-time join, never stored; empty

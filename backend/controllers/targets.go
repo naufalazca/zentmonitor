@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -19,9 +20,32 @@ type targetRequest struct {
 	TimeoutSeconds  int             `json:"timeout_seconds"`
 	Enabled         *bool           `json:"enabled"`
 	CorporateID     *string         `json:"corporate_id"`
+	VendorID        *string         `json:"vendor_id"`
+	CircuitID       *string         `json:"circuit_id"`
 	// ConfirmRemovedInterfaces lets a client acknowledge that shrinking the
 	// SNMP interface allowlist deletes the removed interfaces' metrics.
 	ConfirmRemovedInterfaces []string `json:"confirm_removed_interfaces"`
+}
+
+// normalizeID trims an optional id. nil means the field was omitted
+// ("unchanged"); an explicit empty string is preserved so the service can
+// clear the stored value.
+func normalizeID(id *string) *string {
+	if id == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*id)
+	return &trimmed
+}
+
+// normalizeText trims an optional free-text field; nil stays "unchanged" and
+// an explicit empty string is preserved so the service can clear it.
+func normalizeText(s *string) *string {
+	if s == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*s)
+	return &trimmed
 }
 
 func (req targetRequest) toTarget() models.Target {
@@ -33,6 +57,8 @@ func (req targetRequest) toTarget() models.Target {
 		TimeoutSeconds:  req.TimeoutSeconds,
 		Enabled:         true,
 		CorporateID:     req.CorporateID,
+		VendorID:        normalizeID(req.VendorID),
+		CircuitID:       normalizeText(req.CircuitID),
 	}
 	if req.Enabled != nil {
 		t.Enabled = *req.Enabled

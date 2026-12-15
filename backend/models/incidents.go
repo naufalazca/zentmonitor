@@ -17,6 +17,13 @@ type Incident struct {
 	StartedAt time.Time  `json:"started_at"`
 	EndedAt   *time.Time `json:"ended_at"`
 	RFO       string     `json:"rfo"`
+	// SoF is the Segment of Fault: which party owned the faulted segment.
+	// Nil on incidents recorded before the field existed.
+	SoF *string `json:"sof"`
+	// VendorID snapshots the vendor at fault when SoF is "vendor". Stored on
+	// the incident, not joined from the target, because the target's vendor
+	// may change after the fact.
+	VendorID  *string    `json:"vendor_id"`
 	CreatedBy *string    `json:"created_by"`
 	UpdatedBy *string    `json:"updated_by"`
 	CreatedAt time.Time  `json:"created_at"`
@@ -30,10 +37,12 @@ type IncidentInput struct {
 	StartedAt time.Time
 	EndedAt   *time.Time
 	RFO       string
+	SoF       string
+	VendorID  *string
 	UserID    *string
 }
 
-const incidentCols = `id, target_id, started_at, ended_at, rfo, created_by, updated_by, created_at, updated_at`
+const incidentCols = `id, target_id, started_at, ended_at, rfo, sof, vendor_id, created_by, updated_by, created_at, updated_at`
 
 // ListIncidents returns incidents overlapping [from,to). Overlap matches the
 // plan's definition: started_at < to AND (ended_at IS NULL OR ended_at > from),
@@ -88,10 +97,10 @@ func (s *DB) GetIncident(ctx context.Context, id string) (Incident, error) {
 
 func (s *DB) CreateIncident(ctx context.Context, in IncidentInput) (Incident, error) {
 	row := s.pool.QueryRow(ctx, `
-		INSERT INTO incidents (target_id, started_at, ended_at, rfo, created_by, updated_by)
-		VALUES ($1, $2, $3, $4, $5, $5)
+		INSERT INTO incidents (target_id, started_at, ended_at, rfo, sof, vendor_id, created_by, updated_by)
+		VALUES ($1, $2, $3, $4, NULLIF($5, ''), $6, $7, $7)
 		RETURNING `+incidentCols,
-		in.TargetID, in.StartedAt, in.EndedAt, in.RFO, in.UserID)
+		in.TargetID, in.StartedAt, in.EndedAt, in.RFO, in.SoF, in.VendorID, in.UserID)
 	inc, err := scanIncident(row)
 	if asForeignKeyViolation(err) {
 		return Incident{}, ErrNotFound
@@ -105,11 +114,11 @@ func (s *DB) CreateIncident(ctx context.Context, in IncidentInput) (Incident, er
 func (s *DB) UpdateIncident(ctx context.Context, id string, in IncidentInput, corporateID string) (Incident, error) {
 	query := `
 		UPDATE incidents
-		SET started_at = $1, ended_at = $2, rfo = $3, updated_by = $4, updated_at = now()
-		WHERE id = $5`
-	args := []any{in.StartedAt, in.EndedAt, in.RFO, in.UserID, id}
+		SET started_at = $1, ended_at = $2, rfo = $3, sof = NULLIF($4, ''), vendor_id = $5, updated_by = $6, updated_at = now()
+		WHERE id = $7`
+	args := []any{in.StartedAt, in.EndedAt, in.RFO, in.SoF, in.VendorID, in.UserID, id}
 	if corporateID != "" {
-		query += ` AND target_id IN (SELECT id FROM targets WHERE corporate_id = $6::uuid)`
+		query += ` AND target_id IN (SELECT id FROM targets WHERE corporate_id = $8::uuid)`
 		args = append(args, corporateID)
 	}
 	query += ` RETURNING ` + incidentCols
@@ -124,6 +133,6 @@ func (s *DB) UpdateIncident(ctx context.Context, id string, in IncidentInput, co
 func scanIncident(row pgx.Row) (Incident, error) {
 	var inc Incident
 	err := row.Scan(&inc.ID, &inc.TargetID, &inc.StartedAt, &inc.EndedAt, &inc.RFO,
-		&inc.CreatedBy, &inc.UpdatedBy, &inc.CreatedAt, &inc.UpdatedAt)
+		&inc.SoF, &inc.VendorID, &inc.CreatedBy, &inc.UpdatedBy, &inc.CreatedAt, &inc.UpdatedAt)
 	return inc, err
 }

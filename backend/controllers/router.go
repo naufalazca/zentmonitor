@@ -23,6 +23,7 @@ type Server struct {
 	Incidents   *services.IncidentService
 	Discovery   *services.DiscoveryService
 	Credentials *services.OLTCredentialService
+	Vendors     *services.VendorService
 	PageLayout  *services.PageLayoutService
 	Auth        *services.AuthService
 	Users       *services.UserService
@@ -100,6 +101,16 @@ func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 						r.Get("/", s.getOLTCredential)
 						r.Put("/", s.updateOLTCredential)
 						r.With(RequireRole(models.RoleSuperadmin)).Delete("/", s.deleteOLTCredential)
+					})
+				})
+
+				r.Route("/vendors", func(r chi.Router) {
+					r.Use(RequireRole(models.RoleSuperadmin, models.RoleManager))
+					r.Get("/", s.listVendors)
+					r.Post("/", s.createVendor)
+					r.Route("/{id}", func(r chi.Router) {
+						r.Put("/", s.updateVendor)
+						r.With(RequireRole(models.RoleSuperadmin)).Delete("/", s.deleteVendor)
 					})
 				})
 

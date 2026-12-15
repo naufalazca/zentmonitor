@@ -64,6 +64,8 @@ func (s *TargetService) Get(ctx context.Context, id string) (models.Target, erro
 
 func (s *TargetService) Create(ctx context.Context, t models.Target) (models.Target, error) {
 	t.CorporateID = normalizeCorporate(t.CorporateID)
+	t.VendorID = emptyToNil(t.VendorID)
+	t.CircuitID = emptyToNil(t.CircuitID)
 	if err := normalizeTarget(&t); err != nil {
 		return models.Target{}, err
 	}
@@ -94,6 +96,18 @@ func (s *TargetService) Update(ctx context.Context, t models.Target, confirm []s
 	// PUT would silently move the device out of its corporate.
 	if t.CorporateID == nil {
 		t.CorporateID = existing.CorporateID
+	}
+	// Same convention for vendor/circuit: nil keeps the stored value, an
+	// explicit empty string clears it (NULL).
+	if t.VendorID == nil {
+		t.VendorID = existing.VendorID
+	} else {
+		t.VendorID = emptyToNil(t.VendorID)
+	}
+	if t.CircuitID == nil {
+		t.CircuitID = existing.CircuitID
+	} else {
+		t.CircuitID = emptyToNil(t.CircuitID)
 	}
 	t.CorporateID = normalizeCorporate(t.CorporateID)
 	if err := normalizeTarget(&t); err != nil {
@@ -256,6 +270,19 @@ func normalizeCorporate(id *string) *string {
 		return nil
 	}
 	trimmed := strings.TrimSpace(*id)
+	if trimmed == "" {
+		return nil
+	}
+	return &trimmed
+}
+
+// emptyToNil trims an optional string and turns an explicit empty one into
+// NULL, so clearing a field persists as NULL.
+func emptyToNil(s *string) *string {
+	if s == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*s)
 	if trimmed == "" {
 		return nil
 	}

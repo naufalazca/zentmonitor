@@ -11,6 +11,7 @@ import {
   PanelLeftOpen,
   SlidersHorizontal,
   TriangleAlert,
+  Truck,
   Users,
   X,
 } from "lucide-react"
@@ -202,6 +203,17 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
           >
             <TriangleAlert aria-hidden="true" className="size-4" />
             Log Masalah
+          </Link>
+        ) : null}
+        {canManageIncidents ? (
+          <Link
+            aria-current={pathname === "/vendors" ? "page" : undefined}
+            className={itemBase}
+            href="/vendors"
+            onClick={onNavigate}
+          >
+            <Truck aria-hidden="true" className="size-4" />
+            Vendor
           </Link>
         ) : null}
         <SoonItem

@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 
 import { ActionList } from "@/components/incidents/action-list"
 import { Button } from "@/components/ui/button"
@@ -14,9 +14,11 @@ import {
 } from "@/components/ui/select"
 import {
   createIncident,
+  fetchVendors,
   updateIncident,
   type Device,
   type Incident,
+  type Vendor,
 } from "@/lib/api"
 
 // toLocalInput converts a UTC ISO timestamp to a datetime-local value in the
@@ -39,6 +41,20 @@ function fromLocalInput(value: string): string {
 
 export type PreFill = { startedAt: string; endedAt: string }
 
+const NONE = "__none__"
+
+const sofItems = {
+  [NONE]: "Belum diketahui",
+  kita: "Kita",
+  vendor: "Vendor",
+  pelanggan: "Pelanggan",
+}
+
+const vendorItems = (vendors: Vendor[]) => ({
+  [NONE]: "Pilih vendor…",
+  ...Object.fromEntries(vendors.map((item) => [item.id, item.name])),
+})
+
 type Draft = {
   // Existing incident id, or null when creating a new one.
   id: string | null
@@ -46,6 +62,9 @@ type Draft = {
   startedAt: string
   endedAt: string
   rfo: string
+  // Segment of Fault: "" (belum diketahui), "kita", "vendor", "pelanggan".
+  sof: string
+  vendorId: string
 }
 
 function emptyDraft(targetId: string, preFill?: PreFill): Draft {
@@ -55,6 +74,8 @@ function emptyDraft(targetId: string, preFill?: PreFill): Draft {
     startedAt: preFill?.startedAt ?? nowLocalInput(),
     endedAt: preFill?.endedAt ?? "",
     rfo: "",
+    sof: "",
+    vendorId: "",
   }
 }
 
@@ -65,6 +86,8 @@ function draftFromIncident(incident: Incident): Draft {
     startedAt: toLocalInput(incident.started_at),
     endedAt: incident.ended_at ? toLocalInput(incident.ended_at) : "",
     rfo: incident.rfo,
+    sof: incident.sof ?? "",
+    vendorId: incident.vendor_id ?? "",
   }
 }
 
@@ -92,6 +115,21 @@ export function IncidentForm({
   )
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
+  const [vendors, setVendors] = useState<Vendor[]>([])
+
+  useEffect(() => {
+    let active = true
+    fetchVendors()
+      .then((list) => {
+        if (active) setVendors(list)
+      })
+      .catch(() => {
+        if (active) setVendors([])
+      })
+    return () => {
+      active = false
+    }
+  }, [])
 
   const save = async () => {
     if (!draft.targetId) {
@@ -114,6 +152,8 @@ export function IncidentForm({
         started_at: fromLocalInput(draft.startedAt),
         ended_at: draft.endedAt ? fromLocalInput(draft.endedAt) : null,
         rfo: draft.rfo.trim(),
+        sof: draft.sof || null,
+        vendor_id: draft.sof === "vendor" && draft.vendorId ? draft.vendorId : null,
       }
       const saved = draft.id
         ? await updateIncident(draft.id, input)
@@ -182,6 +222,56 @@ export function IncidentForm({
           }
         />
       </label>
+      <label className="block text-[11px] text-muted-foreground">
+        Segment of Fault
+        <Select
+          items={sofItems}
+          value={draft.sof || NONE}
+          onValueChange={(value) => {
+            const sof = value && value !== NONE ? value : ""
+            setDraft({
+              ...draft,
+              sof,
+              // Drop the vendor when the fault is not on a vendor segment.
+              vendorId: sof === "vendor" ? draft.vendorId : "",
+            })
+          }}
+        >
+          <SelectTrigger className="mt-1 w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NONE}>Belum diketahui</SelectItem>
+            <SelectItem value="kita">Kita</SelectItem>
+            <SelectItem value="vendor">Vendor</SelectItem>
+            <SelectItem value="pelanggan">Pelanggan</SelectItem>
+          </SelectContent>
+        </Select>
+      </label>
+      {draft.sof === "vendor" ? (
+        <label className="block text-[11px] text-muted-foreground">
+          Vendor
+          <Select
+            items={vendorItems(vendors)}
+            value={draft.vendorId || NONE}
+            onValueChange={(value) => {
+              if (value) setDraft({ ...draft, vendorId: value === NONE ? "" : value })
+            }}
+          >
+            <SelectTrigger className="mt-1 w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NONE}>Pilih vendor…</SelectItem>
+              {vendors.map((item) => (
+                <SelectItem key={item.id} value={item.id}>
+                  {item.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </label>
+      ) : null}
       <label className="block text-[11px] text-muted-foreground">
         RFO
         <textarea
