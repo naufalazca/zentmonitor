@@ -18,6 +18,16 @@ import (
 // 00025) and models.PollIntervalSeconds: five minutes for every device.
 const defaultIntervalSeconds = models.PollIntervalSeconds
 
+// Retry schedule for a failed poll inside the same interval window. With the
+// default 10s timeout, retries land around minute 1, 2 and 3 of a 5-minute
+// slot, so a brief outage does not leave an empty bucket. Never start a retry
+// within retryMargin of the next regular slot.
+const (
+	maxPollRetries = 3
+	retryDelay     = time.Minute
+	retryMargin    = 5 * time.Second
+)
+
 // Store is the slice of persistence the engine needs.
 type Store interface {
 	ListTargets(ctx context.Context) ([]models.Target, error)
@@ -96,14 +106,31 @@ func (p *Poller) Run(ctx context.Context) error {
 	}
 	p.trackInterval(tmap)
 
-	jobs := make(chan models.Target, p.workers*2)
+	retryAt := make(map[string]time.Time)
+	retries := make(map[string]int)
+	type pollJob struct {
+		target  models.Target
+		attempt int
+	}
+	type pollResult struct {
+		id      string
+		attempt int
+		ok      bool
+	}
+	jobs := make(chan pollJob, p.workers*2)
+	results := make(chan pollResult, p.workers)
 	var wg sync.WaitGroup
 	for i := 0; i < p.workers; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			for t := range jobs {
-				p.pollOne(ctx, t)
+			for job := range jobs {
+				ok := p.pollOne(ctx, job.target)
+				select {
+				case results <- pollResult{id: job.target.ID, attempt: job.attempt, ok: ok}:
+				case <-ctx.Done():
+					return
+				}
 			}
 		}()
 	}
@@ -123,12 +150,34 @@ func (p *Poller) Run(ctx context.Context) error {
 			if err := p.reload(ctx, tmap, next); err != nil {
 				p.log.Error("poller reload failed", "err", err)
 			}
+			for id := range retryAt {
+				if _, ok := tmap[id]; !ok {
+					delete(retryAt, id)
+					delete(retries, id)
+				}
+			}
+		case res := <-results:
+			if res.ok {
+				delete(retryAt, res.id)
+				delete(retries, res.id)
+				continue
+			}
+			if _, ok := tmap[res.id]; !ok {
+				delete(retryAt, res.id)
+				delete(retries, res.id)
+				continue
+			}
+			if when, retry := retryBackoff(res.attempt, time.Now(), next[res.id]); retry {
+				retryAt[res.id] = when
+				retries[res.id] = res.attempt + 1
+				p.log.Info("scheduling poll retry", "target", res.id, "attempt", res.attempt+1, "at", when.Format(time.RFC3339))
+			} else {
+				delete(retryAt, res.id)
+				delete(retries, res.id)
+			}
 		case <-ticker.C:
 			tickNow := time.Now()
 			for id, t := range tmap {
-				if next[id].After(tickNow) {
-					continue
-				}
 				p.mu.Lock()
 				busy := p.inFlight[id]
 				p.mu.Unlock()
@@ -139,18 +188,56 @@ func (p *Poller) Run(ctx context.Context) error {
 					// the target is retried on the next 1s tick.
 					continue
 				}
+				if when, ok := retryAt[id]; ok && !when.After(tickNow) && when.Before(next[id]) {
+					delete(retryAt, id)
+					attempt := retries[id]
+					p.mu.Lock()
+					p.inFlight[id] = true
+					p.mu.Unlock()
+					retryTarget := t
+					// Keep the retry inside the slot: never let it run past
+					// the next regular poll.
+					if remain := int(time.Until(next[id]).Seconds()) - int(retryMargin.Seconds()); remain >= 5 && retryTarget.TimeoutSeconds > remain {
+						retryTarget.TimeoutSeconds = remain
+					}
+					select {
+					case jobs <- pollJob{target: retryTarget, attempt: attempt}:
+					case <-ctx.Done():
+						return ctx.Err()
+					}
+					continue
+				}
+				if next[id].After(tickNow) {
+					continue
+				}
+				delete(retryAt, id)
+				delete(retries, id)
 				next[id] = tickNow.Add(time.Duration(t.IntervalSeconds) * time.Second)
 				p.mu.Lock()
 				p.inFlight[id] = true
 				p.mu.Unlock()
 				select {
-				case jobs <- t:
+				case jobs <- pollJob{target: t, attempt: 0}:
 				case <-ctx.Done():
 					return ctx.Err()
 				}
 			}
 		}
 	}
+}
+
+// retryBackoff reports when a failed poll (attempt 0 = regular slot) should be
+// retried, or false when the retry budget is spent or the next regular slot
+// is too close to finish the retry cleanly.
+func retryBackoff(attempt int, now, regularAt time.Time) (time.Time, bool) {
+	if attempt >= maxPollRetries {
+		return time.Time{}, false
+	}
+	when := now.Add(retryDelay)
+	if !when.Before(regularAt.Add(-retryMargin)) {
+		return time.Time{}, false
+	}
+	return when, true
 }
 
 func (p *Poller) reload(ctx context.Context, tmap map[string]models.Target, next map[string]time.Time) error {
@@ -227,7 +314,7 @@ func octetRate(previous metricSample, exists bool, raw float64, ts time.Time) (f
 	return (raw - previous.value) / seconds * 8, true
 }
 
-func (p *Poller) pollOne(ctx context.Context, t models.Target) {
+func (p *Poller) pollOne(ctx context.Context, t models.Target) bool {
 	defer func() {
 		p.mu.Lock()
 		delete(p.inFlight, t.ID)
@@ -239,7 +326,7 @@ func (p *Poller) pollOne(ctx context.Context, t models.Target) {
 	if !ok {
 		p.log.Warn("no collector for kind", "kind", t.Kind, "target", t.ID)
 		rep.report(ctx, "no_collector", "error", "Tidak ada collector untuk kind "+string(t.Kind), "")
-		return
+		return false
 	}
 	cctx, cancel := context.WithTimeout(ctx, time.Duration(t.TimeoutSeconds)*time.Second)
 	defer cancel()
@@ -253,7 +340,7 @@ func (p *Poller) pollOne(ctx context.Context, t models.Target) {
 		if ctx.Err() != nil {
 			// Shutdown artefact: the process is exiting, so the walk was
 			// cancelled mid-flight. Not a device problem; do not alarm.
-			return
+			return false
 		}
 		p.log.Warn("poll failed", "target", t.ID, "kind", t.Kind, "err", err)
 		// The collector may have reported a more specific kind (icmp_failed)
@@ -261,7 +348,7 @@ func (p *Poller) pollOne(ctx context.Context, t models.Target) {
 		if !rep.failed("icmp_failed") && !rep.failed("enrich_failed") {
 			rep.report(ctx, "poll_failed", "error", "Polling gagal: "+err.Error(), err.Error())
 		}
-		return
+		return false
 	}
 	now := start
 	rates := ms[:0]
@@ -301,16 +388,17 @@ func (p *Poller) pollOne(ctx context.Context, t models.Target) {
 			// Shutdown artefact: parent ctx died with the process, the insert
 			// was cancelled, not failed. Reporting it would fake a critical
 			// problem on every deploy.
-			return
+			return false
 		}
 		p.log.Warn("insert metrics failed", "target", t.ID, "err", err)
 		rep.report(ctx, "store_failed", "critical", "Gagal menyimpan metrik: "+err.Error(), err.Error())
-		return
+		return false
 	}
 	if rep.clean() {
 		rep.resolved(ctx)
 	}
 	p.lastPollUnix.Store(time.Now().UnixNano())
+	return true
 }
 
 // trackInterval records the fastest active target interval so health can judge

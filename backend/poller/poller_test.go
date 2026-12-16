@@ -92,3 +92,25 @@ func TestTargetInterfaceAllowlist(t *testing.T) {
 		t.Fatalf("non-snmp targets have no interface allowlist, got %v", sel)
 	}
 }
+
+func TestRetryBackoff(t *testing.T) {
+	now := time.Unix(1000, 0)
+	regular := now.Add(5 * time.Minute)
+
+	// Failures in minute 0, 1 and 2 schedule retries a minute later.
+	for attempt, offset := range map[int]time.Duration{0: time.Minute, 1: time.Minute, 2: time.Minute} {
+		got, ok := retryBackoff(attempt, now, regular)
+		if !ok || !got.Equal(now.Add(offset)) {
+			t.Fatalf("attempt %d: got (%v,%v), want retry at +%v", attempt, got, ok, offset)
+		}
+	}
+	// Budget exhausted after maxPollRetries.
+	if _, ok := retryBackoff(maxPollRetries, now, regular); ok {
+		t.Fatal("exhausted retry budget must not schedule another retry")
+	}
+	// Too close to the next regular slot.
+	late := regular.Add(-retryMargin - time.Second)
+	if _, ok := retryBackoff(0, late, regular); ok {
+		t.Fatal("retry that cannot finish before the next slot must be skipped")
+	}
+}
