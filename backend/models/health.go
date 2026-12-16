@@ -5,10 +5,10 @@ import (
 	"time"
 )
 
-// insertWindow is the sample window for the insert rate, in seconds. One minute
-// matches the slowest default poll interval so a healthy system always has rows
-// in it.
-const insertWindow = 60
+// insertWindow is the sample window for the insert rate, in seconds. It covers
+// a full poll interval: at 300s polls a 60s window is empty 4 minutes out of 5,
+// so the rate (and the "Tambah / hari" card derived from it) read 0.
+const insertWindow = PollIntervalSeconds
 
 type DBStats struct {
 	Rows           int64   `json:"rows"`
