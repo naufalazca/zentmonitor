@@ -53,6 +53,19 @@ are rate-limited per client IP: 3 failures → 5 min ban, then 15 min, then
 
 Source of truth: `backend/controllers/router.go` (`NewRouter`).
 
+## Target cadence and timeout
+
+`interval_seconds` is fixed at `300` for every kind (`models.PollIntervalSeconds`);
+a value sent in a create/update body is overwritten, not validated. Script targets
+are clamped the same way.
+
+`timeout_seconds` is the per-poll SNMP/ICMP deadline. Sending 0 or omitting it
+yields the default **20 s** (`models.PollTimeoutSeconds`, migration 00027). 20 s
+leaves room inside the 300 s slot for the three in-interval retries (1 minute
+apart, `retryMargin` 5 s before the next regular tick). Raise it per target (e.g.
+`300` for OLT script scrapes) when a device's walk is genuinely slow; keep it well
+below 300 for icmp/snmp, otherwise a retry cannot be scheduled.
+
 ## Metric labels
 
 Every point returned by `/api/metrics` and `/api/metrics/latest` carries
@@ -80,14 +93,14 @@ Create an ICMP target.
 curl -H "Authorization: Bearer $TOKEN" -X POST localhost:8080/api/targets \
   -H 'Content-Type: application/json' -d '{
   "name":"loopback","kind":"icmp","config":{"host":"127.0.0.1","count":4},
-  "interval_seconds":300,"timeout_seconds":5
+  "interval_seconds":300,"timeout_seconds":20
 }'
 ```
 
 Script target (uses `scripts/example_metric.py`):
 
 ```json
-{"name":"example","kind":"script","config":{"path":"scripts/example_metric.py"},"interval_seconds":10}
+{"name":"example","kind":"script","config":{"path":"scripts/example_metric.py"},"interval_seconds":300,"timeout_seconds":20}
 ```
 
 SNMP target (v2c, generic OIDs):
@@ -120,6 +133,6 @@ curl -H "Authorization: Bearer $TOKEN" -X POST localhost:8080/api/targets \
   -H 'Content-Type: application/json' -d '{
   "name":"OLT-CDATA","kind":"script",
   "config":{"path":"/scripts/olt_cdata/cdata.py","credential_id":"<uuid>"},
-  "interval_seconds":360,"timeout_seconds":300
+  "interval_seconds":300,"timeout_seconds":300
 }'
 ```
