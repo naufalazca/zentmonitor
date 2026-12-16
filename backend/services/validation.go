@@ -103,7 +103,7 @@ func normalizeTarget(t *models.Target) error {
 	// graph bucket floor and lets availability use one gap threshold.
 	t.IntervalSeconds = models.PollIntervalSeconds
 	if t.TimeoutSeconds <= 0 {
-		t.TimeoutSeconds = 10
+		t.TimeoutSeconds = models.PollTimeoutSeconds
 	}
 	return nil
 }

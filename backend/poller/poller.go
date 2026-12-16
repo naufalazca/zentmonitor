@@ -433,7 +433,7 @@ func targetInterfaceAllowlist(t models.Target) map[string]bool {
 func normalize(t models.Target) models.Target {
 	t.IntervalSeconds = defaultIntervalSeconds
 	if t.TimeoutSeconds <= 0 {
-		t.TimeoutSeconds = 10
+		t.TimeoutSeconds = models.PollTimeoutSeconds
 	}
 	return t
 }
