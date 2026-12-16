@@ -34,11 +34,11 @@ function formatSpeed(bps: number): string {
   return `${bps} bps`
 }
 
-// Live window for the tile board. 30 minutes covers a 300 s poll at least
-// twice, and a 60 s bucket keeps the payload near 30 points per series — just
+// Live window for the tile board. Targets poll every 5 minutes and graphs are
+// bucketed at 5 minutes, so a 30-minute window gives six points per series —
 // enough for makeChart to turn error counters into /s rates for the tiles.
 const LIVE_WINDOW_MS = 30 * 60 * 1000
-const POLL_MS = 30 * 1000
+const POLL_MS = 5 * 60 * 1000
 
 // Housekeeping metrics are dropped everywhere; a template can still mark a
 // hidden metric `fetch` (icmp.up for outage bands, sysUpTime for the
@@ -368,7 +368,7 @@ export function Graph() {
   // A sample older than two poll intervals is shown as stale, not as live
   // state. Two missed polls is the PRTG-like line between "late" and "old".
   const staleAfterMs = Math.max(
-    (selectedDevice?.interval_seconds ?? 60) * 2 * 1000,
+    (selectedDevice?.interval_seconds ?? 300) * 2 * 1000,
     2 * 60 * 1000
   )
 
@@ -655,7 +655,7 @@ export function Graph() {
             </h1>
             <p className="mt-2 font-mono text-xs text-muted-foreground">
               {selectedDevice
-                ? `${availableGroups.length} grup · ${interfaces.length} interface · interval ${selectedDevice.interval_seconds ?? 60} dtk`
+                ? `${availableGroups.length} grup · ${interfaces.length} interface · interval ${selectedDevice.interval_seconds ?? 300} dtk`
                 : "Pilih device untuk melihat sensor."}
             </p>
           </div>

@@ -69,7 +69,7 @@ function initialForm(device: Device | null): FormState {
       ...(device?.config ?? {}),
       version: device?.config?.version ?? "2c",
     },
-    interval_seconds: device?.interval_seconds ?? 60,
+    interval_seconds: device?.interval_seconds ?? 300,
     timeout_seconds: device?.timeout_seconds ?? 10,
     enabled: device?.enabled ?? true,
     corporate_id: device?.corporate_id ?? "",
@@ -715,10 +715,7 @@ export function DeviceFormDialog({
                             id && current.timeout_seconds <= 10
                               ? 300
                               : current.timeout_seconds,
-                          interval_seconds:
-                            id && current.interval_seconds <= 60
-                              ? 360
-                              : current.interval_seconds,
+                          interval_seconds: 300,
                         }
                       })
                     }}

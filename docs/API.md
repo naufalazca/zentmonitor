@@ -31,7 +31,7 @@ are rate-limited per client IP: 3 failures → 5 min ban, then 15 min, then
 | POST | `/api/login` | exchange `{username,password}` for a JWT (200 / 401) |
 | GET/POST | `/api/targets` | list / create targets (create: superadmin, manager) |
 | GET/PUT/DELETE | `/api/targets/{id}` | read / update (superadmin, manager) / delete (superadmin) |
-| GET | `/api/metrics?target_id=&metric=&from=&to=&limit=&bucket_seconds=` | time-series as `{points, stats}` (RFC3339 times; `bucket_seconds` 60/300/600, response header `X-Effective-Bucket-Seconds` reports the bucket actually used; `target_id` required unless the caller is a corporate-scoped client) |
+| GET | `/api/metrics?target_id=&metric=&from=&to=&limit=&bucket_seconds=` | time-series as `{points, stats}` (RFC3339 times; `bucket_seconds` 300/600/3600/7200/10800 (minimum 5 minutes; default 300), response header `X-Effective-Bucket-Seconds` reports the bucket actually used; `target_id` required unless the caller is a corporate-scoped client) |
 | GET | `/api/metrics/latest?target_id=` | latest value per metric |
 | GET | `/api/metrics/available?target_id=` | metrics grouped for the sensor board (system/cpu/memory/interfaces/interface-health/health/olt/other) |
 | GET | `/api/metrics/availability?from=&to=&tz=` | per-device uptime breakdown (max 32 days, clamped to now; `tz` IANA zone for day buckets) |

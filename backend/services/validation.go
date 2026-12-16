@@ -99,16 +99,9 @@ func normalizeTarget(t *models.Target) error {
 	if !json.Valid(t.Config) {
 		return &ValidationError{"config must be valid JSON"}
 	}
-	// Cadence is not configurable for icmp/snmp: uniform 60s keeps the 1-hour
-	// graph dense and lets availability use one gap threshold. Script targets
-	// (OLT scrapers) keep their own value because one scrape can run for minutes.
-	if t.Kind == models.KindScript {
-		if t.IntervalSeconds <= 0 {
-			t.IntervalSeconds = 300
-		}
-	} else {
-		t.IntervalSeconds = models.PollIntervalSeconds
-	}
+	// Cadence is not configurable for any kind: uniform 5 minutes matches the
+	// graph bucket floor and lets availability use one gap threshold.
+	t.IntervalSeconds = models.PollIntervalSeconds
 	if t.TimeoutSeconds <= 0 {
 		t.TimeoutSeconds = 10
 	}

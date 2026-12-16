@@ -206,9 +206,9 @@ func TestEffectiveBucket(t *testing.T) {
 		requested int
 		want      int64
 	}{
-		{"1h/1m", time.Hour, 60, 60},
-		{"1h/auto", time.Hour, 0, 60},
-		{"6h/1m", 6 * time.Hour, 60, 60},
+		{"1h/1m", time.Hour, 60, 300},
+		{"1h/auto", time.Hour, 0, 300},
+		{"6h/1m", 6 * time.Hour, 60, 300},
 		{"12h/1m", 12 * time.Hour, 60, 300},
 		{"12h/5m", 12 * time.Hour, 300, 300},
 		{"24h/1m", 24 * time.Hour, 60, 300},

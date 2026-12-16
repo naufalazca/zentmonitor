@@ -15,7 +15,7 @@ import (
 
 // defaultIntervalSeconds is the poll cadence for targets that carry no explicit
 // interval. It matches the targets.interval_seconds column default (migration
-// 00020) and models.PollIntervalSeconds: one minute for every device.
+// 00025) and models.PollIntervalSeconds: five minutes for every device.
 const defaultIntervalSeconds = models.PollIntervalSeconds
 
 // Store is the slice of persistence the engine needs.
@@ -343,9 +343,7 @@ func targetInterfaceAllowlist(t models.Target) map[string]bool {
 }
 
 func normalize(t models.Target) models.Target {
-	if t.IntervalSeconds <= 0 {
-		t.IntervalSeconds = defaultIntervalSeconds
-	}
+	t.IntervalSeconds = defaultIntervalSeconds
 	if t.TimeoutSeconds <= 0 {
 		t.TimeoutSeconds = 10
 	}

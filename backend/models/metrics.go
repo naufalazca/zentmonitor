@@ -200,10 +200,10 @@ func effectiveBucket(from, to time.Time, requested int) int64 {
 }
 
 // autoBucketFor is the bucket the API uses when the client asks for none, and
-// the floor for every explicit request. The frontend used to pick 60s up to 6h
-// and 300s beyond; that choice was dropped so the server owns it, but the
-// 300s step is kept because a 24h window at 60s returns ~28 MB for a 23-metric
-// target while 300s returns the same curve in 4 MB.
+// the floor for every explicit request. Graphs are served at 5-minute
+// resolution at minimum: targets poll every 5 minutes, so a finer bucket only
+// splits one sample across empty buckets. Coarser buckets still scale with the
+// range to stay under maxPointsPerSeries.
 func autoBucketFor(span time.Duration) int64 {
 	bucket := int64(1)
 	if span > 0 {
@@ -215,7 +215,7 @@ func autoBucketFor(span time.Duration) int64 {
 	if bucket < 600 {
 		bucket = ((bucket + 59) / 60) * 60
 	}
-	if span > 6*time.Hour && bucket < 300 {
+	if bucket < 300 {
 		bucket = 300
 	}
 	return bucket

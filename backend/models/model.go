@@ -14,10 +14,10 @@ const (
 )
 
 // PollIntervalSeconds is the poll cadence for every icmp/snmp target. It is a
-// constant, not a per-target setting: the graph bucket for a 1-hour range is
-// 60s, so a coarser target renders as a hole-filled chart, and
-// availabilityInterval can only judge gaps from a value that never varies.
-const PollIntervalSeconds = 60
+// constant, not a per-target setting: every graph bucket is floored at 300s so
+// a 5-minute sample feeds one bucket, and availabilityInterval can only judge
+// gaps from a value that never varies.
+const PollIntervalSeconds = 300
 
 func (k Kind) Valid() bool {
 	switch k {
