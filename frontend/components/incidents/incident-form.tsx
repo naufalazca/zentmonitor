@@ -131,6 +131,18 @@ export function IncidentForm({
     }
   }, [])
 
+  // The target already links to its vendor; only ask the operator to pick one
+  // when the device has none (or an existing incident snapshotted a different
+  // vendor and is being corrected).
+  const deviceVendorId =
+    (devices ?? []).find((device) => device.id === draft.targetId)?.vendor_id ??
+    ""
+  const vendorId = draft.vendorId || deviceVendorId
+  const vendorLocked =
+    !!deviceVendorId && (draft.id === null || vendorId === deviceVendorId)
+  const lockedVendorName =
+    vendors.find((item) => item.id === deviceVendorId)?.name ?? "Vendor perangkat"
+
   const save = async () => {
     if (!draft.targetId) {
       setError("Device wajib dipilih.")
@@ -153,7 +165,7 @@ export function IncidentForm({
         ended_at: draft.endedAt ? fromLocalInput(draft.endedAt) : null,
         rfo: draft.rfo.trim(),
         sof: draft.sof || null,
-        vendor_id: draft.sof === "vendor" && draft.vendorId ? draft.vendorId : null,
+        vendor_id: draft.sof === "vendor" && vendorId ? vendorId : null,
       }
       const saved = draft.id
         ? await updateIncident(draft.id, input)
@@ -180,7 +192,7 @@ export function IncidentForm({
             items={deviceItems}
             value={draft.targetId}
             onValueChange={(value) => {
-              if (value) setDraft({ ...draft, targetId: value })
+              if (value) setDraft({ ...draft, targetId: value, vendorId: "" })
             }}
           >
             <SelectTrigger className="mt-1 w-full">
@@ -248,12 +260,19 @@ export function IncidentForm({
           </SelectContent>
         </Select>
       </label>
-      {draft.sof === "vendor" ? (
+      {draft.sof === "vendor" && vendorLocked ? (
+        <div className="text-[11px] text-muted-foreground">
+          Vendor
+          <div className="mt-1 h-8 border-2 border-border bg-muted px-3 text-sm leading-7">
+            {lockedVendorName}
+          </div>
+        </div>
+      ) : draft.sof === "vendor" ? (
         <label className="block text-[11px] text-muted-foreground">
           Vendor
           <Select
             items={vendorItems(vendors)}
-            value={draft.vendorId || NONE}
+            value={vendorId || NONE}
             onValueChange={(value) => {
               if (value) setDraft({ ...draft, vendorId: value === NONE ? "" : value })
             }}

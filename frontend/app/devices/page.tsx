@@ -9,19 +9,13 @@ import { DeviceDeleteDialog } from "@/components/devices/device-delete-dialog"
 import { DeviceFormDialog } from "@/components/devices/device-form-dialog"
 import { PageHeader, PageLayout } from "@/components/base/page-layout"
 import { LoadingState } from "@/components/ui/spinner"
-import { StatusBadge } from "@/components/status-badge"
 import { Alert } from "@/components/ui/alert"
-import { fetchDevices, type Device } from "@/lib/api"
+import { fetchDevices, fetchVendors, type Device, type Vendor } from "@/lib/api"
 import { useSession } from "@/hooks/use-session"
-
-const statusVariants = {
-  up: "success",
-  down: "destructive",
-  unknown: "muted",
-} as const
 
 function DevicesContent() {
   const [devices, setDevices] = useState<Device[]>([])
+  const [vendors, setVendors] = useState<Vendor[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [formOpen, setFormOpen] = useState(false)
@@ -37,7 +31,12 @@ function DevicesContent() {
     fetching.current = true
     setError("")
     try {
-      setDevices(await fetchDevices())
+      const [nextDevices, nextVendors] = await Promise.all([
+        fetchDevices(),
+        fetchVendors(),
+      ])
+      setDevices(nextDevices)
+      setVendors(nextVendors)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Request failed")
     } finally {
@@ -127,7 +126,8 @@ function DevicesContent() {
                     <th className="px-6 py-3.5 font-medium">Host</th>
                     <th className="px-6 py-3.5 font-medium">AS / Negara</th>
                     <th className="px-6 py-3.5 font-medium">Tipe</th>
-                    <th className="px-6 py-3.5 font-medium">Status</th>
+                    <th className="px-6 py-3.5 font-medium">CID</th>
+                    <th className="px-6 py-3.5 font-medium">Vendor</th>
                     <th className="px-6 py-3.5 text-right font-medium">
                       Interval
                     </th>
@@ -194,13 +194,12 @@ function DevicesContent() {
                           {device.kind}
                         </span>
                       </td>
-                      <td className="px-6 py-4">
-                        <StatusBadge
-                          className="capitalize"
-                          variant={statusVariants[device.status]}
-                        >
-                          {device.status}
-                        </StatusBadge>
+                      <td className="px-6 py-4 font-mono text-xs text-muted-foreground">
+                        {device.circuit_id || "—"}
+                      </td>
+                      <td className="px-6 py-4 text-muted-foreground">
+                        {vendors.find((item) => item.id === device.vendor_id)
+                          ?.name ?? "—"}
                       </td>
                       <td className="px-6 py-4 text-right font-mono text-xs tabular-nums text-muted-foreground">
                         {device.interval_seconds}s
