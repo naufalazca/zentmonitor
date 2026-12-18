@@ -125,12 +125,8 @@ function DevicesContent() {
                     <th className="px-6 py-3.5 font-medium">Nama</th>
                     <th className="px-6 py-3.5 font-medium">Host</th>
                     <th className="px-6 py-3.5 font-medium">AS / Negara</th>
-                    <th className="px-6 py-3.5 font-medium">Tipe</th>
                     <th className="px-6 py-3.5 font-medium">CID</th>
                     <th className="px-6 py-3.5 font-medium">Vendor</th>
-                    <th className="px-6 py-3.5 text-right font-medium">
-                      Interval
-                    </th>
                     <th className="px-6 py-3.5 font-medium">Aktif</th>
                     {editable ? (
                       <th className="px-6 py-3.5 text-right font-medium">
@@ -189,20 +185,12 @@ function DevicesContent() {
                           "—"
                         )}
                       </td>
-                      <td className="px-6 py-4">
-                        <span className="rounded-none border-2 border-border px-2 py-1 font-mono text-xs font-medium uppercase">
-                          {device.kind}
-                        </span>
-                      </td>
                       <td className="px-6 py-4 font-mono text-xs text-muted-foreground">
                         {device.circuit_id || "—"}
                       </td>
                       <td className="px-6 py-4 text-muted-foreground">
                         {vendors.find((item) => item.id === device.vendor_id)
                           ?.name ?? "—"}
-                      </td>
-                      <td className="px-6 py-4 text-right font-mono text-xs tabular-nums text-muted-foreground">
-                        {device.interval_seconds}s
                       </td>
                       <td className="px-6 py-4">
                         {device.enabled ? (
