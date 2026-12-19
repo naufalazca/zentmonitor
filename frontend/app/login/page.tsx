@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
 
 import { Button } from "@/components/ui/button"
+import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { ApiError, companyLogoUrl, isLoggedIn, login } from "@/lib/api"
@@ -34,6 +35,7 @@ export default function LoginPage() {
   const router = useRouter()
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
+  const [remember, setRemember] = useState(false)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
 
@@ -48,7 +50,7 @@ export default function LoginPage() {
     setBusy(true)
     setError("")
     try {
-      await login(username, password)
+      await login(username, password, remember)
       router.replace("/dashboard")
     } catch (caught) {
       if (caught instanceof ApiError) {
@@ -107,6 +109,14 @@ export default function LoginPage() {
               type="password"
               value={password}
             />
+          </div>
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="remember"
+              checked={remember}
+              onCheckedChange={(checked) => setRemember(checked === true)}
+            />
+            <Label htmlFor="remember">Ingat saya</Label>
           </div>
           {error ? (
             <p

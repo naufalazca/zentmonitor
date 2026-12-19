@@ -128,9 +128,16 @@ export const ROLE_LABELS: Record<Role, string> = {
   client: "Client",
 }
 
+// "Remember me" stores auth in localStorage; otherwise sessionStorage.
+function readAuth(key: string): string | null {
+  return (
+    window.localStorage.getItem(key) ?? window.sessionStorage.getItem(key)
+  )
+}
+
 function authHeader(): string | undefined {
   if (typeof window === "undefined") return undefined
-  const token = window.sessionStorage.getItem(AUTH_KEY)
+  const token = readAuth(AUTH_KEY)
   return token ? `Bearer ${token}` : undefined
 }
 
@@ -142,7 +149,7 @@ export function isLoggedIn(): boolean {
 // controls the UI shows; the Go API re-checks the JWT role on every request.
 export function getSession(): Session | null {
   if (typeof window === "undefined") return null
-  const raw = window.sessionStorage.getItem(SESSION_KEY)
+  const raw = readAuth(SESSION_KEY)
   if (!raw) return null
   try {
     return JSON.parse(raw) as Session
@@ -153,6 +160,8 @@ export function getSession(): Session | null {
 
 function clearAuth() {
   if (typeof window === "undefined") return
+  window.localStorage.removeItem(AUTH_KEY)
+  window.localStorage.removeItem(SESSION_KEY)
   window.sessionStorage.removeItem(AUTH_KEY)
   window.sessionStorage.removeItem(SESSION_KEY)
   window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
@@ -160,7 +169,8 @@ function clearAuth() {
 
 export async function login(
   username: string,
-  password: string
+  password: string,
+  remember = false
 ): Promise<Session> {
   const response = await fetch(`${baseUrl}/api/login`, {
     method: "POST",
@@ -192,8 +202,13 @@ export async function login(
     corporateId: body.corporate_id ?? null,
   }
   if (typeof window !== "undefined") {
-    window.sessionStorage.setItem(AUTH_KEY, body.token)
-    window.sessionStorage.setItem(SESSION_KEY, JSON.stringify(session))
+    window.localStorage.removeItem(AUTH_KEY)
+    window.localStorage.removeItem(SESSION_KEY)
+    window.sessionStorage.removeItem(AUTH_KEY)
+    window.sessionStorage.removeItem(SESSION_KEY)
+    const store = remember ? window.localStorage : window.sessionStorage
+    store.setItem(AUTH_KEY, body.token)
+    store.setItem(SESSION_KEY, JSON.stringify(session))
   }
   return session
 }
