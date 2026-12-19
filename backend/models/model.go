@@ -19,10 +19,10 @@ const (
 // gaps from a value that never varies.
 const PollIntervalSeconds = 300
 
-// PollTimeoutSeconds is the SNMP/ICMP per-poll timeout. A 20s walk still fits
+// PollTimeoutSeconds is the SNMP/ICMP per-poll timeout. A 25s walk still fits
 // well inside the 300s poll slot (leaving room for the in-interval retries),
-// and slow devices that previously lost OIDs to a 10s timeout now complete.
-const PollTimeoutSeconds = 20
+// and slow devices that lost OIDs to a 20s timeout now complete.
+const PollTimeoutSeconds = 25
 
 func (k Kind) Valid() bool {
 	switch k {
