@@ -119,8 +119,8 @@ export function DeviceStats({ devices }: { devices: Device[] }) {
                 {String(index + 1).padStart(2, "0")}
               </span>
             </dt>
-            <dd className="flex items-end justify-between gap-3">
-              <span className="font-heading text-5xl leading-none tabular-nums">
+            <dd className="flex flex-wrap items-end justify-between gap-3">
+              <span className="font-heading text-3xl leading-none tabular-nums sm:text-5xl">
                 {value}
               </span>
               <span className="mb-1 text-right font-mono text-[10px] leading-tight opacity-70">

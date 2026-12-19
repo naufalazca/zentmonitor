@@ -186,7 +186,7 @@ export function ActionList({
       )}
       <div className="flex gap-2">
         <Input
-          className="h-8"
+          className="h-8 min-w-0 flex-1"
           placeholder="Tulis tindakan…"
           value={text}
           onChange={(event) => setText(event.target.value)}

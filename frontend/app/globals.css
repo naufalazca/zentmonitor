@@ -198,9 +198,11 @@
   }
   html {
     @apply font-sans;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground overflow-x-clip;
     background-image: radial-gradient(
       color-mix(in oklab, var(--ink) 8%, transparent) 1px,
       transparent 1px

@@ -1043,14 +1043,14 @@ export function SensorGrid({
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2 border-b border-border/40 p-3">
-        <label className="relative min-w-52 flex-1">
+        <label className="relative min-w-40 flex-1">
           <span className="sr-only">Cari sensor</span>
           <Search
             aria-hidden="true"
             className="pointer-events-none absolute top-3 left-3 size-4 text-muted-foreground"
           />
           <input
-            className="h-10 w-full border border-border bg-card pr-3 pl-9 text-sm placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+            className="h-10 w-full border border-border bg-card pr-3 pl-9 text-base placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring sm:text-sm"
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Cari sensor atau interface…"
             type="search"

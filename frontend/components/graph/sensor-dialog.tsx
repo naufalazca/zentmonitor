@@ -552,7 +552,7 @@ function PingContent({
   return (
     <div className="space-y-4">
       {/* KPI strip */}
-      <div className="grid grid-cols-3 divide-x-2 divide-border border-2 border-border">
+      <div className="grid grid-cols-1 divide-y-2 divide-border border-2 border-border sm:grid-cols-3 sm:divide-x-2 sm:divide-y-0">
         {(
           [
             { label: "Latency", value: rtt, unit: "ms" },

@@ -334,7 +334,7 @@ function DailyTable({ row }: { row: TargetAvailability }) {
           </dd>
         </div>
       </dl>
-      <div className="max-h-[420px] overflow-y-auto">
+      <div className="max-h-[420px] overflow-x-auto overflow-y-auto">
         <table className="w-full table-fixed text-left text-xs">
           <caption className="sr-only">
             Uptime, durasi down, dan jumlah kejadian per tanggal untuk{" "}

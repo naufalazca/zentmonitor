@@ -40,7 +40,7 @@ export function Header() {
   const [logoFailed, setLogoFailed] = useState(false)
 
   return (
-    <header className="sticky top-0 z-30 border-b-2 border-border bg-background">
+    <header className="sticky top-0 z-30 border-b-2 border-border bg-background pt-[env(safe-area-inset-top)]">
       <div className="relative flex h-[72px] items-center px-4 sm:px-8 md:px-0">
         <Link
           className="flex min-w-0 items-center gap-3 rounded-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:w-64 md:shrink-0 md:px-8"

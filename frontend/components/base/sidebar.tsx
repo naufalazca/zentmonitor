@@ -264,7 +264,7 @@ export function Sidebar({ className }: SidebarProps) {
     <>
       <aside
         className={cn(
-          "hidden sticky top-[72px] h-[calc(100svh-72px)] w-64 shrink-0 overflow-y-auto border-r-2 border-sidebar-border bg-sidebar md:block",
+          "hidden sticky top-[calc(72px+env(safe-area-inset-top))] h-[calc(100svh-72px-env(safe-area-inset-top))] w-64 shrink-0 overflow-y-auto border-r-2 border-sidebar-border bg-sidebar md:block",
           className
         )}
       >
@@ -292,7 +292,7 @@ export function Sidebar({ className }: SidebarProps) {
           />
           <aside
             aria-label="Navigasi utama"
-            className="animate-[sidebar-in_0.3s_cubic-bezier(0.16,1,0.3,1)_both] absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r-2 border-sidebar-border bg-sidebar shadow-brutal-lg"
+            className="animate-[sidebar-in_0.3s_cubic-bezier(0.16,1,0.3,1)_both] absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col border-r-2 border-sidebar-border bg-sidebar pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] shadow-brutal-lg"
             id="mobile-sidebar"
           >
             <div className="flex items-center justify-between border-b-2 border-border px-6 py-4">
@@ -301,7 +301,7 @@ export function Sidebar({ className }: SidebarProps) {
               </p>
               <button
                 aria-label="Tutup navigasi"
-                className="flex size-9 items-center justify-center border-2 border-border bg-card text-foreground shadow-brutal-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                className="flex size-9 items-center justify-center border-2 border-border bg-card text-foreground shadow-brutal-sm transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:size-11"
                 onClick={() => setMobileOpen(false)}
                 type="button"
               >
