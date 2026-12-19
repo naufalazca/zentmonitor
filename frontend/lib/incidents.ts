@@ -60,6 +60,8 @@ export type IncidentGroup = {
   startedAt: string
   endedAt: string | null
   ongoing: boolean
+  rfo: string
+  incidentId: string | null
   spans: DetectedIncident[]
 }
 
@@ -86,12 +88,18 @@ export function groupIncidents(
         startedAt: row.startedAt,
         endedAt: row.endedAt,
         ongoing: false,
+        rfo: "",
+        incidentId: null,
         spans: [],
       }
       groups.set(row.targetId, group)
     }
     group.spans.push(row)
     group.count += 1
+    if (!group.rfo && row.rfo) group.rfo = row.rfo
+    if (group.incidentId === null && row.incidentId) {
+      group.incidentId = row.incidentId
+    }
     group.downSeconds += Math.max(0, Math.round((end - start) / 1000))
     if (start < new Date(group.startedAt).getTime()) group.startedAt = row.startedAt
     if (row.ongoing) {

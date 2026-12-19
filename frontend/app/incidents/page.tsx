@@ -164,11 +164,15 @@ function IncidentsContent() {
     }
   }
 
-  const startRecord = (row: DetectedIncident) => {
+  const startRecord = (span: {
+    targetId: string
+    startedAt: string
+    endedAt: string | null
+  }) => {
     setRecordPreFill({
-      targetId: row.targetId,
-      startedAt: toLocalInput(row.startedAt),
-      endedAt: row.endedAt ? toLocalInput(row.endedAt) : "",
+      targetId: span.targetId,
+      startedAt: toLocalInput(span.startedAt),
+      endedAt: span.endedAt ? toLocalInput(span.endedAt) : "",
     })
     setCreating(true)
   }
@@ -282,57 +286,48 @@ function IncidentsContent() {
       ) : (
         <div className="mx-auto w-full max-w-6xl">
           <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {groups.map((group) => (
-              <li
-                className="flex flex-col border-2 border-border bg-card shadow-brutal p-5"
-                key={group.targetId}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="truncate font-medium">{group.name}</p>
-                    <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                      {formatWindow(group.startedAt)} –{" "}
-                      {group.endedAt
-                        ? formatWindow(group.endedAt)
-                        : "berlangsung"}
-                    </p>
-                  </div>
-                  <div className="flex shrink-0 flex-col items-end gap-1">
-                    <Badge variant={group.ongoing ? "warning" : "success"}>
-                      {group.ongoing ? "Berlangsung" : "Pulih"}
-                    </Badge>
-                    {group.count > 1 ? (
-                      <span className="font-mono text-[11px] text-muted-foreground">
-                        {group.count}× · {formatDuration(group.downSeconds)}
-                      </span>
-                    ) : null}
-                  </div>
-                </div>
-
-                <ul className="mt-3 flex-1 space-y-4">
-                  {group.spans.map((row) => {
-              const stored = row.incidentId
-                ? incidentById.get(row.incidentId)
+            {groups.map((group) => {
+              const stored = group.incidentId
+                ? incidentById.get(group.incidentId)
                 : undefined
               return (
-                  <li key={row.key}>
-                  {group.count > 1 ? (
-                    <p className="font-mono text-[11px] text-muted-foreground">
-                      {formatWindow(row.startedAt)} –{" "}
-                      {row.endedAt ? formatWindow(row.endedAt) : "berlangsung"}
-                    </p>
-                  ) : null}
-                  <p className="mt-1 text-sm break-words text-muted-foreground">
-                    {row.rfo || "Belum ada RFO."}
+                <li
+                  className="flex flex-col border-2 border-border bg-card shadow-brutal p-5"
+                  key={group.targetId}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">{group.name}</p>
+                      <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                        {formatWindow(group.startedAt)} –{" "}
+                        {group.endedAt
+                          ? formatWindow(group.endedAt)
+                          : "berlangsung"}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <Badge variant={group.ongoing ? "warning" : "success"}>
+                        {group.ongoing ? "Berlangsung" : "Pulih"}
+                      </Badge>
+                      {group.count > 1 ? (
+                        <span className="font-mono text-[11px] text-muted-foreground">
+                          {group.count}× · {formatDuration(group.downSeconds)}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <p className="mt-3 flex-1 text-sm break-words text-muted-foreground">
+                    {group.rfo || "Belum ada RFO."}
                   </p>
 
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {row.incidentId == null ? (
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {group.incidentId == null ? (
                       editable ? (
                         <Button
                           size="sm"
                           variant="outline"
-                          onClick={() => startRecord(row)}
+                          onClick={() => startRecord(group)}
                         >
                           <Plus className="size-4" />
                           Catat RFO
@@ -362,11 +357,12 @@ function IncidentsContent() {
                         ) : null}
                         <Button
                           aria-label="Unduh laporan PDF"
-                          disabled={downloadingId === row.incidentId}
+                          disabled={downloadingId === group.incidentId}
                           size="sm"
                           variant="ghost"
                           onClick={() => {
-                            if (row.incidentId) void download(row.incidentId)
+                            if (group.incidentId)
+                              void download(group.incidentId)
                           }}
                         >
                           <Download className="size-4" />
@@ -375,12 +371,27 @@ function IncidentsContent() {
                       </>
                     )}
                   </div>
-                  </li>
+
+                  {group.count > 1 ? (
+                    <details className="mt-3 border-t border-border pt-2">
+                      <summary className="cursor-pointer text-xs text-muted-foreground">
+                        Rincian {group.count} gangguan
+                      </summary>
+                      <ul className="mt-2 space-y-1 font-mono text-[11px] text-muted-foreground">
+                        {group.spans.map((row) => (
+                          <li key={row.key}>
+                            {formatWindow(row.startedAt)} –{" "}
+                            {row.endedAt
+                              ? formatWindow(row.endedAt)
+                              : "berlangsung"}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
+                  ) : null}
+                </li>
               )
-                  })}
-                </ul>
-              </li>
-            ))}
+            })}
           </ul>
         </div>
       )}
