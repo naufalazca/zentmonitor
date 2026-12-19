@@ -156,7 +156,10 @@ function IncidentsContent() {
     setDownloadingId(incidentId)
     setError("")
     try {
-      await downloadIncidentPdf(incidentId)
+      await downloadIncidentPdf(incidentId, {
+        from: localDayBoundary(startDate, 0),
+        to: localDayBoundary(endDate, 1),
+      })
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unduh gagal")
     } finally {

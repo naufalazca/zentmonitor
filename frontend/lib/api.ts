@@ -519,11 +519,21 @@ export async function updateIncident(
 // downloadIncidentPdf fetches the RFO report as an authenticated blob and
 // triggers a browser download. A plain <a href> cannot carry the bearer token,
 // so the file is fetched here and saved from an object URL.
-export async function downloadIncidentPdf(id: string): Promise<void> {
+export async function downloadIncidentPdf(
+  id: string,
+  range?: { from: string; to: string }
+): Promise<void> {
   // The server prints the report in this zone; without it a container with no
   // TZ renders UTC, which is a different wall clock than the page shows.
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone ?? ""
-  const query = tz ? `?tz=${encodeURIComponent(tz)}` : ""
+  const params = new URLSearchParams()
+  if (tz) params.set("tz", tz)
+  if (range) {
+    params.set("from", range.from)
+    params.set("to", range.to)
+  }
+  const qs = params.toString()
+  const query = qs ? `?${qs}` : ""
   const response = await sendRaw(
     "GET",
     `/api/incidents/${encodeURIComponent(id)}/pdf${query}`

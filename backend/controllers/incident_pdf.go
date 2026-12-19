@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -51,6 +52,7 @@ func (s *Server) incidentPDF(w http.ResponseWriter, r *http.Request) {
 
 	now := time.Now().UTC()
 	end := now
+	startForFile := inc.StartedAt
 	ongoing := inc.EndedAt == nil
 	if !ongoing {
 		end = inc.EndedAt.UTC()
@@ -59,56 +61,185 @@ func (s *Server) incidentPDF(w http.ResponseWriter, r *http.Request) {
 		end = inc.StartedAt.Add(time.Second)
 	}
 
-	report, err := s.Metrics.AvailabilityAt(r.Context(), scope, target.ID, inc.StartedAt, end)
-	if err != nil {
-		writeServiceError(w, err)
-		return
-	}
-
-	// A missing action log is not a report failure; anything else aborts the
-	// render so the operator does not ship a partially filled document.
-	actions, err := s.Incidents.ListActions(r.Context(), inc.ID, scope)
-	if err != nil && !errors.Is(err, models.ErrNotFound) {
-		writeServiceError(w, err)
-		return
-	}
-
-	// Photos are embedded, not linked: the PDF must stay self-contained for
-	// archiving. Cap the count so a photo-heavy incident cannot push the file
-	// past a size operators can still email.
+	actions := []models.IncidentAction{}
 	photos := map[string][]byte{}
 	embedded := 0
-	if s.Storage.Enabled() {
-		for _, act := range actions {
-			if act.PhotoKey == nil {
-				continue
-			}
-			if embedded >= 12 {
-				log.Printf("incident pdf: photo cap reached, skipping embed for action %s", act.ID)
-				continue
-			}
-			data, _, err := s.Incidents.ActionPhoto(r.Context(), inc.ID, act.ID, scope, s.Storage)
+	var entries []pdfEntry
+	var actionLabels map[string]string
+	var report models.TargetAvailability
+
+	// Grouped report: the incidents page sends the availability range it folded
+	// the card from, so the PDF covers every down span in that card rather than
+	// whichever recorded incident happened to carry the primary id.
+	q := r.URL.Query()
+	if fromStr, toStr := q.Get("from"), q.Get("to"); fromStr != "" && toStr != "" {
+		from, ferr := time.Parse(time.RFC3339, fromStr)
+		to, terr := time.Parse(time.RFC3339, toStr)
+		if ferr == nil && terr == nil && to.After(from) {
+			full, err := s.Metrics.Availability(r.Context(), scope, from, to, loc)
 			if err != nil {
-				continue
+				writeServiceError(w, err)
+				return
 			}
-			photos[act.ID] = data
-			embedded++
+			var avail models.TargetAvailability
+			for _, dev := range full.Devices {
+				if dev.TargetID == target.ID {
+					avail = dev
+					break
+				}
+			}
+			var segs []models.AvailabilitySegment
+			for _, seg := range avail.Segments {
+				if seg.Status == "down" {
+					segs = append(segs, seg)
+				}
+			}
+			if len(segs) > 1 {
+				sort.Slice(segs, func(i, j int) bool {
+					return segs[i].Start.Before(segs[j].Start)
+				})
+				actionLabels = map[string]string{}
+				for idx, seg := range segs {
+					entry := pdfEntry{
+						Ongoing:     seg.Ongoing,
+						RFO:         seg.RFO,
+						DownSeconds: seg.DurationSeconds,
+						End:         seg.End.UTC(),
+					}
+					if seg.Ongoing {
+						entry.End = now
+					}
+					if !entry.End.After(seg.Start) {
+						entry.End = seg.Start.Add(time.Second)
+					}
+					if seg.IncidentID != nil {
+						inci, err := s.Incidents.Get(r.Context(), *seg.IncidentID)
+						if err != nil && !errors.Is(err, models.ErrNotFound) {
+							writeServiceError(w, err)
+							return
+						}
+						if err == nil && inci.TargetID == target.ID {
+							entry.Incident = inci
+							if strings.TrimSpace(inci.RFO) != "" {
+								entry.RFO = inci.RFO
+							}
+							acts, err := s.Incidents.ListActions(r.Context(), inci.ID, scope)
+							if err != nil && !errors.Is(err, models.ErrNotFound) {
+								writeServiceError(w, err)
+								return
+							}
+							entry.Actions = acts
+							for _, act := range acts {
+								actionLabels[act.ID] = fmt.Sprintf("Insiden %d", idx+1)
+								actions = append(actions, act)
+								if !s.Storage.Enabled() || act.PhotoKey == nil {
+									continue
+								}
+								if embedded >= 12 {
+									log.Printf("incident pdf: photo cap reached, skipping embed for action %s", act.ID)
+									continue
+								}
+								data, _, err := s.Incidents.ActionPhoto(r.Context(), inci.ID, act.ID, scope, s.Storage)
+								if err != nil {
+									continue
+								}
+								photos[act.ID] = data
+								embedded++
+							}
+						}
+					}
+					if entry.Incident.ID == "" {
+						entry.Incident = models.Incident{
+							TargetID:  target.ID,
+							StartedAt: seg.Start.UTC(),
+							RFO:       entry.RFO,
+						}
+						if !seg.Ongoing {
+							e := entry.End
+							entry.Incident.EndedAt = &e
+						}
+					}
+					entries = append(entries, entry)
+				}
+				if len(entries) > 1 {
+					var total int64
+					ongoing = false
+					startForFile = entries[0].Incident.StartedAt
+					end = entries[0].End
+					for _, entry := range entries {
+						total += entry.DownSeconds
+						if entry.Ongoing {
+							ongoing = true
+						}
+						if entry.Incident.StartedAt.Before(startForFile) {
+							startForFile = entry.Incident.StartedAt
+						}
+						if entry.End.After(end) {
+							end = entry.End
+						}
+					}
+					if ongoing {
+						end = now
+					}
+					report.AvailabilitySummary.DownSeconds = total
+				} else {
+					entries = nil
+					actionLabels = nil
+					actions = []models.IncidentAction{}
+					photos = map[string][]byte{}
+					embedded = 0
+				}
+			}
+		}
+	}
+
+	if len(entries) == 0 {
+		report, err = s.Metrics.AvailabilityAt(r.Context(), scope, target.ID, inc.StartedAt, end)
+		if err != nil {
+			writeServiceError(w, err)
+			return
+		}
+		// A missing action log is not a report failure; anything else aborts the
+		// render so the operator does not ship a partially filled document.
+		actions, err = s.Incidents.ListActions(r.Context(), inc.ID, scope)
+		if err != nil && !errors.Is(err, models.ErrNotFound) {
+			writeServiceError(w, err)
+			return
+		}
+		if s.Storage.Enabled() {
+			for _, act := range actions {
+				if act.PhotoKey == nil {
+					continue
+				}
+				if embedded >= 12 {
+					log.Printf("incident pdf: photo cap reached, skipping embed for action %s", act.ID)
+					continue
+				}
+				data, _, err := s.Incidents.ActionPhoto(r.Context(), inc.ID, act.ID, scope, s.Storage)
+				if err != nil {
+					continue
+				}
+				photos[act.ID] = data
+				embedded++
+			}
 		}
 	}
 
 	pdf, err := buildIncidentPDF(pdfReport{
-		Company:  s.CompanyName,
-		LogoPath: s.CompanyLogoPath,
-		Incident: inc,
-		Target:   target,
-		Ongoing:  ongoing,
-		Now:      now,
-		End:      end,
-		Loc:      loc,
-		Summary:  report,
-		Actions:  actions,
-		Photos:   photos,
-		Ctx:      r.Context(),
+		Company:      s.CompanyName,
+		LogoPath:     s.CompanyLogoPath,
+		Incident:     inc,
+		Target:       target,
+		Ongoing:      ongoing,
+		Now:          now,
+		End:          end,
+		Loc:          loc,
+		Summary:      report,
+		Actions:      actions,
+		Photos:       photos,
+		Entries:      entries,
+		ActionLabels: actionLabels,
+		Ctx:          r.Context(),
 		vendorName: func(ctx context.Context, id string) (string, error) {
 			v, err := s.Vendors.Get(ctx, id)
 			if err != nil {
@@ -122,7 +253,7 @@ func (s *Server) incidentPDF(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	filename := pdfFilename(target.Name, inc.StartedAt, loc)
+	filename := pdfFilename(target.Name, startForFile, loc)
 	w.Header().Set("Content-Type", "application/pdf")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
 	w.Header().Set("Cache-Control", "no-store")
@@ -154,10 +285,26 @@ type pdfReport struct {
 	Summary  models.TargetAvailability
 	Actions  []models.IncidentAction
 	Photos   map[string][]byte
+	// Entries is set for a grouped report (the incidents page folds every down
+	// span for one device into a single card); empty means the single-incident
+	// layout. ActionLabels tags each flattened action with its incident number.
+	Entries      []pdfEntry
+	ActionLabels map[string]string
 	// Ctx bounds helper lookups during render; nil falls back to Background.
 	Ctx context.Context
 	// vendorName resolves the SoF vendor at render time; nil in tests.
 	vendorName func(context.Context, string) (string, error)
+}
+
+// pdfEntry is one down span in a grouped report, already carrying its measured
+// downtime so the layout never recomputes totals from display strings.
+type pdfEntry struct {
+	Incident    models.Incident
+	Ongoing     bool
+	End         time.Time
+	RFO         string
+	Actions     []models.IncidentAction
+	DownSeconds int64
 }
 
 // VendorName looks up the incident's SoF vendor. A missing vendor or no
@@ -220,6 +367,7 @@ func buildIncidentPDF(rep pdfReport) ([]byte, error) {
 	})
 
 	pdf.AddPage()
+	grouped := len(rep.Entries) > 1
 
 	// --- Brand header: logo + publisher name ---
 	headerBottom := pdfBrandHeader(pdf, rep.Company, "Laporan Gangguan - Reason For Outage", rep.LogoPath)
@@ -314,29 +462,18 @@ func buildIncidentPDF(rep pdfReport) ([]byte, error) {
 		endLabel = "Masih berlangsung (per " + formatIDTime(rep.Now.In(rep.Loc)) + ")"
 	}
 
-	row("ID Insiden", rep.Incident.ID, "Device", rep.Target.Name)
-	row("Waktu Mulai", formatIDTime(rep.Incident.StartedAt.In(rep.Loc)), "Waktu Selesai", endLabel)
-	// Segment of Fault: rendered only when recorded, so older reports keep
-	// their two-column rhythm.
-	if rep.Incident.SoF != nil && *rep.Incident.SoF != "" {
-		sofLabel := map[string]string{
-			"kita":      "Kita",
-			"vendor":    "Vendor",
-			"pelanggan": "Pelanggan",
-		}[*rep.Incident.SoF]
-		if sofLabel == "" {
-			sofLabel = *rep.Incident.SoF
+	if grouped {
+		first := rep.Entries[0]
+		row("Jumlah Insiden", fmt.Sprintf("%d", len(rep.Entries)), "Device", rep.Target.Name)
+		row("Waktu Mulai", formatIDTime(first.Incident.StartedAt.In(rep.Loc)), "Waktu Selesai", endLabel)
+	} else {
+		row("ID Insiden", rep.Incident.ID, "Device", rep.Target.Name)
+		row("Waktu Mulai", formatIDTime(rep.Incident.StartedAt.In(rep.Loc)), "Waktu Selesai", endLabel)
+		// Segment of Fault: rendered only when recorded, so older reports keep
+		// their two-column rhythm.
+		if rep.Incident.SoF != nil && *rep.Incident.SoF != "" {
+			row("Segment of Fault", rep.soFLabel(rep.Incident), "", "")
 		}
-		if *rep.Incident.SoF == "vendor" && rep.Incident.VendorID != nil {
-			ctx := rep.Ctx
-			if ctx == nil {
-				ctx = context.Background()
-			}
-			if v, err := rep.VendorName(ctx, *rep.Incident.VendorID); err == nil && v != "" {
-				sofLabel += " - " + v
-			}
-		}
-		row("Segment of Fault", sofLabel, "", "")
 	}
 	pdf.SetDrawColor(faintR, faintG, faintB)
 	pdf.Line(left, yy, right, yy)
@@ -356,21 +493,127 @@ func buildIncidentPDF(rep pdfReport) ([]byte, error) {
 	pdf.CellFormat(width, 8, safeText(pdf, formatDurationFormal(time.Duration(rep.Summary.DownSeconds)*time.Second)), "", 2, "L", false, 0, "")
 	yy += 20
 
-	// --- RFO narrative: pull text, deliberately unboxed ---
-	sectionHead(pdf, left, right, width, yy, "REASON FOR OUTAGE", inkR, inkG, inkB, faintR, faintG, faintB)
-	yy = pdf.GetY() + 5
-
-	pdf.SetFont("Helvetica", "", 11)
-	for _, ln := range pdf.SplitLines([]byte(safeText(pdf, rep.Incident.RFO)), width-12) {
-		if yy+6.2 > 265 {
-			pdf.AddPage()
-			yy = 20
+	// --- RFO narrative: for a grouped report, a table of every span followed
+	// by each incident's RFO; otherwise the single incident's text as before.
+	if grouped {
+		sectionHead(pdf, left, right, width, yy, "RINGKASAN INSIDEN", inkR, inkG, inkB, faintR, faintG, faintB)
+		yy = pdf.GetY() + 4
+		cols := []struct {
+			label string
+			w     float64
+		}{
+			{"No", 7}, {"Mulai", 40}, {"Selesai", 40}, {"Durasi", 24}, {"SoF", 37}, {"Tindakan", 30},
 		}
-		pdf.SetXY(left, yy)
-		pdf.Cell(width-12, 6.2, string(ln))
-		yy += 6.2
+		drawSummaryHead := func() {
+			x := left
+			pdf.SetFont("Helvetica", "B", 7.5)
+			pdf.SetTextColor(greyR, greyG, greyB)
+			for _, c := range cols {
+				pdf.SetXY(x, yy)
+				pdf.CellFormat(c.w-2, 4.5, safeText(pdf, c.label), "", 0, "L", false, 0, "")
+				x += c.w
+			}
+			yy += 5.5
+			pdf.SetDrawColor(faintR, faintG, faintB)
+			pdf.Line(left, yy, right, yy)
+			yy += 2.5
+		}
+		drawSummaryHead()
+		for i, entry := range rep.Entries {
+			sof := rep.soFLabel(entry.Incident)
+			endTxt := formatCompactTime(entry.End.In(rep.Loc))
+			if entry.Ongoing {
+				endTxt = "berlangsung"
+			}
+			vals := []string{
+				fmt.Sprintf("%d", i+1),
+				formatCompactTime(entry.Incident.StartedAt.In(rep.Loc)),
+				endTxt,
+				formatDuration(time.Duration(entry.DownSeconds) * time.Second),
+				sof,
+				fmt.Sprintf("%d", len(entry.Actions)),
+			}
+			maxLines := 1
+			for j, c := range cols {
+				lines := pdf.SplitLines([]byte(safeText(pdf, vals[j])), c.w-3)
+				if len(lines) > maxLines {
+					maxLines = len(lines)
+				}
+			}
+			rowH := float64(maxLines)*3.6 + 3.2
+			if yy+rowH > 270 {
+				pdf.AddPage()
+				yy = 20
+				drawSummaryHead()
+			}
+			x := left
+			pdf.SetFont("Helvetica", "", 7.5)
+			pdf.SetTextColor(inkR, inkG, inkB)
+			for j, c := range cols {
+				pdf.SetXY(x, yy)
+				pdf.MultiCell(c.w-2, 3.6, safeText(pdf, vals[j]), "", "L", false)
+				x += c.w
+			}
+			yy += rowH
+			pdf.SetDrawColor(faintR, faintG, faintB)
+			pdf.Line(left, yy-1.2, right, yy-1.2)
+			yy += 1.5
+		}
+		yy += 8
+		sectionHead(pdf, left, right, width, yy, "REASON FOR OUTAGE", inkR, inkG, inkB, faintR, faintG, faintB)
+		yy = pdf.GetY() + 5
+		for i, entry := range rep.Entries {
+			if yy+7 > 265 {
+				pdf.AddPage()
+				yy = 20
+			}
+			label := fmt.Sprintf("Insiden %d · %s - %s", i+1,
+				formatCompactTime(entry.Incident.StartedAt.In(rep.Loc)),
+				formatCompactTime(entry.End.In(rep.Loc)))
+			if entry.Ongoing {
+				label = fmt.Sprintf("Insiden %d · %s - berlangsung", i+1,
+					formatCompactTime(entry.Incident.StartedAt.In(rep.Loc)))
+			}
+			pdf.SetFont("Helvetica", "B", 9)
+			pdf.SetTextColor(greyR, greyG, greyB)
+			pdf.SetXY(left, yy)
+			pdf.Cell(width-12, 5, safeText(pdf, label))
+			yy += 5.5
+			rfo := strings.TrimSpace(entry.RFO)
+			if rfo == "" {
+				rfo = "Belum ada RFO."
+			}
+			pdf.SetFont("Helvetica", "", 10.5)
+			pdf.SetTextColor(inkR, inkG, inkB)
+			for _, ln := range pdf.SplitLines([]byte(safeText(pdf, rfo)), width-12) {
+				if yy+6.0 > 265 {
+					pdf.AddPage()
+					yy = 20
+				}
+				pdf.SetXY(left, yy)
+				pdf.Cell(width-12, 6.0, string(ln))
+				yy += 6.0
+			}
+			yy += 4
+		}
+		yy += 2
+	} else {
+		// --- RFO narrative: pull text, deliberately unboxed ---
+		sectionHead(pdf, left, right, width, yy, "REASON FOR OUTAGE", inkR, inkG, inkB, faintR, faintG, faintB)
+		yy = pdf.GetY() + 5
+
+		pdf.SetFont("Helvetica", "", 11)
+		for _, ln := range pdf.SplitLines([]byte(safeText(pdf, rep.Incident.RFO)), width-12) {
+			if yy+6.2 > 265 {
+				pdf.AddPage()
+				yy = 20
+			}
+			pdf.SetXY(left, yy)
+			pdf.Cell(width-12, 6.2, string(ln))
+			yy += 6.2
+		}
+		yy += 5
 	}
-	yy += 5
 
 	// --- Action log: numbered entries, each optionally with its photo ---
 	if len(rep.Actions) > 0 {
@@ -429,7 +672,11 @@ func buildIncidentPDF(rep pdfReport) ([]byte, error) {
 			pdf.SetX(colX)
 			pdf.SetFont("Helvetica", "", 8)
 			pdf.SetTextColor(greyR, greyG, greyB)
-			pdf.CellFormat(colW, 4, safeText(pdf, formatIDTime(act.CreatedAt.In(rep.Loc))), "", 2, "L", false, 0, "")
+			stamp := formatIDTime(act.CreatedAt.In(rep.Loc))
+			if label := rep.ActionLabels[act.ID]; label != "" {
+				stamp = label + " - " + stamp
+			}
+			pdf.CellFormat(colW, 4, safeText(pdf, stamp), "", 2, "L", false, 0, "")
 			yy = pdf.GetY() + 2.5
 
 			switch {
@@ -518,6 +765,37 @@ func sectionHead(pdf *gofpdf.Fpdf, left, right, width, y float64, label string, 
 // formatIDTime renders a local timestamp with the Indonesian long month and a
 // GMT offset label, e.g. "3 Desember 2026, 01:56 GMT+8". A fixed-offset zone has
 // no name, so Format("MST") would print "+08"; derive "GMT±N" instead.
+// formatCompactTime renders a short table-friendly timestamp in the report's zone.
+func formatCompactTime(t time.Time) string {
+	months := [...]string{"Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"}
+	return fmt.Sprintf("%d %s %d %02d:%02d", t.Day(), months[t.Month()-1], t.Year(), t.Hour(), t.Minute())
+}
+
+// soFLabel resolves Segment of Fault plus its vendor name for display.
+func (rep pdfReport) soFLabel(inc models.Incident) string {
+	if inc.SoF == nil || *inc.SoF == "" {
+		return "-"
+	}
+	label := map[string]string{
+		"kita":      "Kita",
+		"vendor":    "Vendor",
+		"pelanggan": "Pelanggan",
+	}[*inc.SoF]
+	if label == "" {
+		label = *inc.SoF
+	}
+	if *inc.SoF == "vendor" && inc.VendorID != nil {
+		ctx := rep.Ctx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		if v, err := rep.VendorName(ctx, *inc.VendorID); err == nil && v != "" {
+			label += " - " + v
+		}
+	}
+	return label
+}
+
 func formatIDTime(t time.Time) string {
 	months := [...]string{"Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"}
 	return fmt.Sprintf("%d %s %d, %02d:%02d %s",
