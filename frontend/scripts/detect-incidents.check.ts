@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 
-import { detectIncidents } from "../lib/incidents.ts"
+import { detectIncidents, groupIncidents } from "../lib/incidents.ts"
 import type { AvailabilityReport, AvailabilitySegment } from "../lib/api.ts"
 
 const NOW = Date.now()
@@ -113,6 +113,42 @@ function report(devices: AvailabilityReport["devices"]): AvailabilityReport {
     rows.map((row) => row.targetId),
     ["2", "1"]
   )
+}
+
+// 4 flapping spans of one device → one group, 2 spans on another → 1 row each
+{
+  const spans = [0, 1, 2, 3].map((i) =>
+    segment({ start: iso(-(10 - i) * HOUR), end: iso(-(10 - i) * HOUR + 600_000) })
+  )
+  const rows = detectIncidents(
+    report([device("1", spans), device("2", [segment({})])])
+  )
+  const groups = groupIncidents(rows)
+  assert.equal(groups.length, 2)
+  const g1 = groups.find((g) => g.targetId === "1")!
+  assert.equal(g1.count, 4)
+  assert.equal(g1.spans.length, 4)
+  assert.equal(g1.ongoing, false)
+  // first span is the oldest, last is the newest
+  assert.equal(g1.startedAt, spans[0].start)
+  assert.equal(g1.endedAt, spans[3].end)
+  assert.equal(g1.downSeconds, 4 * 600)
+}
+
+// ongoing span keeps the group "berlangsung" with endedAt null
+{
+  const rows = detectIncidents(
+    report([
+      device("1", [
+        segment({ start: iso(-3 * HOUR), end: iso(-2 * HOUR) }),
+        segment({ start: iso(-HOUR), end: iso(0), ongoing: true }),
+      ]),
+    ])
+  )
+  const [group] = groupIncidents(rows)
+  assert.equal(group.count, 2)
+  assert.equal(group.ongoing, true)
+  assert.equal(group.endedAt, null)
 }
 
 console.log("detectIncidents self-check: ok")

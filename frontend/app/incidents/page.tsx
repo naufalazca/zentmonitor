@@ -32,7 +32,11 @@ import {
   type Device,
   type Incident,
 } from "@/lib/api"
-import { detectIncidents, type DetectedIncident } from "@/lib/incidents"
+import {
+  detectIncidents,
+  groupIncidents,
+  type DetectedIncident,
+} from "@/lib/incidents"
 
 function todayLocalInput() {
   const now = new Date()
@@ -54,6 +58,13 @@ function formatWindow(value: string): string {
     hour: "2-digit",
     minute: "2-digit",
   })
+}
+
+function formatDuration(seconds: number): string {
+  const totalMinutes = Math.max(0, Math.round(seconds / 60))
+  const hours = Math.floor(totalMinutes / 60)
+  const minutes = totalMinutes % 60
+  return hours > 0 ? `${hours}j ${minutes}m` : `${minutes}m`
 }
 
 type PreFillState = { targetId: string; startedAt: string; endedAt: string }
@@ -169,6 +180,7 @@ function IncidentsContent() {
   }
 
   const formOpen = creating || editing !== null
+  const groups = groupIncidents(rows)
 
   if (session && !editable) {
     return (
@@ -270,37 +282,51 @@ function IncidentsContent() {
       ) : (
         <div className="mx-auto w-full max-w-6xl">
           <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {rows.map((row) => {
+            {groups.map((group) => (
+              <li
+                className="flex flex-col border-2 border-border bg-card shadow-brutal p-5"
+                key={group.targetId}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate font-medium">{group.name}</p>
+                    <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
+                      {formatWindow(group.startedAt)} –{" "}
+                      {group.endedAt
+                        ? formatWindow(group.endedAt)
+                        : "berlangsung"}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    <Badge variant={group.ongoing ? "warning" : "success"}>
+                      {group.ongoing ? "Berlangsung" : "Pulih"}
+                    </Badge>
+                    {group.count > 1 ? (
+                      <span className="font-mono text-[11px] text-muted-foreground">
+                        {group.count}× · {formatDuration(group.downSeconds)}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+
+                <ul className="mt-3 flex-1 space-y-4">
+                  {group.spans.map((row) => {
               const stored = row.incidentId
                 ? incidentById.get(row.incidentId)
                 : undefined
               return (
-                <li
-                  className="flex flex-col border-2 border-border bg-card shadow-brutal p-5"
-                  key={row.key}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="truncate font-medium">{row.name}</p>
-                      <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">
-                        {formatWindow(row.startedAt)} –{" "}
-                        {row.endedAt
-                          ? formatWindow(row.endedAt)
-                          : "berlangsung"}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 flex-col items-end gap-1">
-                      <Badge variant={row.ongoing ? "warning" : "success"}>
-                        {row.ongoing ? "Berlangsung" : "Pulih"}
-                      </Badge>
-                    </div>
-                  </div>
-
-                  <p className="mt-3 flex-1 text-sm break-words text-muted-foreground">
+                  <li key={row.key}>
+                  {group.count > 1 ? (
+                    <p className="font-mono text-[11px] text-muted-foreground">
+                      {formatWindow(row.startedAt)} –{" "}
+                      {row.endedAt ? formatWindow(row.endedAt) : "berlangsung"}
+                    </p>
+                  ) : null}
+                  <p className="mt-1 text-sm break-words text-muted-foreground">
                     {row.rfo || "Belum ada RFO."}
                   </p>
 
-                  <div className="mt-4 flex flex-wrap gap-2">
+                  <div className="mt-2 flex flex-wrap gap-2">
                     {row.incidentId == null ? (
                       editable ? (
                         <Button
@@ -349,9 +375,12 @@ function IncidentsContent() {
                       </>
                     )}
                   </div>
-                </li>
+                  </li>
               )
-            })}
+                  })}
+                </ul>
+              </li>
+            ))}
           </ul>
         </div>
       )}
