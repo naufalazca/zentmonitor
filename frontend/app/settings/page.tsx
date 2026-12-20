@@ -3,8 +3,8 @@
 import { RefreshCw, Upload } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 
-import { AuthGuard } from "@/components/base/auth-guard"
-import { PageHeader, PageLayout } from "@/components/base/page-layout"
+import { AuthGuard } from "@/components/layout/auth-guard"
+import { PageHeader, PageLayout } from "@/components/layout/page-layout"
 import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { LoadingText } from "@/components/ui/spinner"

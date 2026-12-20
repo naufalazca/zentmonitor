@@ -9,11 +9,11 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import { Alert } from "@/components/ui/alert"
-import { AuthGuard } from "@/components/base/auth-guard"
+import { AuthGuard } from "@/components/layout/auth-guard"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { LoadingState } from "@/components/ui/spinner"
-import { PageHeader, PageLayout } from "@/components/base/page-layout"
+import { PageHeader, PageLayout } from "@/components/layout/page-layout"
 import {
   Select,
   SelectContent,

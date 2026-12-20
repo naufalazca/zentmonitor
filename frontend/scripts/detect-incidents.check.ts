@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 
 import { detectIncidents, groupIncidents } from "../lib/incidents.ts"
-import type { AvailabilityReport, AvailabilitySegment } from "../lib/api.ts"
+import type { AvailabilityReport, AvailabilitySegment } from "../lib/api/index.ts"
 
 const NOW = Date.now()
 const iso = (offsetMs: number) => new Date(NOW + offsetMs).toISOString()

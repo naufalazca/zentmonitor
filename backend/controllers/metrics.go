@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"zentmonitor/models"
+	"zentmonitor/services/pdf"
 )
 
 func (s *Server) queryMetrics(w http.ResponseWriter, r *http.Request) {
@@ -119,7 +120,7 @@ func (s *Server) availabilityMetrics(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "range has not started yet")
 		return
 	}
-	report, err := s.Metrics.Availability(r.Context(), corporateScope(r), from, to, displayLocation(q.Get("tz")))
+	report, err := s.Metrics.Availability(r.Context(), corporateScope(r), from, to, pdf.DisplayLocation(q.Get("tz")))
 	if err != nil {
 		writeServiceError(w, err)
 		return

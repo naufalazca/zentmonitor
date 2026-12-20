@@ -2,8 +2,8 @@
 
 import { Check, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { AuthGuard } from "@/components/base/auth-guard"
-import { PageHeader, PageLayout } from "@/components/base/page-layout"
+import { AuthGuard } from "@/components/layout/auth-guard"
+import { PageHeader, PageLayout } from "@/components/layout/page-layout"
 import { Alert } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"

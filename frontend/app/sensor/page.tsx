@@ -1,8 +1,8 @@
 import type { Metadata } from "next"
 
-import { AuthGuard } from "@/components/base/auth-guard"
-import { PageLayout } from "@/components/base/page-layout"
-import { Graph } from "@/components/graph/graph"
+import { AuthGuard } from "@/components/layout/auth-guard"
+import { PageLayout } from "@/components/layout/page-layout"
+import { Graph } from "@/components/features/sensors/graph"
 
 export const metadata: Metadata = { title: "Sensor | Zentmonitor" }
 

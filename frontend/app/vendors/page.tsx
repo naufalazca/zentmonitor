@@ -2,9 +2,9 @@
 
 import { Pencil, Plus, RefreshCw, Trash2 } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { AuthGuard } from "@/components/base/auth-guard"
-import { PageHeader, PageLayout } from "@/components/base/page-layout"
-import { VendorFormDialog } from "@/components/vendors/vendor-form-dialog"
+import { AuthGuard } from "@/components/layout/auth-guard"
+import { PageHeader, PageLayout } from "@/components/layout/page-layout"
+import { VendorFormDialog } from "@/components/features/vendors/vendor-form-dialog"
 import { Alert } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"

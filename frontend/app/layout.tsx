@@ -1,7 +1,7 @@
 import { Archivo_Black, Geist_Mono, Figtree } from "next/font/google"
 
 import "./globals.css"
-import { ThemeProvider } from "@/components/theme-provider"
+import { ThemeProvider } from "@/components/layout/theme-provider"
 import { companyLogoUrl } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import type { Metadata, Viewport } from "next"
