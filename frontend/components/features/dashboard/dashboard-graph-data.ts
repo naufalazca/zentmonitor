@@ -7,12 +7,10 @@ import type {
   SeriesStat,
 } from "@/lib/api"
 
-import {
-  buildChartSpecs,
-  downSpans,
-  type ChartSpec,
-  type MetricResolver,
-} from "@/components/features/sensors/chart"
+import { type ChartSpec } from "@/components/features/sensors/chart-types"
+import { downSpans } from "@/components/features/sensors/chart-utils"
+import { buildChartSpecs } from "@/components/features/sensors/chart-specs"
+import { type MetricResolver } from "@/components/features/sensors/views/resolver"
 import { buildCards } from "@/components/features/sensors/cards"
 
 export type DeviceData = {

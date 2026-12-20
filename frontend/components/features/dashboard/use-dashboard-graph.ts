@@ -12,7 +12,7 @@ import {
 } from "@/lib/api"
 
 import { buildCards } from "@/components/features/sensors/cards"
-import { hiddenMetrics } from "@/components/features/sensors/chart"
+import { hiddenMetrics } from "@/components/features/sensors/chart-types"
 import { createMetricResolver } from "@/components/features/sensors/views/resolver"
 import {
   chartsFor,

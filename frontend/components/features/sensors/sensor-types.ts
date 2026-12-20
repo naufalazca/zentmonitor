@@ -42,7 +42,7 @@ export const sensorGroupOrder = [
 export function groupFor(
   metric: string,
   groupOf: Map<string, string>,
-  resolver: import("./chart").MetricResolver
+  resolver: import("./views/resolver").MetricResolver
 ): string | null {
   const group = groupOf.get(metric) ?? "other"
   const view = resolver.resolve(metric, group)

@@ -8,7 +8,7 @@ import { Alert } from "@/components/ui/alert"
 import { PanelBar } from "@/components/layout/panel"
 import { Button } from "@/components/ui/button"
 import { CardGrid } from "@/components/features/sensors/cards"
-import { ChartGrid } from "@/components/features/sensors/chart"
+import { ChartGrid } from "@/components/features/sensors/chart-grid"
 import { LoadingText } from "@/components/ui/spinner"
 
 import {

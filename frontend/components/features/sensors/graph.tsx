@@ -17,8 +17,10 @@ import { Button } from "@/components/ui/button"
 import { LoadingText } from "@/components/ui/spinner"
 
 import { Card } from "./card"
-import { hiddenMetrics } from "./chart"
-import { buildSensors, SensorGrid, type Sensor } from "./sensors"
+import { hiddenMetrics } from "./chart-types"
+import { buildSensors } from "./sensor-utils"
+import { SensorGrid } from "./sensor-grid"
+import { type Sensor } from "./sensor-types"
 import { createMetricResolver, type MetricResolver } from "./views/resolver"
 
 import { PanelBar } from "@/components/layout/panel"

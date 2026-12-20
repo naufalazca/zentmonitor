@@ -21,19 +21,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 
-import {
-  ChartGrid,
-  defaultResolver,
-  downSpans,
-  formatWithUnit,
-  makeChart,
-  type ChartSpec,
-} from "./chart"
-import type { MetricResolver } from "./views/resolver"
+import { ChartGrid } from "./chart-grid"
+import { defaultResolver, type ChartSpec } from "./chart-types"
+import { type MetricResolver } from "./views/resolver"
+import { downSpans, formatWithUnit, makeChart } from "./chart-utils"
 import { nowLocalInput, toLocalInput } from "@/lib/datetime"
 import { MetricRangeControls, RANGE_OPTIONS } from "./metric-range-controls"
 import { StatCard } from "./card"
-import { type Sensor } from "./sensors"
+import { type Sensor } from "./sensor-types"
 
 type StateLine = {
   label: string

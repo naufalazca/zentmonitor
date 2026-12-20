@@ -1,7 +1,7 @@
 "use client"
 
 import { ChevronRight } from "lucide-react"
-import { freshnessLabel } from "./chart"
+import { freshnessLabel } from "./chart-utils"
 import { statusText, type Sensor } from "./sensor-types"
 import { Sparkline } from "./sparkline"
 

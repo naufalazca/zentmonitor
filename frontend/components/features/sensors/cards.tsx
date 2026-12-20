@@ -1,14 +1,14 @@
 import { type Metric } from "@/lib/api"
 
 import { Card } from "./card"
+import { defaultResolver } from "./chart-types"
+import { type MetricResolver } from "./views/resolver"
 import {
-  defaultResolver,
   displayName,
   formatBytes,
   formatWithUnit,
   makeChart,
-  type MetricResolver,
-} from "./chart"
+} from "./chart-utils"
 
 // One card builder for every graph widget. The template decides what becomes a
 // card and how it reads: scalar/state kinds and trends flagged `card` (the ping

@@ -2,14 +2,9 @@
 
 import { type Metric, type MetricGroup } from "@/lib/api"
 
-import {
-  defaultResolver,
-  formatBytes,
-  formatWithUnit,
-  makeChart,
-  type Chart,
-  type MetricResolver,
-} from "./chart"
+import { defaultResolver, type Chart } from "./chart-types"
+import { type MetricResolver } from "./views/resolver"
+import { formatBytes, formatWithUnit, makeChart } from "./chart-utils"
 import {
   categoryNames,
   categoryRank,

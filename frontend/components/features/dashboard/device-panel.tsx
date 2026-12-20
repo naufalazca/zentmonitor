@@ -7,7 +7,7 @@ import { LoadingText } from "@/components/ui/spinner"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { ChevronRight } from "lucide-react"
-import { hiddenMetrics } from "@/components/features/sensors/chart"
+import { hiddenMetrics } from "@/components/features/sensors/chart-types"
 import { type DeviceData } from "./dashboard-graph-data"
 
 interface Props {
