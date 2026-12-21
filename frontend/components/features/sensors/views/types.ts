@@ -42,7 +42,8 @@ export type MetricView = {
   seriesKey?: SeriesKey
   // Merge this metric into a shared sensor row. Replaces the backend's
   // metricSensors map on the display side.
-  merge?: { id: string; label: string; line: string }
+  // anyUp: row is up if any merged line is OK (PSU 1 or 2 alone keeps it up).
+  merge?: { id: string; label: string; line: string; anyUp?: boolean }
   // Ascending cut-offs; >= warn → warning, >= bad → down.
   thresholds?: { warn: number; bad: number }
   // Value presentation. "bps" | "dBm" | "uptime" | "%" | "bytes" | "ms" | "rpm"

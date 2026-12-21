@@ -23,13 +23,20 @@ export function ChartTooltip({
   label?: number | string
 }) {
   if (!active) return null
-  const rows = (payload ?? []).filter(
-    (item) =>
-      item.value !== null &&
-      item.value !== undefined &&
-      Number.isFinite(Number(item.value)) &&
-      !String(item.dataKey ?? "").startsWith("__gap")
-  )
+  // Recharts still emits Area entries despite tooltipType="none", so the same
+  // dataKey arrives twice; keep the last (Line, with real name) per dataKey.
+  const unique = new Map<string, NonNullable<typeof payload>[number]>()
+  ;(payload ?? []).forEach((item, index) => {
+    if (
+      item.value === null ||
+      item.value === undefined ||
+      !Number.isFinite(Number(item.value)) ||
+      String(item.dataKey ?? "").startsWith("__gap")
+    )
+      return
+    unique.set(String(item.dataKey ?? index), item)
+  })
+  const rows = [...unique.values()]
   return (
     <div
       className="border-2 border-border bg-popover px-2.5 py-2 font-mono text-xs text-popover-foreground shadow-brutal"

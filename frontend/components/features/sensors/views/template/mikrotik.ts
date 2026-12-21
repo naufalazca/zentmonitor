@@ -20,14 +20,14 @@ export const mikrotikViews: Record<string, MetricView> = {
     name: "mtxrHlPowerSupplyState",
     kind: "state",
     section: "health",
-    merge: { id: "psu-state", label: "PSU State", line: "PSU 1" },
+    merge: { id: "psu-state", label: "PSU State", line: "PSU 1", anyUp: true },
     stateTrue: "up",
   },
   mtxrHlBackupPowerSupplyState: {
     name: "mtxrHlBackupPowerSupplyState",
     kind: "state",
     section: "health",
-    merge: { id: "psu-state", label: "PSU State", line: "PSU 2" },
+    merge: { id: "psu-state", label: "PSU State", line: "PSU 2", anyUp: true },
     stateTrue: "up",
   },
   mtxrHlFanSpeed1: {

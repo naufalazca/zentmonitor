@@ -369,7 +369,7 @@ export function SensorDialog({
 
   return (
     <Dialog open={sensor !== null} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-4xl">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-5xl">
         <DialogHeader>
           <DialogTitle className="text-lg tracking-tight">
             {sensor
@@ -379,7 +379,7 @@ export function SensorDialog({
               : "Grafik sensor"}
           </DialogTitle>
           <DialogDescription>
-            Nilai saat ini {sensor?.spokenText ?? "—"} · pilih rentang untuk
+            Nilai saat ini {sensor?.spokenText ?? "-"}. Pilih rentang untuk
             melihat riwayat.
           </DialogDescription>
         </DialogHeader>
@@ -568,7 +568,7 @@ function PingContent({
               {label}
             </span>
             <span className="font-mono text-xl font-bold tabular-nums">
-              {value !== null ? formatWithUnit(value, unit) : "—"}
+              {value !== null ? formatWithUnit(value, unit) : "-"}
             </span>
           </div>
         ))}

@@ -171,6 +171,8 @@ function mergedSensors(
     }[]
     if (!latest.length) continue
     let status: SensorType["status"] | undefined
+    let anyUpSeen = false
+    let anyUpOk = false
     const valueLines = latest.map(({ line, point }) => {
       const view = resolver.resolve(line.metric, spec.group, line.display)
       // State rows arrive pre-rendered ("OK"/"Fail") because the gauge and
@@ -182,12 +184,16 @@ function mergedSensors(
       const exceeded = view.thresholds
         ? point.value >= view.thresholds.bad
         : false
-      if (failed || exceeded) status = "down"
+      if (view.merge?.anyUp) {
+        anyUpSeen = true
+        if (!failed && !exceeded) anyUpOk = true
+      } else if (failed || exceeded) status = "down"
       const text =
         point.display_value ||
         formatWithUnit(point.value, view.unit ?? "")
       return { text: `${line.series} ${text}` }
     })
+    if (anyUpSeen) status = anyUpOk ? "up" : "down"
     const ts = latest
       .map(({ point }) => Date.parse(point.ts))
       .reduce((max, time) => Math.max(max, time), 0)
