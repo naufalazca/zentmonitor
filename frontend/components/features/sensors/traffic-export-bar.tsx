@@ -17,16 +17,15 @@ const DEFAULT_EXPORT_MS = 24 * 60 * 60 * 1000
 export function TrafficExportBar({
   targetId,
   deviceName,
-  selectedInterfaces,
-  totalInterfaces,
+  interfaces,
   onClose,
 }: {
   targetId: string
   deviceName?: string
-  selectedInterfaces: string[]
-  totalInterfaces: number
+  interfaces: [string, string][]
   onClose: () => void
 }) {
+  const [exportInterfaces, setExportInterfaces] = useState<string[]>([])
   const [rangeMs, setRangeMs] = useState<number>(DEFAULT_EXPORT_MS)
   const [customRange, setCustomRange] = useState(false)
   const [exportFrom, setExportFrom] = useState(() =>
@@ -58,7 +57,7 @@ export function TrafficExportBar({
         targetId,
         from: fromISO,
         to: toISO,
-        interfaces: selectedInterfaces,
+        interfaces: exportInterfaces,
       })
       setDone(true)
     } catch (reason) {
@@ -85,8 +84,8 @@ export function TrafficExportBar({
             Export PDF Trafik
           </h2>
           <p className="mt-0.5 font-mono text-xs text-muted-foreground">
-            {deviceName ?? "Device"} ({selectedInterfaces.length}/
-            {totalInterfaces} interface terpilih)
+            {deviceName ?? "Device"} · {exportInterfaces.length}/
+            {interfaces.length} interface dipilih
           </p>
         </div>
         <button
@@ -149,7 +148,7 @@ export function TrafficExportBar({
           <Button
             className="min-h-10"
             disabled={
-              exporting || !targetId || selectedInterfaces.length === 0
+              exporting || !targetId || exportInterfaces.length === 0
             }
             onClick={() => void handleExport()}
           >
@@ -189,12 +188,68 @@ export function TrafficExportBar({
         </div>
       )}
 
-      {selectedInterfaces.length === 0 && (
-        <p className="mt-2 font-mono text-xs text-warning">
-          Pilih minimal satu interface pada filter di bawah untuk membuat
-          laporan trafik.
-        </p>
-      )}
+      <fieldset className="mt-3 border-t border-border/40 pt-3">
+        <legend className="font-mono text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+          Interface yang diekspor
+        </legend>
+        {interfaces.length === 0 ? (
+          <p className="mt-2 font-mono text-xs text-warning">
+            Device ini tidak memiliki interface untuk diekspor.
+          </p>
+        ) : (
+          <>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {interfaces.map(([id, label]) => (
+                <label
+                  key={id}
+                  className="flex min-h-9 cursor-pointer items-center gap-2 border-2 border-border bg-background px-2.5 py-1 text-xs font-semibold text-foreground transition-colors hover:bg-muted/60"
+                >
+                  <Checkbox
+                    checked={exportInterfaces.includes(id)}
+                    onCheckedChange={(next) => {
+                      setDone(false)
+                      setExportInterfaces((current) =>
+                        next === true
+                          ? [...new Set([...current, id])]
+                          : current.filter((item) => item !== id)
+                      )
+                    }}
+                  />
+                  <span className="font-mono">{label}</span>
+                </label>
+              ))}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <button
+                className="min-h-8 cursor-pointer border border-border bg-background px-2.5 font-mono text-[11px] font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                onClick={() => {
+                  setDone(false)
+                  setExportInterfaces(interfaces.map(([id]) => id))
+                }}
+                type="button"
+              >
+                Pilih semua
+              </button>
+              <button
+                className="min-h-8 cursor-pointer border border-border bg-background px-2.5 font-mono text-[11px] font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:opacity-40"
+                disabled={exportInterfaces.length === 0}
+                onClick={() => {
+                  setDone(false)
+                  setExportInterfaces([])
+                }}
+                type="button"
+              >
+                Kosongkan
+              </button>
+              {exportInterfaces.length === 0 && (
+                <span className="font-mono text-xs text-warning">
+                  Pilih minimal satu interface untuk diekspor.
+                </span>
+              )}
+            </div>
+          </>
+        )}
+      </fieldset>
       {error && (
         <Alert className="mt-3" variant="destructive">
           {error}

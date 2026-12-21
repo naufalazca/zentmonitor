@@ -86,7 +86,6 @@ func TestGroupMetricsMergedSensors(t *testing.T) {
 		"board-temperature2":     {"board-temperature", "Board 2"},
 		"mtxrHlPowerSupplyState": {"psu-state", "PSU 1"},
 		"icmp.rtt_avg_ms":        {"ping", "Latency"},
-		"icmp.loss_pct":          {"ping", "Packet Loss"},
 	} {
 		got := info[name]
 		if got.Sensor != want[0] || got.Series != want[1] {

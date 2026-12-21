@@ -523,7 +523,6 @@ function PingContent({
   const min = pingLatest(points, "icmp.rtt_min_ms")
   const max = pingLatest(points, "icmp.rtt_max_ms")
   const jitter = pingLatest(points, "icmp.jitter_ms")
-  const loss = pingLatest(points, "icmp.loss_pct")
 
   // Keep only avg + jitter in the ms chart; min/max/stddev live in the KPI strip
   // and distribution bar above, not as overlapping lines.
@@ -548,19 +547,14 @@ function PingContent({
         },
       }
     : undefined
-  const pctChart = charts.find((c) =>
-    c.chart.series.some((s) => s.metric === "icmp.loss_pct")
-  )
-
   return (
     <div className="space-y-4">
       {/* KPI strip */}
-      <div className="grid grid-cols-1 divide-y-2 divide-border border-2 border-border sm:grid-cols-3 sm:divide-x-2 sm:divide-y-0">
+      <div className="grid grid-cols-1 divide-y-2 divide-border border-2 border-border sm:grid-cols-2 sm:divide-x-2 sm:divide-y-0">
         {(
           [
             { label: "Latency", value: rtt, unit: "ms" },
             { label: "Jitter", value: jitter, unit: "ms" },
-            { label: "Packet Loss", value: loss, unit: "%" },
           ] as const
         ).map(({ label, value, unit }) => (
           <div key={label} className="flex flex-col gap-1 px-4 py-3">
@@ -607,15 +601,6 @@ function PingContent({
       {msChart && (
         <ChartGrid
           charts={[msChart]}
-          stats={stats}
-          className="xl:grid-cols-1"
-        />
-      )}
-
-      {/* % chart — separate axis */}
-      {pctChart && (
-        <ChartGrid
-          charts={[pctChart]}
           stats={stats}
           className="xl:grid-cols-1"
         />

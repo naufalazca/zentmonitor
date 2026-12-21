@@ -56,7 +56,7 @@ export const sensorSections = [
   { key: "memory", label: "Memory" },
   { key: "interfaces", label: "Interfaces" },
   { key: "health", label: "Health" },
-  { key: "latency", label: "Latency" },
+  { key: "latency", label: "Ping" },
   { key: "availability", label: "Availability" },
   { key: "olt", label: "OLT" },
   { key: "other", label: "Other" },

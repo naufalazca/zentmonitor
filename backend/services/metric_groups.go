@@ -44,7 +44,6 @@ var metricSensors = map[string]struct{ sensor, label, series string }{
 	"icmp.rtt_max_ms":    {sensor: "ping", label: "Ping", series: "Maximum"},
 	"icmp.rtt_stddev_ms": {sensor: "ping", label: "Ping", series: "Stddev"},
 	"icmp.jitter_ms":     {sensor: "ping", label: "Ping", series: "Jitter"},
-	"icmp.loss_pct":      {sensor: "ping", label: "Ping", series: "Packet Loss"},
 }
 
 // gaugeDupes maps a MikroTik mtxrGaugeTable row to the scalar mtxrHl* OID that

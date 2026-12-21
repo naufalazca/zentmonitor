@@ -214,7 +214,6 @@ export const genericViews: Record<string, MetricView> = {
     format: "%",
     thresholds: { warn: 1, bad: 3 },
     card: true,
-    merge: { id: "ping", label: "Ping", line: "Packet Loss" },
   },
   "icmp.up": {
     name: "icmp.up",

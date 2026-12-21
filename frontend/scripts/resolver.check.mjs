@@ -15,6 +15,8 @@ const ping = generic.resolve("icmp.rtt_avg_ms")
 assert.equal(ping.merge?.id, "ping")
 assert.equal(ping.section, "latency")
 assert.equal(ping.thresholds?.bad, 80)
+assert.equal(generic.resolve("icmp.loss_pct").merge, undefined)
+assert.equal(generic.resolve("icmp.loss_pct").section, "latency")
 // Primary ping metrics render as cards; min/max/stddev are fetched but hidden.
 assert.equal(ping.card, true)
 assert.equal(generic.resolve("icmp.rtt_min_ms").card, undefined)

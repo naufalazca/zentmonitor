@@ -89,16 +89,6 @@ export function Graph() {
         refreshing={board.refreshing}
       />
 
-      {exportOpen && canExport && (
-        <TrafficExportBar
-          deviceName={board.selectedDevice?.name}
-          onClose={() => setExportOpen(false)}
-          selectedInterfaces={board.selectedInterfaces}
-          targetId={board.targetId}
-          totalInterfaces={board.interfaces.length}
-        />
-      )}
-
       {board.error && (
         <Alert
           className="flex flex-wrap items-center justify-between gap-3"
@@ -141,6 +131,15 @@ export function Graph() {
         statuses={board.statuses}
         targetId={board.targetId}
       />
+
+      {exportOpen && canExport && (
+        <TrafficExportBar
+          deviceName={board.selectedDevice?.name}
+          interfaces={board.interfaces}
+          onClose={() => setExportOpen(false)}
+          targetId={board.targetId}
+        />
+      )}
 
       {board.loading ? (
         <SensorBoardSkeleton />
