@@ -26,6 +26,12 @@ const (
 	maxPollRetries = 3
 	retryDelay     = time.Minute
 	retryMargin    = 5 * time.Second
+	// warmupDelay schedules one extra poll right after a poll that found no
+	// in-memory counter baseline (process start, fresh interface). Without it
+	// the first poll after every deploy drops its octet samples and leaves a
+	// 5-minute hole in the traffic chart; 20s is enough to read a second
+	// counter sample inside the same bucket.
+	warmupDelay = 20 * time.Second
 )
 
 // Store is the slice of persistence the engine needs.
@@ -116,6 +122,7 @@ func (p *Poller) Run(ctx context.Context) error {
 		id      string
 		attempt int
 		ok      bool
+		warmup  bool
 	}
 	jobs := make(chan pollJob, p.workers*2)
 	results := make(chan pollResult, p.workers)
@@ -125,9 +132,9 @@ func (p *Poller) Run(ctx context.Context) error {
 		go func() {
 			defer wg.Done()
 			for job := range jobs {
-				ok := p.pollOne(ctx, job.target)
+				ok, warmup := p.pollOne(ctx, job.target)
 				select {
-				case results <- pollResult{id: job.target.ID, attempt: job.attempt, ok: ok}:
+				case results <- pollResult{id: job.target.ID, attempt: job.attempt, ok: ok, warmup: warmup}:
 				case <-ctx.Done():
 					return
 				}
@@ -160,6 +167,11 @@ func (p *Poller) Run(ctx context.Context) error {
 			if res.ok {
 				delete(retryAt, res.id)
 				delete(retries, res.id)
+				if res.warmup {
+					retryAt[res.id] = time.Now().Add(warmupDelay)
+					retries[res.id] = 0
+					p.log.Info("scheduling baseline warm-up poll", "target", res.id, "in", warmupDelay.String())
+				}
 				continue
 			}
 			if _, ok := tmap[res.id]; !ok {
@@ -314,7 +326,9 @@ func octetRate(previous metricSample, exists bool, raw float64, ts time.Time) (f
 	return (raw - previous.value) / seconds * 8, true
 }
 
-func (p *Poller) pollOne(ctx context.Context, t models.Target) bool {
+// pollOne runs one poll; the second result reports that octet samples were
+// dropped for lack of a counter baseline (caller schedules a warm-up poll).
+func (p *Poller) pollOne(ctx context.Context, t models.Target) (bool, bool) {
 	defer func() {
 		p.mu.Lock()
 		delete(p.inFlight, t.ID)
@@ -326,7 +340,7 @@ func (p *Poller) pollOne(ctx context.Context, t models.Target) bool {
 	if !ok {
 		p.log.Warn("no collector for kind", "kind", t.Kind, "target", t.ID)
 		rep.report(ctx, "no_collector", "error", "Tidak ada collector untuk kind "+string(t.Kind), "")
-		return false
+		return false, false
 	}
 	cctx, cancel := context.WithTimeout(ctx, time.Duration(t.TimeoutSeconds)*time.Second)
 	defer cancel()
@@ -340,7 +354,7 @@ func (p *Poller) pollOne(ctx context.Context, t models.Target) bool {
 		if ctx.Err() != nil {
 			// Shutdown artefact: the process is exiting, so the walk was
 			// cancelled mid-flight. Not a device problem; do not alarm.
-			return false
+			return false, false
 		}
 		p.log.Warn("poll failed", "target", t.ID, "kind", t.Kind, "err", err)
 		// The collector may have reported a more specific kind (icmp_failed)
@@ -348,9 +362,10 @@ func (p *Poller) pollOne(ctx context.Context, t models.Target) bool {
 		if !rep.failed("icmp_failed") && !rep.failed("enrich_failed") {
 			rep.report(ctx, "poll_failed", "error", "Polling gagal: "+err.Error(), err.Error())
 		}
-		return false
+		return false, false
 	}
 	now := start
+	baselineGap := false
 	rates := ms[:0]
 	for _, m := range ms {
 		m.TargetID = t.ID
@@ -373,6 +388,9 @@ func (p *Poller) pollOne(ctx context.Context, t models.Target) bool {
 			// instead of persisting a fabricated 0 bps that reads as a real dip.
 			rate, ok := octetRate(previous, exists, raw, m.TS)
 			if !ok {
+				if !exists {
+					baselineGap = true
+				}
 				continue
 			}
 			m.Value = rate
@@ -388,17 +406,17 @@ func (p *Poller) pollOne(ctx context.Context, t models.Target) bool {
 			// Shutdown artefact: parent ctx died with the process, the insert
 			// was cancelled, not failed. Reporting it would fake a critical
 			// problem on every deploy.
-			return false
+			return false, false
 		}
 		p.log.Warn("insert metrics failed", "target", t.ID, "err", err)
 		rep.report(ctx, "store_failed", "critical", "Gagal menyimpan metrik: "+err.Error(), err.Error())
-		return false
+		return false, false
 	}
 	if rep.clean() {
 		rep.resolved(ctx)
 	}
 	p.lastPollUnix.Store(time.Now().UnixNano())
-	return true
+	return true, baselineGap
 }
 
 // trackInterval records the fastest active target interval so health can judge

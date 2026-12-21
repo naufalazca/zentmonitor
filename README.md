@@ -99,6 +99,12 @@ docker compose up -d --build
 curl localhost:8080/healthz
 ```
 
+Build cache: the Dockerfile uses BuildKit cache mounts (Go build/mod cache,
+Next `.next/cache`, npm cache), so `docker compose up -d` after a backend-only
+change rebuilds in ~5 s, a frontend change re-runs `next build` (~15-25 s), and
+the very first build on a fresh host takes ~50 s. No cleanup needed;
+`docker builder prune` is safe at any time.
+
 Compose fails to start when `DB_PASSWORD`, `AUTH_USERNAME` or `AUTH_PASSWORD` is
 unset (fail-fast `:?` interpolation). The bundled compose sets `APP_ENV=production`,
 so the server also refuses to start without `JWT_SECRET`. The `AUTH_*` pair only

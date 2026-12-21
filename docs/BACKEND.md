@@ -70,6 +70,11 @@ enrichment layers on top; OLT script collectors get an ICMP pre-check too
 (`wantsIcmpGate`). `problem.go` reports poller failures/resolutions into the
 problem log.
 
+Counter baselines for `ifInOctets`/`ifOutOctets` (`p.previous`) live in memory,
+so a poll right after process start has nothing to subtract. The engine drops
+those samples and schedules one warm-up poll 20 s later (`warmupDelay`), giving
+the first 5-minute bucket after a restart a real rate instead of a hole.
+
 SNMP discovery: `poller/discovery.go` walks sysDescr/interfaces for the
 one-shot `/api/discover` endpoint, suggesting groups per profile
 (`groupsFor`).
