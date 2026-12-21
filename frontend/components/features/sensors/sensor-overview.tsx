@@ -5,8 +5,6 @@ import { ArrowUpRight, ChevronDown, ChevronUp } from "lucide-react"
 
 import { formatTime, freshnessLabel } from "./chart-utils"
 import { statusText, type Sensor } from "./sensor-types"
-import { Sparkline } from "./sparkline"
-import { LIVE_WINDOW_LABEL } from "./use-sensor-board"
 
 // Select up to 4 real, high-signal sensors for the live overview strip.
 // Never invents metrics: only displays sensors present on the current device.
@@ -83,7 +81,7 @@ export function SensorOverview({
             Ringkasan Langsung
           </h2>
           <span className="font-mono text-[11px] text-muted-foreground">
-            Jendela {LIVE_WINDOW_LABEL}, pilih kartu untuk riwayat lengkap
+            Pilih kartu untuk riwayat lengkap
           </span>
         </div>
         <button
@@ -190,10 +188,6 @@ export function SensorOverview({
                       ))
                     )}
                   </div>
-                </div>
-
-                <div className="pt-0.5">
-                  <Sparkline sensor={sensor} variant="card" />
                 </div>
 
                 <div className="flex items-center justify-between gap-2 border-t border-border/40 pt-2 font-mono text-[10px] text-muted-foreground tabular-nums">

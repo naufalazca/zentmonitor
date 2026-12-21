@@ -16,10 +16,8 @@ import { hiddenMetrics } from "./chart-types"
 import { buildSensors } from "./sensor-utils"
 import { createMetricResolver, type MetricResolver } from "./views/resolver"
 
-// Single source of truth for polling and live window so header labels and
-// sparkline captions never drift from actual fetch behavior.
+// Single source of truth for polling and live window.
 export const LIVE_WINDOW_MS = 30 * 60 * 1000
-export const LIVE_WINDOW_LABEL = "30 menit"
 export const POLL_MS = 5 * 60 * 1000
 export const POLL_INTERVAL_LABEL = "5 mnt"
 
