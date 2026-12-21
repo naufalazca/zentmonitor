@@ -95,11 +95,15 @@ func BuildSeries(points []models.Metric, interfaces []string) []TrafficChart {
 	return out
 }
 
-// BuildTraffic lays out the usage report in the same document language as
-// the RFO: brand header, title, a range line, three stat figures and a table of
-// interfaces sorted by total usage.
+// BuildTraffic lays out the usage report in the same ink-on-white editorial
+// language as the RFO: brand header, device masthead with a strong rule, compact
+// metadata strip, hero summary with a DL/UL split bar, a volume-only ranking
+// table when multiple interfaces are present, integrated per-interface cards
+// (volume, per-direction Peak/Avg/P95, and embedded rate chart), and a
+// methodology note.
 func BuildTraffic(rep TrafficReport) ([]byte, error) {
 	pdf := gofpdf.New("P", "mm", "A4", "")
+	pdf.AliasNbPages("")
 	pdf.SetMargins(16, 16, 16)
 	pdf.SetAutoPageBreak(true, 20)
 	pdf.SetTitle("Laporan Trafik - "+rep.Target.Name, true)
@@ -107,200 +111,321 @@ func BuildTraffic(rep TrafficReport) ([]byte, error) {
 	pdf.SetCreator("ZentMonitor", true)
 
 	const (
-		left  = reportLeft
-		right = reportRight
-		width = reportWidth
+		left       = reportLeft
+		right      = reportRight
+		width      = reportWidth
+		pageBottom = 275.0
 	)
-	navyR, navyG, navyB := 30, 41, 59
-	greyR, greyG, greyB := 100, 116, 139
-	accentR, accentG, accentB := 37, 99, 235
-	borderR, borderG, borderB := 226, 232, 240
+	dlR, dlG, dlB := 21, 128, 61
+	ulR, ulG, ulB := 185, 28, 28
 
-	pdf.SetFooterFunc(func() {
-		pdf.SetY(-16)
-		pdf.SetDrawColor(borderR, borderG, borderB)
-		pdf.SetLineWidth(0.2)
-		pdf.Line(left, pdf.GetY(), right, pdf.GetY())
-		pdf.SetY(-13)
-		pdf.SetFont("Helvetica", "", 7.5)
-		pdf.SetTextColor(greyR, greyG, greyB)
-		pdf.SetX(left)
-		pdf.CellFormat(width/2, 4, safeText(pdf, "Digenerate otomatis oleh ZentMonitor"), "", 0, "L", false, 0, "")
-		pdf.CellFormat(width/2, 4, fmt.Sprintf("Halaman %d", pdf.PageNo()), "", 0, "R", false, 0, "")
-	})
+	loc := rep.Loc
+	if loc == nil {
+		loc = time.UTC
+	}
+	periodShort := formatCompactTime(rep.From.In(loc)) + " - " + formatCompactTime(rep.To.In(loc))
+
+	pdfReportFooter(pdf)
 
 	pdf.AddPage()
 	headerBottom := pdfBrandHeader(pdf, rep.Company, "Laporan Penggunaan Trafik", rep.LogoPath)
 
-	yy := headerBottom + 4
-	pdf.SetDrawColor(accentR, accentG, accentB)
-	pdf.SetLineWidth(0.7)
+	host := targetHostString(rep.Target)
+	if host == "" {
+		host = rep.Target.Name
+	}
+	chip := reportChip{
+		Label: fmt.Sprintf("%d Interface", len(rep.Usage)),
+		R:     inkR, G: inkG, B: inkB,
+		BgR: faintR, BgG: faintG, BgB: faintB,
+	}
+	yy := pdfMasthead(pdf, headerBottom+7, "LAPORAN PENGGUNAAN TRAFIK", rep.Target.Name, host, chip)
+
+	// Detail grid mirrors the RFO: label-over-value pairs on hairline rows.
+	yy += 4
+	sectionHead(pdf, left, right, width, yy, "DETAIL LAPORAN", inkR, inkG, inkB, faintR, faintG, faintB)
+	yy = pdf.GetY() + 3.2
+	yy = pdfDetailRow(pdf, yy, "Periode", periodShort, "Durasi", formatDurationFormal(rep.To.Sub(rep.From)))
+	yy = pdfDetailRow(pdf, yy, "Jumlah Interface", fmt.Sprintf("%d", len(rep.Usage)), "Zona Waktu", gmtLabel(rep.From.In(loc)))
+	pdf.SetDrawColor(faintR, faintG, faintB)
 	pdf.Line(left, yy, right, yy)
-	pdf.SetLineWidth(0.2)
+	yy += 4.5
 
-	yy += 9
-	pdf.SetXY(left, yy)
-	pdf.SetFont("Helvetica", "B", 20)
-	pdf.SetTextColor(navyR, navyG, navyB)
-	pdf.CellFormat(width, 10, safeText(pdf, "Penggunaan Trafik"), "", 2, "L", false, 0, "")
-	pdf.SetFont("Helvetica", "", 10)
-	pdf.SetTextColor(greyR, greyG, greyB)
-	pdf.CellFormat(width, 5, safeText(pdf, rep.Target.Name), "", 2, "L", false, 0, "")
-
-	yy = pdf.GetY() + 6
-	sectionHead(pdf, left, right, width, yy, "RENTANG WAKTU", accentR, accentG, accentB, borderR, borderG, borderB)
-	yy = pdf.GetY() + 4
-	pdf.SetXY(left, yy)
-	pdf.SetFont("Helvetica", "", 10.5)
-	pdf.SetTextColor(navyR, navyG, navyB)
-	pdf.CellFormat(width, 5.2, safeText(pdf,
-		formatIDTime(rep.From.In(rep.Loc))+"  —  "+formatIDTime(rep.To.In(rep.Loc))),
-		"", 2, "L", false, 0, "")
-	pdf.SetFont("Helvetica", "", 8.5)
-	pdf.SetTextColor(greyR, greyG, greyB)
-	pdf.CellFormat(width, 4.5, safeText(pdf,
-		"Durasi "+formatDurationFormal(rep.To.Sub(rep.From))), "", 2, "L", false, 0, "")
-
+	// Aggregate totals for the hero strip and per-interface share calculation.
 	var dl, ul float64
 	for _, u := range rep.Usage {
 		dl += u.DownloadBytes
 		ul += u.UploadBytes
 	}
-
-	yy = pdf.GetY() + 5
-	sectionHead(pdf, left, right, width, yy, "RINGKASAN", accentR, accentG, accentB, borderR, borderG, borderB)
-	statTop := pdf.GetY() + 5
-	stats := []struct{ label, value, sub string }{
-		{"Total Download", formatBytesReport(dl), fmt.Sprintf("%d interface", len(rep.Usage))},
-		{"Total Upload", formatBytesReport(ul), fmt.Sprintf("%d interface", len(rep.Usage))},
-		{"Total Trafik", formatBytesReport(dl + ul), "download + upload"},
-	}
-	colGap := 8.0
-	colW2 := (width - 2*colGap) / 3
-	for i, c := range stats {
-		x := left + float64(i)*(colW2+colGap)
-		if i > 0 {
-			pdf.SetDrawColor(borderR, borderG, borderB)
-			pdf.SetLineWidth(0.2)
-			pdf.Line(x-colGap/2, statTop, x-colGap/2, statTop+15)
+	totalBytes := dl + ul
+	dlPct, ulPct := 0.0, 0.0
+	dlSub, ulSub, totSub := "", "", ""
+	if totalBytes > 0 {
+		dlPct = dl / totalBytes * 100
+		ulPct = ul / totalBytes * 100
+		dlSub = fmt.Sprintf("%.1f%% dari total", dlPct)
+		ulSub = fmt.Sprintf("%.1f%% dari total", ulPct)
+		if ul > 0 {
+			totSub = fmt.Sprintf("Rasio DL / UL  %.1f : 1", dl/ul)
+		} else if dl > 0 {
+			totSub = "100% Download"
 		}
-		pdf.SetXY(x, statTop)
-		pdf.SetFont("Helvetica", "B", 7.5)
-		pdf.SetTextColor(greyR, greyG, greyB)
-		pdf.CellFormat(colW2, 4, safeText(pdf, strings.ToUpper(c.label)), "", 2, "L", false, 0, "")
-		pdf.SetXY(x, statTop+4.5)
-		pdf.SetFont("Helvetica", "B", 16)
-		pdf.SetTextColor(navyR, navyG, navyB)
-		pdf.CellFormat(colW2, 8, safeText(pdf, c.value), "", 2, "L", false, 0, "")
-		pdf.SetXY(x, statTop+13)
+	}
+
+	// Hero summary strip: total volume with proportional DL/UL bar + direction figures.
+	sectionHead(pdf, left, right, width, yy, "RINGKASAN TRAFIK", inkR, inkG, inkB, faintR, faintG, faintB)
+	heroTop := pdf.GetY() + 4.5
+	const (
+		totColW = 74.0
+		dirColW = 46.0
+		gapHero = 6.0
+	)
+	totX := left
+	dlX := left + totColW + gapHero
+	ulX := dlX + dirColW + gapHero
+
+	// Vertical hairline dividers separating total from direction columns.
+	pdf.SetDrawColor(faintR, faintG, faintB)
+	pdf.SetLineWidth(0.2)
+	pdf.Line(dlX-gapHero/2, heroTop+0.5, dlX-gapHero/2, heroTop+21)
+	pdf.Line(ulX-gapHero/2, heroTop+0.5, ulX-gapHero/2, heroTop+21)
+
+	pdf.SetXY(totX, heroTop)
+	pdf.SetFont("Helvetica", "B", 6.8)
+	pdf.SetTextColor(greyR, greyG, greyB)
+	pdf.CellFormat(totColW, 3.6, "TOTAL VOLUME", "", 2, "L", false, 0, "")
+	pdf.SetXY(totX, heroTop+4)
+	pdf.SetFont("Helvetica", "B", 16.5)
+	pdf.SetTextColor(inkR, inkG, inkB)
+	pdf.CellFormat(totColW, 7.8, safeText(pdf, formatBytesReport(totalBytes)), "", 2, "L", false, 0, "")
+	drawSplitBar(pdf, totX, heroTop+13.2, totColW-10, 2.4, dl, ul, dlR, dlG, dlB, ulR, ulG, ulB)
+	if totSub != "" {
+		pdf.SetXY(totX, heroTop+17.2)
 		pdf.SetFont("Helvetica", "", 7.5)
 		pdf.SetTextColor(greyR, greyG, greyB)
-		pdf.CellFormat(colW2, 4, safeText(pdf, c.sub), "", 0, "L", false, 0, "")
+		pdf.CellFormat(totColW, 3.8, safeText(pdf, totSub), "", 0, "L", false, 0, "")
 	}
-	yy = statTop + 21
-	yy = drawTrafficCharts(pdf, rep, yy)
 
-	sectionHead(pdf, left, right, width, yy, "PER INTERFACE", accentR, accentG, accentB, borderR, borderG, borderB)
-	yy = pdf.GetY() + 3
-
-	// Table geometry: name takes the slack, the numeric columns are fixed so a
-	// long interface name wraps instead of pushing the numbers around. Rate
-	// columns are narrower than byte columns — formatted rates are short
-	// ("650 M", "1.2 G").
-	nameW := width - 28 - 26 - 26 - 26 - 24 - 24
-	cols := []float64{nameW, 28, 26, 26, 26, 24, 24}
-	colX := []float64{left, left + nameW, left + nameW + 28, left + nameW + 54,
-		left + nameW + 80, left + nameW + 106, left + nameW + 130}
-
-	pdf.SetFillColor(248, 250, 252)
-	pdf.SetDrawColor(borderR, borderG, borderB)
-	pdf.SetFont("Helvetica", "B", 8)
-	pdf.SetTextColor(greyR, greyG, greyB)
-	headers := []string{"INTERFACE", "DOWNLOAD", "UPLOAD", "TOTAL", "PEAK", "AVG", "P95"}
-	pdf.SetXY(left, yy)
-	for i, h := range headers {
-		align := "L"
-		if i > 0 {
-			align = "R"
+	dirStats := []struct {
+		x          float64
+		label      string
+		value, sub string
+		r, g, b    int
+	}{
+		{dlX, "DOWNLOAD", formatBytesReport(dl), dlSub, dlR, dlG, dlB},
+		{ulX, "UPLOAD", formatBytesReport(ul), ulSub, ulR, ulG, ulB},
+	}
+	for _, c := range dirStats {
+		pdf.SetXY(c.x, heroTop)
+		pdf.SetFont("Helvetica", "B", 6.8)
+		pdf.SetTextColor(c.r, c.g, c.b)
+		pdf.CellFormat(dirColW, 3.6, safeText(pdf, c.label), "", 2, "L", false, 0, "")
+		pdf.SetXY(c.x, heroTop+4)
+		pdf.SetFont("Helvetica", "B", 15)
+		pdf.SetTextColor(inkR, inkG, inkB)
+		pdf.CellFormat(dirColW, 7.8, safeText(pdf, c.value), "", 2, "L", false, 0, "")
+		if c.sub != "" {
+			pdf.SetXY(c.x, heroTop+13.2)
+			pdf.SetFont("Helvetica", "", 7.5)
+			pdf.SetTextColor(greyR, greyG, greyB)
+			pdf.CellFormat(dirColW, 3.8, safeText(pdf, c.sub), "", 0, "L", false, 0, "")
 		}
-		pdf.CellFormat(cols[i], 8, safeText(pdf, h), "", 0, align, true, 0, "")
 	}
-	yy += 8
+	yy = heroTop + 22.5
+	pdf.SetDrawColor(faintR, faintG, faintB)
+	pdf.SetLineWidth(0.2)
 	pdf.Line(left, yy, right, yy)
-
-	if len(rep.Usage) == 0 {
-		pdf.SetXY(left, yy+4)
-		pdf.SetFont("Helvetica", "I", 9.5)
-		pdf.SetTextColor(greyR, greyG, greyB)
-		pdf.CellFormat(width, 6, safeText(pdf, "Tidak ada data trafik untuk rentang ini."), "", 2, "L", false, 0, "")
-		yy += 10
-	}
+	yy += 4.5
 
 	sorted := append([]models.TrafficUsage(nil), rep.Usage...)
 	sort.SliceStable(sorted, func(i, j int) bool {
 		return sorted[i].DownloadBytes+sorted[i].UploadBytes >
 			sorted[j].DownloadBytes+sorted[j].UploadBytes
 	})
-	// Rate stats ride on the same identity the usage rows use (ifIndex →
-	// chart label), so a table row carries its own peak/avg/p95 next to the
-	// bytes it moved. Charts missing an interface report zeros.
-	statsByID := make(map[string]TrafficRateStats, len(rep.Series))
-	{
-		byIndex := make(map[string]TrafficChart, len(rep.Series))
-		for _, c := range rep.Series {
-			byIndex[c.Label] = c
+
+	// Compact volume-only ranking table when there are multiple interfaces.
+	// Keeping rates out of this table prevents GB vs Gbps confusion.
+	if len(sorted) > 1 {
+		sectionHead(pdf, left, right, width, yy, "RINGKASAN PER INTERFACE", inkR, inkG, inkB, faintR, faintG, faintB)
+		yy = pdf.GetY() + 2.5
+
+		cols := []float64{72, 24, 22, 24, 36}
+		colX := make([]float64, len(cols))
+		accX := left
+		for i, w := range cols {
+			colX[i] = accX
+			accX += w
 		}
-		for _, u := range rep.Usage {
-			chart, ok := byIndex[u.Name]
-			if !ok {
-				continue
+
+		drawRankHeader := func() {
+			pdf.SetFont("Helvetica", "B", 6.8)
+			pdf.SetTextColor(bodyR, bodyG, bodyB)
+			headers := []string{"INTERFACE", "DOWNLOAD", "UPLOAD", "TOTAL", "PORSI & RASIO"}
+			for i, h := range headers {
+				align := "R"
+				if i == 0 {
+					align = "L"
+				}
+				pdf.SetXY(colX[i], yy)
+				pdf.CellFormat(cols[i], 5.4, safeText(pdf, h), "", 0, align, false, 0, "")
 			}
-			statsByID[u.IfIndex] = combinedRateStats(
-				trafficRateStatsOf(chart.Download), trafficRateStatsOf(chart.Upload))
+			yy += 5.6
+			pdf.SetDrawColor(inkR, inkG, inkB)
+			pdf.SetLineWidth(0.35)
+			pdf.Line(left, yy, right, yy)
+			pdf.SetLineWidth(0.2)
 		}
-	}
-	pdf.SetFont("Helvetica", "", 9.5)
-	for _, u := range sorted {
-		rowH := 7.5
-		if yy+rowH > 270 {
+		drawRankHeader()
+
+		const tableFontSize = 8.3
+		const lineH = 4.0
+		for _, u := range sorted {
+			name := u.Name
+			if name == "" {
+				name = "Interface " + u.IfIndex
+			}
+			pdf.SetFont("Helvetica", "", tableFontSize)
+			lines := pdf.SplitLines([]byte(safeText(pdf, name)), cols[0]-3)
+			if len(lines) == 0 {
+				lines = [][]byte{[]byte(safeText(pdf, name))}
+			}
+			rowH := math.Max(6.8, float64(len(lines))*lineH+2.6)
+			if yy+rowH > pageBottom {
+				pdf.AddPage()
+				yy = 22
+				drawRankHeader()
+			}
+
+			textTop := yy + (rowH-float64(len(lines))*lineH)/2
+			pdf.SetXY(colX[0], textTop)
+			pdf.SetFont("Helvetica", "", tableFontSize)
+			pdf.SetTextColor(inkR, inkG, inkB)
+			pdf.MultiCell(cols[0]-3, lineH, safeText(pdf, name), "", "L", false)
+
+			ifTotal := u.DownloadBytes + u.UploadBytes
+			shareStr := formatSharePct(ifTotal, totalBytes)
+
+			pdf.SetXY(colX[1], yy)
+			pdf.SetFont("Helvetica", "", tableFontSize)
+			pdf.SetTextColor(dlR, dlG, dlB)
+			pdf.CellFormat(cols[1], rowH, formatBytesReport(u.DownloadBytes), "", 0, "R", false, 0, "")
+			pdf.SetTextColor(ulR, ulG, ulB)
+			pdf.CellFormat(cols[2], rowH, formatBytesReport(u.UploadBytes), "", 0, "R", false, 0, "")
+			pdf.SetTextColor(inkR, inkG, inkB)
+			pdf.SetFont("Helvetica", "B", tableFontSize)
+			pdf.CellFormat(cols[3], rowH, formatBytesReport(ifTotal), "", 0, "R", false, 0, "")
+
+			// Stacked DL/UL micro-bar + share percentage right-aligned.
+			const barW = 19.0
+			const barH = 2.0
+			const pctW = 12.5
+			barX := right - pctW - 2.2 - barW
+			barY := yy + (rowH-barH)/2
+			drawSplitBar(pdf, barX, barY, barW, barH, u.DownloadBytes, u.UploadBytes, dlR, dlG, dlB, ulR, ulG, ulB)
+			pdf.SetXY(right-pctW, yy)
+			pdf.SetFont("Helvetica", "", 7.5)
+			pdf.SetTextColor(greyR, greyG, greyB)
+			pdf.CellFormat(pctW, rowH, shareStr, "", 0, "R", false, 0, "")
+
+			yy += rowH
+			pdf.SetDrawColor(faintR, faintG, faintB)
+			pdf.SetLineWidth(0.15)
+			pdf.Line(left, yy, right, yy)
+		}
+
+		const totRowH = 7.2
+		if yy+totRowH > pageBottom {
 			pdf.AddPage()
-			yy = 20
+			yy = 22
+			drawRankHeader()
 		}
-		name := u.Name
-		if name == "" {
-			name = "Interface " + u.IfIndex
-		}
-		stats := statsByID[u.IfIndex]
-		pdf.SetTextColor(navyR, navyG, navyB)
-		pdf.SetXY(colX[0], yy)
-		pdf.CellFormat(cols[0]-2, rowH, safeText(pdf, name), "", 0, "L", false, 0, "")
-		pdf.SetTextColor(greyR, greyG, greyB)
-		pdf.CellFormat(cols[1], rowH, formatBytesReport(u.DownloadBytes), "", 0, "R", false, 0, "")
-		pdf.CellFormat(cols[2], rowH, formatBytesReport(u.UploadBytes), "", 0, "R", false, 0, "")
-		pdf.SetTextColor(navyR, navyG, navyB)
-		pdf.SetFont("Helvetica", "B", 9.5)
-		pdf.CellFormat(cols[3], rowH, formatBytesReport(u.DownloadBytes+u.UploadBytes), "", 0, "R", false, 0, "")
-		pdf.SetFont("Helvetica", "", 9.5)
-		pdf.SetTextColor(greyR, greyG, greyB)
-		pdf.CellFormat(cols[4], rowH, formatRateCell(stats.Peak), "", 0, "R", false, 0, "")
-		pdf.CellFormat(cols[5], rowH, formatRateCell(stats.Avg), "", 0, "R", false, 0, "")
-		pdf.CellFormat(cols[6], rowH, formatRateCell(stats.P95), "", 0, "R", false, 0, "")
-		pdf.Ln(rowH)
-		yy += rowH
-		pdf.SetDrawColor(borderR, borderG, borderB)
-		pdf.SetLineWidth(0.15)
+		pdf.SetFillColor(tintR, tintG, tintB)
+		pdf.Rect(left, yy, width, totRowH, "F")
+		pdf.SetDrawColor(inkR, inkG, inkB)
+		pdf.SetLineWidth(0.25)
 		pdf.Line(left, yy, right, yy)
+		pdf.SetFont("Helvetica", "B", tableFontSize)
+		pdf.SetTextColor(inkR, inkG, inkB)
+		pdf.SetXY(colX[0], yy)
+		pdf.CellFormat(cols[0]-3, totRowH, "Total", "", 0, "L", false, 0, "")
+		pdf.CellFormat(cols[1], totRowH, formatBytesReport(dl), "", 0, "R", false, 0, "")
+		pdf.CellFormat(cols[2], totRowH, formatBytesReport(ul), "", 0, "R", false, 0, "")
+		pdf.CellFormat(cols[3], totRowH, formatBytesReport(totalBytes), "", 0, "R", false, 0, "")
+		pdf.SetFont("Helvetica", "", 7.2)
+		pdf.SetTextColor(greyR, greyG, greyB)
+		ratioSummary := "—"
+		if totalBytes > 0 {
+			ratioSummary = fmt.Sprintf("DL %.0f%% / UL %.0f%%", dlPct, ulPct)
+		}
+		pdf.CellFormat(cols[4], totRowH, safeText(pdf, ratioSummary), "", 0, "R", false, 0, "")
+		yy += totRowH
+		pdf.SetDrawColor(inkR, inkG, inkB)
+		pdf.SetLineWidth(0.35)
+		pdf.Line(left, yy, right, yy)
+		pdf.SetLineWidth(0.2)
+		yy += 5
 	}
 
-	pdf.SetY(yy + 8)
-	pdf.SetFont("Helvetica", "I", 8)
+	// Build unified ordered card list so usage-only and series-only interfaces
+	// are both rendered without dropping data.
+	chartByLabel := make(map[string]TrafficChart, len(rep.Series))
+	for _, c := range rep.Series {
+		chartByLabel[c.Label] = c
+	}
+	seenLabel := make(map[string]bool, len(sorted)+len(rep.Series))
+	cards := make([]trafficCardItem, 0, len(sorted)+len(rep.Series))
+	for _, u := range sorted {
+		key := u.Name
+		if key == "" {
+			key = "Interface " + u.IfIndex
+		}
+		chart, hasSeries := chartByLabel[key]
+		seenLabel[key] = true
+		cards = append(cards, trafficCardItem{
+			Label:     key,
+			Usage:     u,
+			HasUsage:  true,
+			Chart:     chart,
+			HasSeries: hasSeries,
+		})
+	}
+	for _, c := range rep.Series {
+		if seenLabel[c.Label] {
+			continue
+		}
+		cards = append(cards, trafficCardItem{
+			Label:     c.Label,
+			Chart:     c,
+			HasSeries: true,
+		})
+	}
+
+	yy = drawTrafficCards(pdf, rep, loc, cards, totalBytes, yy)
+
+	// Methodology note stays quiet at the end of the report.
+	const noteH = 22.0
+	if yy+noteH > pageBottom {
+		pdf.AddPage()
+		yy = 22
+	}
+	pdf.SetDrawColor(faintR, faintG, faintB)
+	pdf.SetLineWidth(0.2)
+	pdf.Line(left, yy, right, yy)
+	yy += 3.5
+	pdf.SetXY(left, yy)
+	pdf.SetFont("Helvetica", "B", 6.5)
 	pdf.SetTextColor(greyR, greyG, greyB)
-	pdf.MultiCell(width, 4, safeText(pdf,
-		"Angka byte dihitung dari integrasi sampel laju (bit/detik) pada rentang di atas, "+
-			"dibagi 8. Celah sampling dihitung sebagai lebih sedikit trafik, bukan estimasi. "+
-			"Peak/Avg/P95 dihitung dari titik yang sama dengan grafik: peak = sampel tertinggi, "+
-			"avg = rata-rata, P95 = persentil ke-95 (95% waktu di bawah nilai ini). "+
-			"1 KB = 1024 byte."), "", "L", false)
+	pdf.CellFormat(width, 3.4, "CATATAN METODOLOGI", "", 2, "L", false, 0, "")
+	pdf.SetXY(left, yy+4)
+	pdf.SetFont("Helvetica", "", 7.5)
+	pdf.SetTextColor(bodyR, bodyG, bodyB)
+	pdf.MultiCell(width, 3.8, safeText(pdf,
+		"Angka volume dihitung dari integrasi sampel laju (bit/detik) dibagi 8; celah sampling "+
+			"tidak diestimasi. 1 KB = 1024 byte (B/KB/MB/GB/TB/PB). Kecepatan bandwidth memakai basis "+
+			"desimal (bps/kbps/Mbps/Gbps) dan dipisahkan per arah Download (DL) dan Upload (UL). "+
+			"Angka utama Peak, Rata-rata, dan P95 pada kartu menampilkan arah dominan agar tidak "+
+			"mencampur maksimum satu arah dengan jumlah dua arah. P95 adalah persentil ke-95 "+
+			"(95% waktu berada di bawah nilai tersebut)."), "", "L", false)
 
 	var buf bytes.Buffer
 	if err := pdf.Output(&buf); err != nil {
@@ -309,138 +434,336 @@ func BuildTraffic(rep TrafficReport) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-// drawTrafficCharts renders one line chart per interface below the summary.
-// gofpdf has no chart primitives, so the plot is drawn directly: horizontal
-// grid lines with a bps axis on the left (values right-aligned, the unit label
-// above them so it never collides with a tick), a light area fill under each
-// line, and three time ticks. Download is green and upload red, the same pair
-// the sensor board uses. Returns the y after the last chart.
-func drawTrafficCharts(pdf *gofpdf.Fpdf, rep TrafficReport, y float64) float64 {
-	if len(rep.Series) == 0 {
-		return y
+// trafficCardItem joins an interface's volume row and plotted series into one
+// self-contained editorial card.
+type trafficCardItem struct {
+	Label     string
+	Usage     models.TrafficUsage
+	HasUsage  bool
+	Chart     TrafficChart
+	HasSeries bool
+}
+
+// drawSplitBar draws a horizontal proportional DL/UL bar on a light neutral
+// track. When both values are zero, only the quiet track is shown.
+func drawSplitBar(pdf *gofpdf.Fpdf, x, y, w, h, dl, ul float64, dlR, dlG, dlB, ulR, ulG, ulB int) {
+	pdf.SetFillColor(240, 240, 243)
+	pdf.Rect(x, y, w, h, "F")
+	total := dl + ul
+	if total <= 0 {
+		return
 	}
-	const (
-		left  = reportLeft
-		right = reportRight
-		width = reportWidth
-	)
-	greyR, greyG, greyB := 100, 116, 139
-	gridR, gridG, gridB := 237, 240, 244
-	borderR, borderG, borderB := 226, 232, 240
-	navyR, navyG, navyB := 30, 41, 59
+	dlW := w * (dl / total)
+	if dlW > 0 {
+		pdf.SetFillColor(dlR, dlG, dlB)
+		pdf.Rect(x, y, dlW, h, "F")
+	}
+	ulW := w - dlW
+	if ulW > 0 {
+		pdf.SetFillColor(ulR, ulG, ulB)
+		pdf.Rect(x+dlW, y, ulW, h, "F")
+	}
+}
 
-	sectionHead(pdf, left, right, width, y, "GRAFIK TRAFIK", 37, 99, 235, borderR, borderG, borderB)
-	y = pdf.GetY() + 5
-
+// drawTrafficCards renders one integrated card per interface: header with
+// device-traffic share, a 4-column metric strip (Volume, Peak, Rata-rata, P95)
+// broken down explicitly into DL and UL, and the rate chart directly beneath.
+func drawTrafficCards(pdf *gofpdf.Fpdf, rep TrafficReport, loc *time.Location, cards []trafficCardItem, totalDeviceBytes, y float64) float64 {
 	const (
-		axisW      = 28.0 // left gutter for the bps tick labels
-		titleH     = 12.0 // interface name row + unit row above the plot
-		plotH      = 42.0 // drawing height per interface
-		labelH     = 5.0  // time labels under the plot
-		plotW      = width - axisW
-		blockH     = titleH + plotH + labelH + 11
+		left       = reportLeft
+		right      = reportRight
+		width      = reportWidth
+		pageBottom = 275.0
+		padX       = 4.5
+		padTop     = 4.0
+		padBot     = 3.8
+		innerW     = width - 2*padX
+		axisW      = 14.0
+		plotH      = 30.0
+		legendH    = 4.8
+		tickLabelH = 4.4
+		emptyPlotH = 11.0
+		metricH    = 17.2
+		gapAfter   = 5.0
+		headH      = 9.5
 		gridLines  = 5
-		downloadRR = 22
-		downloadGG = 163
-		downloadBB = 74
-		uploadRR   = 220
-		uploadGG   = 38
-		uploadBB   = 38
+		titleLineH = 4.4
 	)
+	axisR, axisG, axisB := 203, 203, 208
+	gridR, gridG, gridB := 240, 240, 243
+	dlR, dlG, dlB := 21, 128, 61
+	ulR, ulG, ulB := 185, 28, 28
 
-	loc := rep.Loc
-	if loc == nil {
-		loc = time.UTC
+	if len(cards) == 0 {
+		sectionHead(pdf, left, right, width, y, "DETAIL PER INTERFACE", inkR, inkG, inkB, faintR, faintG, faintB)
+		y = pdf.GetY() + 3.5
+		pdf.SetXY(left, y)
+		pdf.SetFont("Helvetica", "I", 8.5)
+		pdf.SetTextColor(greyR, greyG, greyB)
+		pdf.CellFormat(width, 5, safeText(pdf, "Tidak ada data trafik untuk rentang ini."), "", 2, "L", false, 0, "")
+		return y + 10
 	}
 
-	for _, chart := range rep.Series {
-		if y+blockH > 268 {
+	measureCard := func(item trafficCardItem) (headerH, chartAreaH, cardH, maxV float64) {
+		shareVisible := item.HasUsage && totalDeviceBytes > 0
+		titleMaxW := innerW
+		if shareVisible {
+			titleMaxW = innerW - 42
+		}
+		pdf.SetFont("Helvetica", "B", 9.6)
+		titleLines := pdf.SplitLines([]byte(safeText(pdf, item.Label)), titleMaxW)
+		if len(titleLines) == 0 {
+			titleLines = [][]byte{[]byte(safeText(pdf, item.Label))}
+		}
+		headerH = math.Max(5.8, float64(len(titleLines))*titleLineH+1.6)
+		if item.HasSeries {
+			for _, p := range item.Chart.Download {
+				maxV = math.Max(maxV, p.Value)
+			}
+			for _, p := range item.Chart.Upload {
+				maxV = math.Max(maxV, p.Value)
+			}
+		}
+		if maxV > 0 {
+			chartAreaH = legendH + plotH + tickLabelH
+		} else {
+			chartAreaH = emptyPlotH
+		}
+		// padTop + header + rule gap (3.2) + metricH + divider gap (3.0) + chartAreaH + padBot
+		cardH = padTop + headerH + 3.2 + metricH + 3.0 + chartAreaH + padBot
+		return
+	}
+
+	// Never orphan the section heading without its first card.
+	_, _, firstCardH, _ := measureCard(cards[0])
+	if y+headH+firstCardH > pageBottom {
+		pdf.AddPage()
+		y = 22
+	}
+	sectionHead(pdf, left, right, width, y, "DETAIL PER INTERFACE", inkR, inkG, inkB, faintR, faintG, faintB)
+	y = pdf.GetY() + 3.5
+
+	for _, item := range cards {
+		headerH, _, cardH, maxV := measureCard(item)
+		if y+cardH > pageBottom {
 			pdf.AddPage()
-			y = 20
+			y = 22
+			sectionHead(pdf, left, right, width, y, "DETAIL PER INTERFACE (LANJUTAN)", inkR, inkG, inkB, faintR, faintG, faintB)
+			y = pdf.GetY() + 3.5
 		}
 
-		plotLeft := left + axisW
-		// Row 1: interface name on its own line, legend right-aligned on the
-		// same baseline so the plot below starts clean.
-		pdf.SetXY(left, y)
-		pdf.SetFont("Helvetica", "B", 9.5)
-		pdf.SetTextColor(navyR, navyG, navyB)
-		pdf.CellFormat(axisW+plotW-46, 5.5, safeText(pdf, chart.Label), "", 0, "L", false, 0, "")
-		legendX := left + axisW + plotW - 44
-		legendY := y + 3
-		pdf.SetFont("Helvetica", "", 7.5)
-		pdf.SetTextColor(greyR, greyG, greyB)
-		drawLegendItem(pdf, legendX, legendY, downloadRR, downloadGG, downloadBB)
-		pdf.SetXY(legendX+6, y+1)
-		pdf.CellFormat(15, 4, "Download", "", 0, "L", false, 0, "")
-		drawLegendItem(pdf, legendX+23, legendY, uploadRR, uploadGG, uploadBB)
-		pdf.SetXY(legendX+29, y+1)
-		pdf.CellFormat(13, 4, "Upload", "", 0, "L", false, 0, "")
+		innerX := left + padX
+		innerRight := right - padX
 
-		top := y + titleH
-		bottom := top + plotH
+		// Outer editorial card border.
+		pdf.SetDrawColor(faintR, faintG, faintB)
+		pdf.SetLineWidth(0.25)
+		pdf.RoundedRect(left, y, width, cardH, 1.0, "1234", "D")
 
-		// Row 2: the unit sits in the axis gutter, right-aligned with the tick
-		// column, clear of both the title and the topmost tick. Bold so the
-		// scale of every tick below ("10 M", "20 M"…) reads as Mbps at a glance.
-		pdf.SetFont("Helvetica", "B", 7.5)
-		pdf.SetTextColor(navyR, navyG, navyB)
-		pdf.SetXY(left, top-5)
-		pdf.CellFormat(axisW-2, 4, "Mbps", "", 0, "R", false, 0, "")
-
-		maxV := 0.0
-		for _, p := range chart.Download {
-			maxV = math.Max(maxV, p.Value)
+		// Card header: interface title left, share of total traffic right.
+		curY := y + padTop
+		pdf.SetXY(innerX, curY)
+		pdf.SetFont("Helvetica", "B", 9.6)
+		pdf.SetTextColor(inkR, inkG, inkB)
+		shareVisible := item.HasUsage && totalDeviceBytes > 0
+		titleMaxW := innerW
+		if shareVisible {
+			titleMaxW = innerW - 42
 		}
-		for _, p := range chart.Upload {
-			maxV = math.Max(maxV, p.Value)
-		}
-		if maxV <= 0 {
-			pdf.SetXY(plotLeft, top)
-			pdf.SetFont("Helvetica", "I", 9)
+		pdf.MultiCell(titleMaxW, titleLineH, safeText(pdf, item.Label), "", "L", false)
+		if shareVisible {
+			ifTotal := item.Usage.DownloadBytes + item.Usage.UploadBytes
+			shareText := formatSharePct(ifTotal, totalDeviceBytes) + " dari total trafik"
+			pdf.SetXY(innerRight-42, curY)
+			pdf.SetFont("Helvetica", "", 7.5)
 			pdf.SetTextColor(greyR, greyG, greyB)
-			pdf.CellFormat(plotW, plotH, safeText(pdf, "Tidak ada data pada rentang ini."), "", 0, "C", false, 0, "")
-			y = bottom + labelH + 6
+			pdf.CellFormat(42, titleLineH, safeText(pdf, shareText), "", 0, "R", false, 0, "")
+		}
+
+		ruleY := curY + headerH
+		pdf.SetDrawColor(inkR, inkG, inkB)
+		pdf.SetLineWidth(0.32)
+		pdf.Line(innerX, ruleY, innerRight, ruleY)
+		pdf.SetLineWidth(0.2)
+
+		// 4-column metric strip: Volume | Peak | Rata-rata | P95.
+		mTop := ruleY + 3.2
+		colW := innerW / 4.0
+
+		dlStats := trafficRateStatsOf(item.Chart.Download)
+		ulStats := trafficRateStatsOf(item.Chart.Upload)
+
+		ifTotal := item.Usage.DownloadBytes + item.Usage.UploadBytes
+		volMain := "—"
+		volDL, volUL := "—", "—"
+		if item.HasUsage {
+			volMain = formatBytesReport(ifTotal)
+			if ifTotal > 0 {
+				volDL = fmt.Sprintf("%s (%.0f%%)", formatBytesReport(item.Usage.DownloadBytes), item.Usage.DownloadBytes/ifTotal*100)
+				volUL = fmt.Sprintf("%s (%.0f%%)", formatBytesReport(item.Usage.UploadBytes), item.Usage.UploadBytes/ifTotal*100)
+			} else {
+				volDL = "0 B"
+				volUL = "0 B"
+			}
+		}
+
+		rateMetric := func(label string, dlVal, ulVal float64) (string, string, string, string, string) {
+			if !item.HasSeries {
+				return label, "—", "", "—", "—"
+			}
+			dom, tag := dominantRate(dlVal, ulVal)
+			return label, formatRateCell(dom), tag, formatRateCell(dlVal), formatRateCell(ulVal)
+		}
+
+		type metricCol struct {
+			label    string
+			main     string
+			mainTag  string
+			dl, ul   string
+			mutedVal bool
+		}
+		pLabel, pMain, pTag, pDL, pUL := rateMetric("PEAK", dlStats.Peak, ulStats.Peak)
+		aLabel, aMain, aTag, aDL, aUL := rateMetric("RATA-RATA", dlStats.Avg, ulStats.Avg)
+		qLabel, qMain, qTag, qDL, qUL := rateMetric("P95", dlStats.P95, ulStats.P95)
+
+		mCols := []metricCol{
+			{label: "VOLUME TERPAKAI", main: volMain, dl: volDL, ul: volUL, mutedVal: !item.HasUsage},
+			{label: pLabel, main: pMain, mainTag: pTag, dl: pDL, ul: pUL, mutedVal: !item.HasSeries},
+			{label: aLabel, main: aMain, mainTag: aTag, dl: aDL, ul: aUL, mutedVal: !item.HasSeries},
+			{label: qLabel, main: qMain, mainTag: qTag, dl: qDL, ul: qUL, mutedVal: !item.HasSeries},
+		}
+
+		for i, mc := range mCols {
+			cx := innerX + float64(i)*colW
+			boxX := cx
+			boxW := colW - 3.0
+			if i > 0 {
+				pdf.SetDrawColor(faintR, faintG, faintB)
+				pdf.SetLineWidth(0.2)
+				pdf.Line(cx, mTop+0.4, cx, mTop+metricH-0.4)
+				boxX = cx + 3.0
+				if i < len(mCols)-1 {
+					boxW = colW - 6.0
+				} else {
+					boxW = colW - 3.0
+				}
+			}
+
+			pdf.SetXY(boxX, mTop)
+			pdf.SetFont("Helvetica", "B", 6.2)
+			pdf.SetTextColor(greyR, greyG, greyB)
+			pdf.CellFormat(boxW, 3.2, safeText(pdf, mc.label), "", 0, "L", false, 0, "")
+
+			pdf.SetXY(boxX, mTop+3.4)
+			pdf.SetFont("Helvetica", "B", 10.5)
+			if mc.mutedVal {
+				pdf.SetTextColor(greyR, greyG, greyB)
+			} else {
+				pdf.SetTextColor(inkR, inkG, inkB)
+			}
+			mainTxt := safeText(pdf, mc.main)
+			mainW := pdf.GetStringWidth(mainTxt)
+			pdf.CellFormat(mainW+1.0, 5.2, mainTxt, "", 0, "L", false, 0, "")
+			if mc.mainTag != "" {
+				pdf.SetXY(boxX+mainW+1.4, mTop+4.3)
+				pdf.SetFont("Helvetica", "", 6.4)
+				pdf.SetTextColor(greyR, greyG, greyB)
+				pdf.CellFormat(boxW-mainW-1.4, 3.8, safeText(pdf, mc.mainTag), "", 0, "L", false, 0, "")
+			}
+
+			// DL sub-line.
+			pdf.SetXY(boxX, mTop+9.5)
+			pdf.SetFont("Helvetica", "B", 6.4)
+			pdf.SetTextColor(dlR, dlG, dlB)
+			pdf.CellFormat(6.0, 3.6, "DL", "", 0, "L", false, 0, "")
+			pdf.SetFont("Helvetica", "", 7.2)
+			if mc.mutedVal {
+				pdf.SetTextColor(greyR, greyG, greyB)
+			} else {
+				pdf.SetTextColor(bodyR, bodyG, bodyB)
+			}
+			pdf.CellFormat(boxW-6.0, 3.6, safeText(pdf, mc.dl), "", 0, "R", false, 0, "")
+
+			// UL sub-line.
+			pdf.SetXY(boxX, mTop+13.3)
+			pdf.SetFont("Helvetica", "B", 6.4)
+			pdf.SetTextColor(ulR, ulG, ulB)
+			pdf.CellFormat(6.0, 3.6, "UL", "", 0, "L", false, 0, "")
+			pdf.SetFont("Helvetica", "", 7.2)
+			if mc.mutedVal {
+				pdf.SetTextColor(greyR, greyG, greyB)
+			} else {
+				pdf.SetTextColor(bodyR, bodyG, bodyB)
+			}
+			pdf.CellFormat(boxW-6.0, 3.6, safeText(pdf, mc.ul), "", 0, "R", false, 0, "")
+		}
+
+		// Subtle divider separating metrics from embedded chart.
+		chartTop := mTop + metricH + 3.0
+		pdf.SetDrawColor(faintR, faintG, faintB)
+		pdf.SetLineWidth(0.18)
+		pdf.Line(innerX, chartTop-1.5, innerRight, chartTop-1.5)
+
+		if maxV <= 0 {
+			pdf.SetFillColor(tintR, tintG, tintB)
+			pdf.Rect(innerX, chartTop, innerW, emptyPlotH, "F")
+			pdf.SetXY(innerX, chartTop)
+			pdf.SetFont("Helvetica", "I", 7.8)
+			pdf.SetTextColor(greyR, greyG, greyB)
+			pdf.CellFormat(innerW, emptyPlotH, safeText(pdf, "Tidak ada data grafik pada rentang ini."), "", 0, "C", false, 0, "")
+			y += cardH + gapAfter
 			continue
 		}
-		// Ticks land on multiples of a 1/2/5 × 10ⁿ step, so every label reads as
-		// a whole number ("10 M", not "12.5 M") and the top of the axis is the
-		// last tick, not an unrelated round number.
+
+		plotLeft := innerX + axisW
+		plotW := innerW - axisW
 		step := niceRateStep(maxV, gridLines)
 		tickCount := int(math.Ceil(maxV / step))
 		if tickCount < 1 {
 			tickCount = 1
 		}
 		niceMax := step * float64(tickCount)
-
-		// One scale for the whole axis, printed once in the unit row: ticks are
-		// plain numbers ("40", "30"…) under "Mbps" instead of a repeated
-		// suffix that made the gutter cramped and the scale easy to miss.
 		scale, unitLabel := rateAxisScale(step)
-		pdf.SetFont("Helvetica", "B", 7.5)
-		pdf.SetTextColor(navyR, navyG, navyB)
-		pdf.SetXY(left, top-5)
-		pdf.CellFormat(axisW-2, 4, unitLabel, "", 0, "R", false, 0, "")
 
-		// Y axis line plus small outward ticks, so the labels sit on a real
-		// scale instead of floating beside the plot.
-		pdf.SetDrawColor(203, 213, 225)
-		pdf.SetLineWidth(0.2)
-		pdf.Line(plotLeft, top, plotLeft, bottom)
+		// Top legend bar inside chart section: axis unit on left, DL/UL legend on right.
+		pdf.SetFont("Helvetica", "B", 6.4)
+		pdf.SetTextColor(bodyR, bodyG, bodyB)
+		pdf.SetXY(innerX, chartTop+0.4)
+		pdf.CellFormat(axisW-2.0, 3.4, unitLabel, "", 0, "R", false, 0, "")
 
-		pdf.SetFont("Helvetica", "", 8)
+		legendX := innerRight - 38
+		legendY := chartTop + 2.0
+		pdf.SetFont("Helvetica", "", 6.9)
+		pdf.SetTextColor(bodyR, bodyG, bodyB)
+		drawLegendItem(pdf, legendX, legendY, dlR, dlG, dlB, true)
+		pdf.SetXY(legendX+5.2, chartTop+0.2)
+		pdf.CellFormat(14.5, 3.6, "Download", "", 0, "L", false, 0, "")
+		drawLegendItem(pdf, legendX+21.5, legendY, ulR, ulG, ulB, false)
+		pdf.SetXY(legendX+26.7, chartTop+0.2)
+		pdf.CellFormat(11.3, 3.6, "Upload", "", 0, "L", false, 0, "")
+
+		top := chartTop + legendH
+		bottom := top + plotH
+
+		pdf.SetFont("Helvetica", "", 6.8)
 		for i := 0; i <= tickCount; i++ {
 			frac := float64(i) / float64(tickCount)
 			gy := bottom - frac*plotH
-			pdf.SetTextColor(71, 85, 105)
-			pdf.SetXY(left, gy-2.1)
-			pdf.CellFormat(axisW-4, 4.2, fmt.Sprintf("%.0f", step*float64(i)/scale), "", 0, "R", false, 0, "")
-			pdf.SetDrawColor(203, 213, 225)
+			pdf.SetTextColor(bodyR, bodyG, bodyB)
+			pdf.SetXY(innerX, gy-1.8)
+			pdf.CellFormat(axisW-2.4, 3.6, fmt.Sprintf("%.0f", step*float64(i)/scale), "", 0, "R", false, 0, "")
+			pdf.SetDrawColor(axisR, axisG, axisB)
 			pdf.SetLineWidth(0.2)
-			pdf.Line(plotLeft-1.2, gy, plotLeft, gy)
-			pdf.SetDrawColor(gridR, gridG, gridB)
-			pdf.Line(plotLeft, gy, plotLeft+plotW, gy)
+			pdf.Line(plotLeft-1.0, gy, plotLeft, gy)
+			if i > 0 {
+				pdf.SetDrawColor(gridR, gridG, gridB)
+				pdf.Line(plotLeft, gy, plotLeft+plotW, gy)
+			}
 		}
+
+		pdf.SetDrawColor(axisR, axisG, axisB)
+		pdf.SetLineWidth(0.2)
+		pdf.Line(plotLeft, top, plotLeft, bottom)
 
 		xAt := func(t time.Time) float64 {
 			span := rep.To.Sub(rep.From).Seconds()
@@ -475,23 +798,24 @@ func drawTrafficCharts(pdf *gofpdf.Fpdf, rep TrafficReport, y float64) float64 {
 			return out
 		}
 
-		// Area fill first (light), then the stroke, so the line stays crisp.
-		drawSeries := func(points []TrafficPoint, r, g, b int) {
-			pdf.SetFillColor(r, g, b)
-			pdf.SetAlpha(0.08, "Normal")
-			for _, run := range runs(points) {
-				pdf.MoveTo(xAt(run[0].TS), bottom)
-				for _, p := range run {
-					pdf.LineTo(xAt(p.TS), yAt(p.Value))
-				}
-				pdf.LineTo(xAt(run[len(run)-1].TS), bottom)
-				pdf.ClosePath()
-				pdf.DrawPath("F")
+		// Draw download wash first, then both crisp strokes (download below,
+		// upload on top) so overlapping traces stay distinct.
+		pdf.SetFillColor(dlR, dlG, dlB)
+		pdf.SetAlpha(0.08, "Normal")
+		for _, run := range runs(item.Chart.Download) {
+			pdf.MoveTo(xAt(run[0].TS), bottom)
+			for _, p := range run {
+				pdf.LineTo(xAt(p.TS), yAt(p.Value))
 			}
-			pdf.SetAlpha(1, "Normal")
+			pdf.LineTo(xAt(run[len(run)-1].TS), bottom)
+			pdf.ClosePath()
+			pdf.DrawPath("F")
+		}
+		pdf.SetAlpha(1, "Normal")
 
+		strokeSeries := func(points []TrafficPoint, r, g, b int, lw float64) {
 			pdf.SetDrawColor(r, g, b)
-			pdf.SetLineWidth(0.45)
+			pdf.SetLineWidth(lw)
 			pdf.SetLineJoinStyle("round")
 			pdf.SetLineCapStyle("round")
 			for _, run := range runs(points) {
@@ -502,41 +826,74 @@ func drawTrafficCharts(pdf *gofpdf.Fpdf, rep TrafficReport, y float64) float64 {
 				pdf.DrawPath("D")
 			}
 		}
-		drawSeries(chart.Upload, uploadRR, uploadGG, uploadBB)
-		drawSeries(chart.Download, downloadRR, downloadGG, downloadBB)
+		strokeSeries(item.Chart.Download, dlR, dlG, dlB, 0.45)
+		strokeSeries(item.Chart.Upload, ulR, ulG, ulB, 0.38)
 
-		// Baseline under the plot, in the border tone, to close the frame.
-		pdf.SetDrawColor(borderR, borderG, borderB)
+		pdf.SetDrawColor(axisR, axisG, axisB)
 		pdf.SetLineWidth(0.25)
 		pdf.Line(plotLeft, bottom, plotLeft+plotW, bottom)
 
-		// Three time ticks: start, midpoint, end.
-		pdf.SetFont("Helvetica", "", 7)
+		pdf.SetFont("Helvetica", "", 6.6)
 		pdf.SetTextColor(greyR, greyG, greyB)
-		mid := rep.From.Add(rep.To.Sub(rep.From) / 2)
-		tick := func(t time.Time) string { return t.In(loc).Format("02 Jan 15:04") }
-		const tickW = 34.0
-		pdf.SetXY(plotLeft, bottom+1.6)
-		pdf.CellFormat(tickW, 4, tick(rep.From), "", 0, "L", false, 0, "")
-		pdf.SetXY(plotLeft+plotW/2-tickW/2, bottom+1.6)
-		pdf.CellFormat(tickW, 4, tick(mid), "", 0, "C", false, 0, "")
-		pdf.SetXY(plotLeft+plotW-tickW, bottom+1.6)
-		pdf.CellFormat(tickW, 4, tick(rep.To), "", 0, "R", false, 0, "")
+		span := rep.To.Sub(rep.From)
+		const tickCountX = 4
+		const tickW = 28.0
+		for i := 0; i <= tickCountX; i++ {
+			frac := float64(i) / tickCountX
+			tx := plotLeft + frac*plotW
+			pdf.SetDrawColor(axisR, axisG, axisB)
+			pdf.SetLineWidth(0.2)
+			pdf.Line(tx, bottom, tx, bottom+1.0)
+			t := rep.From.Add(time.Duration(float64(span) * frac)).In(loc)
+			label := formatChartTickTime(t, span)
+			switch i {
+			case 0:
+				pdf.SetXY(tx, bottom+1.4)
+				pdf.CellFormat(tickW, 3.2, safeText(pdf, label), "", 0, "L", false, 0, "")
+			case tickCountX:
+				pdf.SetXY(tx-tickW, bottom+1.4)
+				pdf.CellFormat(tickW, 3.2, safeText(pdf, label), "", 0, "R", false, 0, "")
+			default:
+				pdf.SetXY(tx-tickW/2, bottom+1.4)
+				pdf.CellFormat(tickW, 3.2, safeText(pdf, label), "", 0, "C", false, 0, "")
+			}
+		}
 
-		y = bottom + labelH + 6
+		y += cardH + gapAfter
 	}
 	return y
 }
 
-// drawLegendItem draws a short key line for the chart legend.
-func drawLegendItem(pdf *gofpdf.Fpdf, x, y float64, r, g, b int) {
+// drawLegendItem draws a key swatch matching the plot: filled wash+line for
+// Download, crisp single stroke for Upload, both centered on the same y.
+func drawLegendItem(pdf *gofpdf.Fpdf, x, y float64, r, g, b int, filled bool) {
+	if filled {
+		pdf.SetFillColor(r, g, b)
+		pdf.SetAlpha(0.14, "Normal")
+		pdf.Rect(x, y, 4.2, 1.5, "F")
+		pdf.SetAlpha(1, "Normal")
+		pdf.SetDrawColor(r, g, b)
+		pdf.SetLineWidth(0.55)
+		pdf.Line(x, y, x+4.2, y)
+		return
+	}
 	pdf.SetDrawColor(r, g, b)
-	pdf.SetLineWidth(0.8)
-	pdf.Line(x, y, x+4.5, y)
+	pdf.SetLineWidth(0.5)
+	pdf.Line(x, y, x+4.2, y)
+}
+
+// formatChartTickTime uses Indonesian month abbreviations so chart axes stay
+// in the same language as the rest of the report.
+func formatChartTickTime(t time.Time, span time.Duration) string {
+	if span <= 36*time.Hour {
+		return fmt.Sprintf("%02d:%02d", t.Hour(), t.Minute())
+	}
+	months := [...]string{"Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"}
+	return fmt.Sprintf("%d %s %02d:%02d", t.Day(), months[t.Month()-1], t.Hour(), t.Minute())
 }
 
 // trafficRateStatsOf reduces a direction's samples; empty series reports zeros
-// so an interface with no traffic still prints "0" instead of a blank cell.
+// so an interface with no traffic still prints "0 bps" instead of a blank cell.
 func trafficRateStatsOf(points []TrafficPoint) TrafficRateStats {
 	if len(points) == 0 {
 		return TrafficRateStats{}
@@ -562,14 +919,20 @@ func trafficRateStatsOf(points []TrafficPoint) TrafficRateStats {
 	return TrafficRateStats{Peak: peak, Avg: sum / float64(len(values)), P95: values[idx]}
 }
 
-// combinedRateStats folds download+upload into one line's stats: the peak over
-// both directions and the mean of the per-sample combined rate, approximated
-// as dl.Avg + ul.Avg (each sample is a mean rate over the same interval, so
-// the sums align).
-func combinedRateStats(dl, ul TrafficRateStats) TrafficRateStats {
-	peak := math.Max(dl.Peak, ul.Peak)
-	p95 := math.Max(dl.P95, ul.P95)
-	return TrafficRateStats{Peak: peak, Avg: dl.Avg + ul.Avg, P95: p95}
+// dominantRate picks the larger direction and labels it explicitly ("DL",
+// "UL", or "DL/UL" on a tie) so a summary figure never mixes a single-direction
+// max with a two-direction sum.
+func dominantRate(dl, ul float64) (float64, string) {
+	if dl <= 0 && ul <= 0 {
+		return 0, ""
+	}
+	if dl > ul {
+		return dl, "DL"
+	}
+	if ul > dl {
+		return ul, "UL"
+	}
+	return dl, "DL/UL"
 }
 
 // TrafficFilename names the file after the interface(s) and the device host,
@@ -599,6 +962,19 @@ func TrafficFilename(target models.Target, usage []models.TrafficUsage, from tim
 	return "traffic-" + slugName(host) + "-" + slugName(part) + "-" + from.In(loc).Format("20060102") + ".pdf"
 }
 
+// formatSharePct formats an interface's share of total traffic, showing
+// "<0.1%" for non-zero links smaller than 0.05% so active ports never read 0%.
+func formatSharePct(part, total float64) string {
+	if total <= 0 || part <= 0 {
+		return "0%"
+	}
+	pct := part / total * 100
+	if pct < 0.05 {
+		return "<0.1%"
+	}
+	return fmt.Sprintf("%.1f%%", pct)
+}
+
 // formatBytesReport scales a byte count to a short human label using binary
 // units, matching how the sensor page prints volumes.
 func formatBytesReport(v float64) string {
@@ -620,22 +996,30 @@ func formatBytesReport(v float64) string {
 	return fmt.Sprintf("%s %s", trimZeros(fmt.Sprintf("%.*f", decimals, v)), units[idx])
 }
 
-// formatRateCell prints one table rate value with the same k/M/G scaling as
-// the chart axis, so a table cell and the plotted line read the same numbers.
+// formatRateCell prints a bandwidth rate with explicit decimal SI units
+// (bps/kbps/Mbps/Gbps) and adaptive precision so GB and Gbps can never be
+// confused and values like 1.024 Gbps keep meaningful digits.
 func formatRateCell(bps float64) string {
-	if bps == 0 {
-		return "0"
+	if bps <= 0 {
+		return "0 bps"
 	}
-	scale, unit := 1.0, ""
+	scale, unit := 1.0, "bps"
 	switch {
 	case bps >= 1e9:
-		scale, unit = 1e9, "G"
+		scale, unit = 1e9, "Gbps"
 	case bps >= 1e6:
-		scale, unit = 1e6, "M"
+		scale, unit = 1e6, "Mbps"
 	case bps >= 1e3:
-		scale, unit = 1e3, "k"
+		scale, unit = 1e3, "kbps"
 	}
-	return fmt.Sprintf("%s %s", trimZeros(fmt.Sprintf("%.1f", bps/scale)), unit)
+	v := bps / scale
+	decimals := 2
+	if unit == "bps" || v >= 100 {
+		decimals = 0
+	} else if v >= 10 {
+		decimals = 1
+	}
+	return fmt.Sprintf("%s %s", trimZeros(fmt.Sprintf("%.*f", decimals, v)), unit)
 }
 
 // trimZeros removes trailing zeros after the decimal point.

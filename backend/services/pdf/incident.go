@@ -65,6 +65,7 @@ func (rep Report) VendorName(ctx context.Context, id string) (string, error) {
 // core font cannot encode a rune (gofpdf's built-in fonts are Latin-1 only).
 func BuildIncident(rep Report) ([]byte, error) {
 	pdf := gofpdf.New("P", "mm", "A4", "")
+	pdf.AliasNbPages("")
 	pdf.SetMargins(16, 16, 16)
 	pdf.SetAutoPageBreak(true, 20)
 	pdf.SetTitle("Laporan Gangguan (RFO) - "+rep.Target.Name, true)
@@ -77,23 +78,7 @@ func BuildIncident(rep Report) ([]byte, error) {
 		width = 178.0
 	)
 
-	// Ink-on-white palette: near-black text, mid-grey labels, hairline rules.
-	inkR, inkG, inkB := 24, 24, 27
-	greyR, greyG, greyB := 113, 113, 122
-	faintR, faintG, faintB := 228, 228, 231
-
-	pdf.SetFooterFunc(func() {
-		pdf.SetY(-16)
-		pdf.SetDrawColor(faintR, faintG, faintB)
-		pdf.SetLineWidth(0.2)
-		pdf.Line(left, pdf.GetY(), right, pdf.GetY())
-		pdf.SetY(-13)
-		pdf.SetFont("Helvetica", "", 7.5)
-		pdf.SetTextColor(greyR, greyG, greyB)
-		pdf.SetX(left)
-		pdf.CellFormat(width/2, 4, safeText(pdf, "Digenerate otomatis oleh ZentMonitor"), "", 0, "L", false, 0, "")
-		pdf.CellFormat(width/2, 4, fmt.Sprintf("Halaman %d", pdf.PageNo()), "", 0, "R", false, 0, "")
-	})
+	pdfReportFooter(pdf)
 
 	pdf.AddPage()
 	grouped := len(rep.Entries) > 1
@@ -101,89 +86,32 @@ func BuildIncident(rep Report) ([]byte, error) {
 	// --- Brand header: logo + publisher name ---
 	headerBottom := pdfBrandHeader(pdf, rep.Company, "Laporan Gangguan - Reason For Outage", rep.LogoPath)
 
-	yy := headerBottom + 10
-
-	// --- Kicker, then title with the status chip on the same baseline ---
-	pdf.SetXY(left, yy)
-	pdf.SetFont("Helvetica", "", 8.5)
-	pdf.SetTextColor(greyR, greyG, greyB)
-	pdf.CellFormat(width, 4, safeText(pdf, "LAPORAN GANGGUAN / REASON FOR OUTAGE"), "", 2, "L", false, 0, "")
-
-	yy += 8
-	pdf.SetXY(left, yy)
-	pdf.SetFont("Helvetica", "B", 21)
-	pdf.SetTextColor(inkR, inkG, inkB)
-	pdf.CellFormat(width-42, 10, safeText(pdf, rep.Target.Name), "", 0, "L", false, 0, "")
-
-	chipR, chipG, chipB := 180, 83, 9
-	chipBgR, chipBgG, chipBgB := 254, 243, 199
-	chip := "Berlangsung"
-	if !rep.Ongoing {
-		chip = "Selesai"
-		chipR, chipG, chipB = 21, 128, 61
-		chipBgR, chipBgG, chipBgB = 220, 252, 231
-	}
-	pdf.SetFont("Helvetica", "B", 8.5)
-	cw := pdf.GetStringWidth(safeText(pdf, chip)) + 9
-	cx := right - cw
-	cy := yy + 2.4
-	pdf.SetFillColor(chipBgR, chipBgG, chipBgB)
-	pdf.RoundedRect(cx, cy, cw, 6.5, 3.25, "1234", "F")
-	pdf.SetXY(cx, cy)
-	pdf.SetTextColor(chipR, chipG, chipB)
-	pdf.CellFormat(cw, 6.5, safeText(pdf, chip), "", 0, "C", false, 0, "")
-
-	// Host line: the identifier a technician needs when standing at the device.
-	yy += 11
+	// --- Kicker, title with the status chip, host line, strong rule ---
 	host := targetHostString(rep.Target)
 	if host == "" {
 		host = rep.Target.Name
 	}
-	pdf.SetXY(left, yy)
-	pdf.SetFont("Helvetica", "", 10)
-	pdf.SetTextColor(greyR, greyG, greyB)
-	pdf.CellFormat(width, 5, safeText(pdf, host), "", 2, "L", false, 0, "")
-
-	// The single strong rule of the document closes the masthead.
-	yy += 8
-	pdf.SetDrawColor(inkR, inkG, inkB)
-	pdf.SetLineWidth(0.6)
-	pdf.Line(left, yy, right, yy)
-	pdf.SetLineWidth(0.2)
+	chip := reportChip{
+		Label: "Berlangsung",
+		R:     180, G: 83, B: 9,
+		BgR: 254, BgG: 243, BgB: 199,
+	}
+	if !rep.Ongoing {
+		chip = reportChip{
+			Label: "Selesai",
+			R:     21, G: 128, B: 61,
+			BgR: 220, BgG: 252, BgB: 231,
+		}
+	}
+	yy := pdfMasthead(pdf, headerBottom+10, "LAPORAN GANGGUAN / REASON FOR OUTAGE", rep.Target.Name, host, chip)
 
 	// --- Detail grid: label-over-value pairs, two columns, hairline rows ---
 	yy += 5
 	sectionHead(pdf, left, right, width, yy, "DETAIL INSIDEN", inkR, inkG, inkB, faintR, faintG, faintB)
 	yy = pdf.GetY() + 4
 
-	colW := (width - 14) / 2
-	rightX := left + colW + 14
-	field := func(x, fy float64, label, value string) float64 {
-		pdf.SetXY(x, fy)
-		pdf.SetFont("Helvetica", "", 7.5)
-		pdf.SetTextColor(greyR, greyG, greyB)
-		pdf.CellFormat(colW, 3.8, safeText(pdf, label), "", 2, "L", false, 0, "")
-		pdf.SetXY(x, fy+4.4)
-		pdf.SetFont("Helvetica", "", 10.5)
-		pdf.SetTextColor(inkR, inkG, inkB)
-		pdf.MultiCell(colW, 5.2, safeText(pdf, value), "", "L", false)
-		return pdf.GetY()
-	}
-	// row draws its hairline first, then lays the pair of fields on top of it.
 	row := func(l1, v1, l2, v2 string) {
-		pdf.SetDrawColor(faintR, faintG, faintB)
-		pdf.Line(left, yy, right, yy)
-		y1 := field(left, yy+2.5, l1, v1)
-		y2 := y1
-		if l2 != "" {
-			y2 = field(rightX, yy+2.5, l2, v2)
-		}
-		if y2 > y1 {
-			yy = y2
-		} else {
-			yy = y1
-		}
-		yy += 3
+		yy = pdfDetailRow(pdf, yy, l1, v1, l2, v2)
 	}
 
 	endLabel := formatIDTime(rep.End.In(rep.Loc))

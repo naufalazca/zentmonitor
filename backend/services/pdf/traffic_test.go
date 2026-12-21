@@ -65,6 +65,39 @@ func TestBuildTraffic(t *testing.T) {
 		t.Fatalf("pdf too small: %d bytes", len(b))
 	}
 
+	// Multi-interface report exercises the ranking table + multiple cards + pagination.
+	rep.Usage = append(rep.Usage,
+		models.TrafficUsage{IfIndex: "2", Name: "ether1 - WAN Backup", DownloadBytes: 2.1 * 1024 * 1024 * 1024, UploadBytes: 0.9 * 1024 * 1024 * 1024},
+		models.TrafficUsage{IfIndex: "3", Name: "vlan200 - Pelanggan dengan Nama Panjang Sekali untuk Menguji Pembungkusan Judul Kartu", DownloadBytes: 512 * 1024 * 1024, UploadBytes: 128 * 1024 * 1024},
+	)
+	rep.Series = append(rep.Series,
+		TrafficChart{
+			Label: "ether1 - WAN Backup",
+			Download: []TrafficPoint{
+				{TS: from, Value: 8e6},
+				{TS: from.Add(6 * time.Hour), Value: 18e6},
+				{TS: from.Add(18 * time.Hour), Value: 11e6},
+			},
+			Upload: []TrafficPoint{
+				{TS: from, Value: 2e6},
+				{TS: from.Add(6 * time.Hour), Value: 5e6},
+				{TS: from.Add(18 * time.Hour), Value: 4e6},
+			},
+		},
+	)
+	if mb, err := BuildTraffic(rep); err != nil {
+		t.Fatalf("BuildTraffic (multi): %v", err)
+	} else if !strings.HasPrefix(string(mb[:5]), "%PDF-") {
+		t.Fatalf("multi not a PDF: %q", mb[:5])
+	}
+
+	// Series-only interface (no matching usage row) must still render cleanly.
+	rep.Usage = nil
+	rep.Series = []TrafficChart{{Label: "orphan-if", Download: []TrafficPoint{{TS: from, Value: 1.5e9}, {TS: from.Add(time.Hour), Value: 1.2e9}}}}
+	if _, err := BuildTraffic(rep); err != nil {
+		t.Fatalf("BuildTraffic (series-only): %v", err)
+	}
+
 	rep.Usage = nil
 	rep.Series = nil
 	if _, err := BuildTraffic(rep); err != nil {
@@ -136,13 +169,22 @@ func TestTrafficRateStats(t *testing.T) {
 	}
 }
 
-func TestCombinedRateStats(t *testing.T) {
-	got := combinedRateStats(
-		TrafficRateStats{Peak: 100e6, Avg: 10e6, P95: 80e6},
-		TrafficRateStats{Peak: 150e6, Avg: 5e6, P95: 60e6},
-	)
-	if got.Peak != 150e6 || got.Avg != 15e6 || got.P95 != 80e6 {
-		t.Fatalf("combined = %+v", got)
+func TestDominantRate(t *testing.T) {
+	cases := []struct {
+		dl, ul  float64
+		wantVal float64
+		wantTag string
+	}{
+		{0, 0, 0, ""},
+		{1.4e9, 380e6, 1.4e9, "DL"},
+		{200e6, 450e6, 450e6, "UL"},
+		{500e6, 500e6, 500e6, "DL/UL"},
+	}
+	for _, tc := range cases {
+		val, tag := dominantRate(tc.dl, tc.ul)
+		if val != tc.wantVal || tag != tc.wantTag {
+			t.Fatalf("dominantRate(%v,%v) = (%v, %q); want (%v, %q)", tc.dl, tc.ul, val, tag, tc.wantVal, tc.wantTag)
+		}
 	}
 }
 
@@ -151,11 +193,14 @@ func TestFormatRateCell(t *testing.T) {
 		in   float64
 		want string
 	}{
-		{0, "0"},
-		{500, "500 "},
-		{650e6, "650 M"},
-		{1.2e9, "1.2 G"},
-		{1024e6, "1 G"},
+		{0, "0 bps"},
+		{500, "500 bps"},
+		{1500, "1.5 kbps"},
+		{45.3e6, "45.3 Mbps"},
+		{650e6, "650 Mbps"},
+		{1.2e9, "1.2 Gbps"},
+		{1.024e9, "1.02 Gbps"},
+		{1.42e9, "1.42 Gbps"},
 	}
 	for _, tc := range cases {
 		if got := formatRateCell(tc.in); got != tc.want {
