@@ -269,3 +269,79 @@ func (s *DB) ListFlowASIPUsage(ctx context.Context, f FlowFilter) ([]FlowASIPUsa
 	}
 	return out, rows.Err()
 }
+
+// ListFlowTargetIDs returns targets whose exporters produced flow aggregates at
+// or after since, scoped to corporateID (empty = all). Used to default the
+// NetFlow page to devices that actually report flows.
+func (s *DB) ListFlowTargetIDs(ctx context.Context, corporateID string, since time.Time) ([]string, error) {
+	q := `
+		SELECT DISTINCT t.id::text
+		FROM flow_as_aggregates f
+		JOIN targets t ON COALESCE(NULLIF(t.config->>'exporter_ip', ''), t.config->>'host') = host(f.exporter)
+		WHERE f.bucket >= $1`
+	args := []any{since}
+	if corporateID != "" {
+		q += " AND t.corporate_id = $2::uuid"
+		args = append(args, corporateID)
+	}
+	rows, err := s.pool.Query(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make([]string, 0)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
+// FlowSummary is overall traffic for the filtered window, across all AS.
+type FlowSummary struct {
+	DownloadBytes   int64   `json:"download_bytes"`
+	UploadBytes     int64   `json:"upload_bytes"`
+	TotalBytes      int64   `json:"total_bytes"`
+	DownloadMbps    float64 `json:"download_mbps"`
+	UploadMbps      float64 `json:"upload_mbps"`
+	DownloadP95Mbps float64 `json:"download_p95_mbps"`
+	UploadP95Mbps   float64 `json:"upload_p95_mbps"`
+}
+
+// FlowSummary aggregates per-minute totals in [from,to) with the same scope
+// as ListFlowASUsage, so p95 is over the whole link rather than summed per AS.
+func (s *DB) FlowSummary(ctx context.Context, f FlowFilter) (FlowSummary, error) {
+	where, args := flowWhere(f)
+	q := `
+		WITH per_min AS (
+			SELECT f.bucket, f.direction, SUM(f.bytes) AS bytes
+			FROM flow_as_aggregates f
+			LEFT JOIN targets t ON COALESCE(NULLIF(t.config->>'exporter_ip', ''), t.config->>'host') = host(f.exporter)
+			WHERE ` + strings.Join(where, " AND ") + `
+			GROUP BY f.bucket, f.direction
+		)
+		SELECT
+			COALESCE(SUM(bytes) FILTER (WHERE direction = 'download'), 0)::bigint,
+			COALESCE(SUM(bytes) FILTER (WHERE direction = 'upload'), 0)::bigint,
+			COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY bytes * 8.0 / 60 / 1e6)
+				FILTER (WHERE direction = 'download'), 0)::float8,
+			COALESCE(percentile_cont(0.95) WITHIN GROUP (ORDER BY bytes * 8.0 / 60 / 1e6)
+				FILTER (WHERE direction = 'upload'), 0)::float8
+		FROM per_min`
+	var out FlowSummary
+	if err := s.pool.QueryRow(ctx, q, args...).Scan(
+		&out.DownloadBytes, &out.UploadBytes,
+		&out.DownloadP95Mbps, &out.UploadP95Mbps,
+	); err != nil {
+		return FlowSummary{}, err
+	}
+	out.TotalBytes = out.DownloadBytes + out.UploadBytes
+	if windowSeconds := f.To.Sub(f.From).Seconds(); windowSeconds > 0 {
+		out.DownloadMbps = float64(out.DownloadBytes) * 8 / windowSeconds / 1e6
+		out.UploadMbps = float64(out.UploadBytes) * 8 / windowSeconds / 1e6
+	}
+	return out, nil
+}

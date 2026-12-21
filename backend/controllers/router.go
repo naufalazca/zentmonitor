@@ -131,6 +131,7 @@ func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 				r.Route("/flows", func(r chi.Router) {
 					r.Get("/as", s.flowASUsage)
 					r.Get("/as/ips", s.flowASIPUsage)
+					r.Get("/targets", s.flowTargets)
 				})
 
 				// Incidents (including RFO reports) are manager/superadmin only.

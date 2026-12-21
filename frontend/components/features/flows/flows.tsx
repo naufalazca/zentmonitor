@@ -1,7 +1,23 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { ArrowDownToLine, ArrowUpFromLine, Globe2, Network, RefreshCw } from "lucide-react"
+import { useRouter } from "next/navigation"
+import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  Globe2,
+  Network,
+  RefreshCw,
+} from "lucide-react"
+import {
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Sector,
+  Tooltip,
+  type PieSectorShapeProps,
+} from "recharts"
 
 import { Alert } from "@/components/ui/alert"
 import { AuthGuard } from "@/components/layout/auth-guard"
@@ -10,19 +26,12 @@ import { LoadingState } from "@/components/ui/spinner"
 import { PageHeader, PageLayout } from "@/components/layout/page-layout"
 import {
   fetchDevices,
-  fetchFlowASIPUsage,
   fetchFlowASUsage,
+  fetchFlowTargets,
   type Device,
-  type FlowASIPUsage,
   type FlowASUsage,
+  type FlowSummary,
 } from "@/lib/api"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { cn } from "@/lib/utils"
 
 const ranges = [
@@ -30,6 +39,11 @@ const ranges = [
   { label: "6 jam", hours: 6 },
   { label: "24 jam", hours: 24 },
 ]
+
+const sliceColors = Array.from(
+  { length: 10 },
+  (_, i) => `var(--chart-${i + 1})`
+)
 
 // bytes formats a byte count in the largest readable unit.
 function bytes(value: number): string {
@@ -44,14 +58,52 @@ function bytes(value: number): string {
   return `${n.toFixed(i === 0 ? 0 : 2)} ${units[i]}`
 }
 
+function number(value: number): string {
+  return Number.isFinite(value)
+    ? Math.round(value).toLocaleString("id-ID")
+    : "—"
+}
+
 // mbps formats a rate already in Mbit/s (computed by the backend).
 function mbps(rate: number): string {
   if (!Number.isFinite(rate) || rate <= 0) return "0 Mbps"
   return `${rate.toFixed(rate < 1 ? 3 : 2)} Mbps`
 }
 
-function number(value: number): string {
-  return Number.isFinite(value) ? Math.round(value).toLocaleString("id-ID") : "—"
+function Slice({
+  isActive,
+  index,
+  hovered,
+  ...rest
+}: PieSectorShapeProps & { hovered: number | null }) {
+  const hot = isActive || hovered === index
+  return (
+    <Sector
+      {...rest}
+      opacity={hovered !== null && !hot ? 0.35 : 1}
+      outerRadius={(rest.outerRadius ?? 0) + (hot ? 6 : 0)}
+      style={{ cursor: "pointer", transition: "opacity 150ms ease" }}
+    />
+  )
+}
+
+function isSentinel(row: FlowASUsage): boolean {
+  return row.asn === "PRIVATE" || row.asn === "UNKNOWN"
+}
+
+function Flag({ code }: { code: string }) {
+  if (!/^[A-Za-z]{2}$/.test(code)) return null
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={`https://flagcdn.com/w20/${code.toLowerCase()}.png`}
+      alt=""
+      width={16}
+      height={12}
+      loading="lazy"
+      className="inline-block h-3 w-4 shrink-0 border border-border object-cover"
+    />
+  )
 }
 
 function ASLabel({ row }: { row: FlowASUsage }) {
@@ -64,85 +116,136 @@ function ASLabel({ row }: { row: FlowASUsage }) {
   return <span className="font-medium">{row.as_name || row.asn}</span>
 }
 
+function ASTooltip({
+  active,
+  payload,
+  totalBytes,
+}: {
+  active?: boolean
+  payload?: readonly { payload?: FlowASUsage }[]
+  totalBytes?: number
+}) {
+  if (!active) return null
+  const row = payload?.[0]?.payload
+  if (!row) return null
+  const share =
+    totalBytes && totalBytes > 0
+      ? ((row.total_bytes / totalBytes) * 100).toFixed(1)
+      : null
+  return (
+    <div className="border-2 border-border bg-popover px-2.5 py-2 font-mono text-xs text-popover-foreground shadow-brutal">
+      <div className="flex items-center gap-1.5 font-bold">
+        <Flag code={row.country_code} />
+        <span>{row.as_name || row.asn}</span>
+      </div>
+      <div className="mt-1 flex items-center gap-1.5 text-muted-foreground">
+        {!isSentinel(row) ? <span>{row.asn}</span> : null}
+        {row.country_code && /^[A-Za-z]{2}$/.test(row.country_code) ? (
+          <span>{row.country_code}</span>
+        ) : null}
+      </div>
+      <div className="mt-1 flex items-center gap-2 tabular-nums">
+        <span>{bytes(row.total_bytes)}</span>
+        {share ? (
+          <span className="text-muted-foreground">({share}%)</span>
+        ) : null}
+      </div>
+      <div className="mt-1 flex flex-col gap-0.5 tabular-nums">
+        <span className="text-chart-4">
+          ↓ {mbps(row.download_mbps)} · p95 {mbps(row.download_p95_mbps)}
+        </span>
+        <span className="text-chart-3">
+          ↑ {mbps(row.upload_mbps)} · p95 {mbps(row.upload_p95_mbps)}
+        </span>
+      </div>
+    </div>
+  )
+}
+
 function FlowsContent() {
   const [hours, setHours] = useState(1)
   const [devices, setDevices] = useState<Device[]>([])
   const [targetId, setTargetId] = useState("")
+  const [ready, setReady] = useState(false)
   const [rows, setRows] = useState<FlowASUsage[]>([])
-  const [showAll, setShowAll] = useState(false)
+  const [summary, setSummary] = useState<FlowSummary | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
-  const [selected, setSelected] = useState<FlowASUsage | null>(null)
-  const [ips, setIps] = useState<FlowASIPUsage[]>([])
-  const [ipLoading, setIpLoading] = useState(false)
-  const [ipError, setIpError] = useState("")
+  const [hovered, setHovered] = useState<number | null>(null)
   const fetching = useRef(false)
-  const ipRequest = useRef(0)
+  const router = useRouter()
 
   const openAS = useCallback(
-    async (row: FlowASUsage) => {
-      setSelected(row)
-      setIps([])
-      setIpError("")
-      setIpLoading(true)
-      const id = ++ipRequest.current
-      try {
-        const to = new Date()
-        const from = new Date(to.getTime() - hours * 60 * 60 * 1000)
-        const list = await fetchFlowASIPUsage({
-          asn: row.asn,
-          from: from.toISOString(),
-          to: to.toISOString(),
-          limit: 50,
-          target_id: targetId || undefined,
-        })
-        if (id === ipRequest.current) setIps(list)
-      } catch (caught) {
-        if (id === ipRequest.current) {
-          setIpError(caught instanceof Error ? caught.message : "Request failed")
-        }
-      } finally {
-        if (id === ipRequest.current) setIpLoading(false)
+    (row: FlowASUsage) => {
+      const query = new URLSearchParams({
+        asn: row.asn,
+        name: row.as_name,
+        country: row.country_code,
+        hours: String(hours),
+      })
+      if (targetId) {
+        query.set("target_id", targetId)
+        const device = devices.find((item) => item.id === targetId)
+        if (device) query.set("device", device.name)
       }
+      router.push(`/flows/detail?${query.toString()}`)
     },
-    [hours, targetId]
+    [devices, hours, router, targetId]
   )
 
+  // Only devices that recently exported flows are offered; the first one is
+  // selected automatically so the page opens with data.
   useEffect(() => {
     let cancelled = false
-    fetchDevices()
-      .then((list) => {
-        if (!cancelled) setDevices(list)
+    Promise.all([fetchDevices(), fetchFlowTargets()])
+      .then(([all, active]) => {
+        if (cancelled) return
+        const ids = new Set(active)
+        const list = all.filter((device) => ids.has(device.id))
+        setDevices(list)
+        setTargetId(list[0]?.id ?? "")
       })
-      .catch(() => {})
+      .catch((caught) => {
+        if (!cancelled) {
+          setError(caught instanceof Error ? caught.message : "Request failed")
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setReady(true)
+      })
     return () => {
       cancelled = true
     }
   }, [])
 
   const load = useCallback(async () => {
-    if (fetching.current) return
+    if (!ready || fetching.current) return
+    if (devices.length === 0) {
+      setRows([])
+      setSummary(null)
+      setLoading(false)
+      return
+    }
     fetching.current = true
     setError("")
     try {
       const to = new Date()
       const from = new Date(to.getTime() - hours * 60 * 60 * 1000)
-      setRows(
-        await fetchFlowASUsage({
-          from: from.toISOString(),
-          to: to.toISOString(),
-          // Top-10 default comes from the server; only ask for more explicitly.
-          limit: showAll ? 200 : undefined,
-          target_id: targetId || undefined,
-        })
-      )
+      const result = await fetchFlowASUsage({
+        from: from.toISOString(),
+        to: to.toISOString(),
+        limit: 10,
+        target_id: targetId || undefined,
+      })
+      setRows(result.rows)
+      setSummary(result.summary)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Request failed")
     } finally {
       setLoading(false)
       fetching.current = false
     }
-  }, [hours, targetId, showAll])
+  }, [ready, devices.length, hours, targetId])
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 0)
@@ -156,13 +259,25 @@ function FlowsContent() {
     return () => window.clearInterval(timer)
   }, [load])
 
-  const visibleRows = rows
-  const totalDownload = rows.reduce((sum, row) => sum + row.download_bytes, 0)
-  const totalUpload = rows.reduce((sum, row) => sum + row.upload_bytes, 0)
-  const maxDir = rows.reduce(
-    (max, row) => Math.max(max, row.download_bytes, row.upload_bytes),
-    0
-  )
+  const totalDownload =
+    summary?.download_bytes ??
+    rows.reduce((sum, row) => sum + row.download_bytes, 0)
+  const totalUpload =
+    summary?.upload_bytes ??
+    rows.reduce((sum, row) => sum + row.upload_bytes, 0)
+  const totalBytes =
+    summary?.total_bytes ?? rows.reduce((sum, row) => sum + row.total_bytes, 0)
+  const downloadMbps =
+    summary?.download_mbps ??
+    rows.reduce((sum, row) => sum + row.download_mbps, 0)
+  const uploadMbps =
+    summary?.upload_mbps ?? rows.reduce((sum, row) => sum + row.upload_mbps, 0)
+  const downloadP95 =
+    summary?.download_p95_mbps ??
+    Math.max(0, ...rows.map((row) => row.download_p95_mbps))
+  const uploadP95 =
+    summary?.upload_p95_mbps ??
+    Math.max(0, ...rows.map((row) => row.upload_p95_mbps))
 
   return (
     <PageLayout>
@@ -170,7 +285,11 @@ function FlowsContent() {
         description="Volume download (remote → jaringan lokal) dan upload (lokal → remote) per Autonomous System, diresolusi lewat IPinfo."
         title="NetFlow"
         actions={
-          <Button variant="outline" onClick={() => void load()} disabled={loading}>
+          <Button
+            variant="outline"
+            onClick={() => void load()}
+            disabled={loading}
+          >
             <RefreshCw className={cn("size-4", loading && "animate-spin")} />
             Muat ulang
           </Button>
@@ -192,7 +311,6 @@ function FlowsContent() {
               key={range.hours}
               onClick={() => {
                 setLoading(true)
-                setShowAll(false)
                 setHours(range.hours)
               }}
               type="button"
@@ -209,12 +327,13 @@ function FlowsContent() {
             className="h-8 max-w-56 cursor-pointer border-2 border-border bg-card px-2 font-mono text-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             onChange={(event) => {
               setLoading(true)
-              setShowAll(false)
               setTargetId(event.target.value)
             }}
             value={targetId}
           >
-            <option value="">Semua perangkat</option>
+            {devices.length === 0 ? (
+              <option value="">Tidak ada perangkat</option>
+            ) : null}
             {devices.map((device) => (
               <option key={device.id} value={device.id}>
                 {device.name}
@@ -230,245 +349,212 @@ function FlowsContent() {
         <LoadingState label="Memuat data NetFlow…" />
       ) : rows.length === 0 ? (
         <div className="flex flex-col items-center border-2 border-dashed border-border bg-card px-6 py-12 text-center">
-          <Network aria-hidden="true" className="size-6 text-muted-foreground" />
+          <Network
+            aria-hidden="true"
+            className="size-6 text-muted-foreground"
+          />
           <p className="mt-3 font-medium">
-            {targetId ? "Belum ada flow untuk perangkat ini" : "Belum ada flow"}
+            {devices.length === 0
+              ? "Belum ada perangkat dengan data NetFlow"
+              : "Belum ada flow untuk perangkat ini"}
           </p>
           <p className="mt-1 max-w-md text-sm text-muted-foreground">
             Arahkan exporter NetFlow/IPFIX (v5/v9/IPFIX) ke port UDP{" "}
-            <span className="font-mono">2055</span> server ini. Data per AS muncul
-            sekitar satu menit setelah flow baru masuk.
+            <span className="font-mono">2055</span> server ini. Data per AS
+            muncul sekitar satu menit setelah flow baru masuk.
           </p>
         </div>
       ) : (
         <>
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div className="border-2 border-border bg-card shadow-brutal p-5">
-              <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                <ArrowDownToLine aria-hidden="true" className="size-4 text-chart-4" />
-                Total download
-              </p>
-              <p className="mt-1 font-mono text-2xl font-bold tabular-nums">
-                {bytes(totalDownload)}
-              </p>
-            </div>
-            <div className="border-2 border-border bg-card shadow-brutal p-5">
-              <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-                <ArrowUpFromLine aria-hidden="true" className="size-4 text-chart-3" />
-                Total upload
-              </p>
-              <p className="mt-1 font-mono text-2xl font-bold tabular-nums">
-                {bytes(totalUpload)}
-              </p>
-            </div>
-            <div className="border-2 border-border bg-card shadow-brutal p-5">
-              <p className="text-sm text-muted-foreground">Jumlah AS</p>
-              <p className="mt-1 font-mono text-2xl font-bold tabular-nums">
-                {!showAll && rows.length >= 10 ? "10+" : number(rows.length)}
-              </p>
-            </div>
-          </div>
-
           <section
             aria-label="Pemakaian volume per AS"
             className="border-2 border-border bg-card shadow-brutal"
           >
             <div className="flex flex-wrap items-center justify-between gap-2 border-b-2 border-border px-5 py-3">
               <div className="flex items-center gap-2">
-                <Globe2 aria-hidden="true" className="size-4 text-muted-foreground" />
+                <Globe2
+                  aria-hidden="true"
+                  className="size-4 text-muted-foreground"
+                />
                 <h2 className="font-mono text-xs font-bold tracking-wide uppercase">
-                  Download &amp; upload per AS
+                  10 koneksi teratas per AS
                 </h2>
-              </div>
-              <div className="flex items-center gap-4 font-mono text-[11px] text-muted-foreground">
-                <span className="flex items-center gap-1.5">
-                  <span aria-hidden="true" className="inline-block size-2.5 border border-border bg-chart-4" />
-                  Download
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <span aria-hidden="true" className="inline-block size-2.5 border border-border bg-chart-3" />
-                  Upload
+                <span className="font-mono text-[10px] text-muted-foreground">
+                  {number(rows.length)} AS
                 </span>
               </div>
+              <p className="font-mono text-[11px] text-muted-foreground">
+                Arahkan kursor ke potongan untuk ASN &amp; negara
+              </p>
             </div>
-            <ol className="divide-y-2 divide-border">
-              {visibleRows.map((row, index) => {
-                const isSentinel =
-                  row.asn === "PRIVATE" || row.asn === "UNKNOWN"
-                const dlWidth =
-                  maxDir > 0
-                    ? row.download_bytes > 0
-                      ? Math.max(1, (row.download_bytes / maxDir) * 100)
-                      : 0
-                    : 0
-                const ulWidth =
-                  maxDir > 0
-                    ? row.upload_bytes > 0
-                      ? Math.max(1, (row.upload_bytes / maxDir) * 100)
-                      : 0
-                    : 0
-                return (
-                  <li
-                    className="relative px-5 py-4 transition-colors hover:bg-muted/50 focus-within:bg-muted/50"
-                    key={`${row.asn}-${row.country_code}`}
-                  >
-                    <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                      <div className="flex min-w-0 items-baseline gap-3">
-                        <span className="w-7 shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
-                          {index + 1}
-                        </span>
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2 text-sm">
-                            <ASLabel row={row} />
-                            {!isSentinel ? (
-                              <span className="font-mono text-[11px] text-muted-foreground">
-                                {row.asn}
-                                {/^[A-Za-z]{2}$/.test(row.country_code) ? (
-                                  <span className="ml-1.5 inline-flex items-center gap-1 align-middle">
-                                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                                    <img
-                                      src={`https://flagcdn.com/w20/${row.country_code.toLowerCase()}.png`}
-                                      alt={row.country_code}
-                                      width={16}
-                                      height={12}
-                                      loading="lazy"
-                                      className="inline-block h-3 w-4 border border-border object-cover"
-                                    />
-                                    {row.country_code}
-                                  </span>
-                                ) : null}
-                              </span>
-                            ) : null}
-                          </div>
-                          <p className="mt-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
-                            {number(row.flows)} flow
-                          </p>
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <div className="font-mono text-xs font-bold tabular-nums">
-                          <span className="text-chart-4">↓ {mbps(row.download_mbps)}</span>
-                          {" · "}
-                          <span className="text-chart-3">↑ {mbps(row.upload_mbps)}</span>
-                        </div>
-                        <div className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                          p95 ↓ {mbps(row.download_p95_mbps)} · ↑{" "}
-                          {mbps(row.upload_p95_mbps)}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="mt-2.5 ml-10 space-y-1.5">
-                      <div className="flex items-center gap-3">
-                        <span className="flex w-20 shrink-0 items-center gap-1 font-mono text-[10px] tracking-wide text-muted-foreground uppercase">
-                          <ArrowDownToLine aria-hidden="true" className="size-3" />
-                          Download
-                        </span>
-                        <div className="h-2 flex-1 border-2 border-border bg-muted">
-                          <div
-                            aria-hidden="true"
-                            className="h-full bg-chart-4"
-                            style={{ width: `${dlWidth}%` }}
+            <div className="grid lg:grid-cols-2">
+              <div className="flex min-w-0 flex-col border-b-2 border-border p-4 lg:border-r-2 lg:border-b-0">
+                <div className="min-w-0">
+                  <ResponsiveContainer width="100%" height={400}>
+                    <PieChart accessibilityLayer>
+                      <Tooltip
+                        content={<ASTooltip totalBytes={totalBytes} />}
+                        wrapperStyle={{ outline: "none", zIndex: 20 }}
+                      />
+                      <Pie
+                        data={rows}
+                        dataKey="total_bytes"
+                        nameKey="asn"
+                        cx="50%"
+                        cy="50%"
+                        innerRadius="62%"
+                        outerRadius="94%"
+                        paddingAngle={1}
+                        cornerRadius={2}
+                        isAnimationActive={false}
+                        stroke="var(--border)"
+                        strokeWidth={2}
+                        shape={(props: PieSectorShapeProps) => (
+                          <Slice {...props} hovered={hovered} />
+                        )}
+                        onMouseEnter={(_, index) => setHovered(index)}
+                        onMouseLeave={() => setHovered(null)}
+                        onClick={(data) =>
+                          openAS((data.payload ?? data) as FlowASUsage)
+                        }
+                      >
+                        {rows.map((row, index) => (
+                          <Cell
+                            fill={sliceColors[index % sliceColors.length]}
+                            key={`${row.asn}-${row.country_code}`}
                           />
-                        </div>
-                        <span className="w-24 shrink-0 text-right font-mono text-xs tabular-nums">
-                          {bytes(row.download_bytes)}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <span className="flex w-20 shrink-0 items-center gap-1 font-mono text-[10px] tracking-wide text-muted-foreground uppercase">
-                          <ArrowUpFromLine aria-hidden="true" className="size-3" />
-                          Upload
-                        </span>
-                        <div className="h-2 flex-1 border-2 border-border bg-muted">
-                          <div
-                            aria-hidden="true"
-                            className="h-full bg-chart-3"
-                            style={{ width: `${ulWidth}%` }}
-                          />
-                        </div>
-                        <span className="w-24 shrink-0 text-right font-mono text-xs tabular-nums">
-                          {bytes(row.upload_bytes)}
-                        </span>
-                      </div>
+                        ))}
+                      </Pie>
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+                <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center border-t-2 border-border px-2 pt-4 pb-2 text-center">
+                  <span className="font-mono text-[10px] font-bold tracking-[0.16em] text-muted-foreground uppercase">
+                    Total traffic
+                  </span>
+                  <span className="mt-0.5 font-mono text-xl font-bold tabular-nums">
+                    {bytes(totalBytes)}
+                  </span>
+                  <div className="mt-3 grid w-full grid-cols-2 gap-3">
+                    <div className="border-2 border-border bg-muted/40 px-4 py-3 text-left">
+                      <p className="flex items-center gap-1.5 font-mono text-[10px] font-bold tracking-[0.12em] text-muted-foreground uppercase">
+                        <ArrowDownToLine
+                          aria-hidden="true"
+                          className="size-3.5 text-chart-4"
+                        />
+                        Download
+                      </p>
+                      <p className="mt-1 font-mono text-2xl font-bold text-chart-4 tabular-nums">
+                        {mbps(downloadMbps)}
+                      </p>
+                      <p className="font-mono text-sm font-bold text-chart-4 tabular-nums">
+                        p95 {mbps(downloadP95)}
+                      </p>
+                      <p className="mt-1 font-mono text-[11px] text-muted-foreground tabular-nums">
+                        {bytes(totalDownload)}
+                      </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => openAS(row)}
-                      aria-label={`Lihat IP tujuan ${row.as_name || row.asn}`}
-                      className="absolute inset-0 cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
-                    />
-                  </li>
-                )
-              })}
-            </ol>
-            {showAll || rows.length >= 10 ? (
-              <div className="border-t-2 border-border px-5 py-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setLoading(true)
-                    setShowAll((value) => !value)
-                  }}
-                  className="font-mono text-xs font-bold tracking-wide text-muted-foreground uppercase underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                >
-                  {showAll ? "Tampilkan 10 teratas" : "Lihat daftar lengkap"}
-                </button>
+                    <div className="border-2 border-border bg-muted/40 px-4 py-3 text-left">
+                      <p className="flex items-center gap-1.5 font-mono text-[10px] font-bold tracking-[0.12em] text-muted-foreground uppercase">
+                        <ArrowUpFromLine
+                          aria-hidden="true"
+                          className="size-3.5 text-chart-3"
+                        />
+                        Upload
+                      </p>
+                      <p className="mt-1 font-mono text-2xl font-bold text-chart-3 tabular-nums">
+                        {mbps(uploadMbps)}
+                      </p>
+                      <p className="font-mono text-sm font-bold text-chart-3 tabular-nums">
+                        p95 {mbps(uploadP95)}
+                      </p>
+                      <p className="mt-1 font-mono text-[11px] text-muted-foreground tabular-nums">
+                        {bytes(totalUpload)}
+                      </p>
+                    </div>
+                  </div>
+                </div>
               </div>
-            ) : null}
+              <ol className="divide-y-2 divide-border">
+                {rows.map((row, index) => (
+                  <li
+                    key={`${row.asn}-${row.country_code}`}
+                    onMouseEnter={() => setHovered(index)}
+                    onMouseLeave={() => setHovered(null)}
+                  >
+                    <button
+                      className={cn(
+                        "flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring",
+                        hovered === index && "bg-muted/50"
+                      )}
+                      onClick={() => openAS(row)}
+                      type="button"
+                    >
+                      <span className="w-4 shrink-0 font-mono text-[11px] text-muted-foreground tabular-nums">
+                        {index + 1}
+                      </span>
+                      <span
+                        aria-hidden="true"
+                        className="size-3 shrink-0 border border-border"
+                        style={{
+                          backgroundColor:
+                            sliceColors[index % sliceColors.length],
+                        }}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-1.5 text-sm">
+                          <ASLabel row={row} />
+                          <Flag code={row.country_code} />
+                        </span>
+                        <span className="block font-mono text-[11px] text-muted-foreground">
+                          {!isSentinel(row) ? `${row.asn} · ` : ""}
+                          {number(row.flows)} flow
+                        </span>
+                        <span className="mt-1.5 flex flex-wrap items-center gap-x-5 gap-y-1 font-mono tabular-nums">
+                          <span className="flex items-baseline gap-1.5">
+                            <ArrowDownToLine
+                              aria-hidden="true"
+                              className="size-3.5 shrink-0 translate-y-0.5 text-chart-4"
+                            />
+                            <span className="text-sm font-bold text-chart-4">
+                              {mbps(row.download_mbps)}
+                            </span>
+                            <span className="text-xs text-muted-foreground">
+                              p95 {mbps(row.download_p95_mbps)}
+                            </span>
+                          </span>
+                          <span className="flex items-baseline gap-1.5">
+                            <ArrowUpFromLine
+                              aria-hidden="true"
+                              className="size-3.5 shrink-0 translate-y-0.5 text-chart-3"
+                            />
+                            <span className="text-sm font-bold text-chart-3">
+                              {mbps(row.upload_mbps)}
+                            </span>
+                            <span className="text-xs text-muted-foreground">
+                              p95 {mbps(row.upload_p95_mbps)}
+                            </span>
+                          </span>
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-right font-mono text-xs tabular-nums">
+                        <span className="block font-bold">
+                          {bytes(row.total_bytes)}
+                        </span>
+                        <span className="block text-[11px] text-muted-foreground">
+                          {totalBytes > 0
+                            ? `${((row.total_bytes / totalBytes) * 100).toFixed(1)}%`
+                            : "0%"}
+                        </span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </div>
           </section>
         </>
       )}
-
-      <Dialog
-        open={selected !== null}
-        onOpenChange={(open) => {
-          if (!open) setSelected(null)
-        }}
-      >
-        <DialogContent className="sm:max-w-2xl">
-          <DialogHeader>
-            <DialogTitle className="text-base">IP tujuan</DialogTitle>
-            <DialogDescription>
-              {selected
-                ? `${selected.as_name || selected.asn}${selected.asn === "PRIVATE" || selected.asn === "UNKNOWN" ? "" : ` · ${selected.asn}`} · ${hours} jam terakhir${targetId ? " · perangkat terpilih" : ""}`
-                : ""}
-            </DialogDescription>
-          </DialogHeader>
-          {ipLoading ? (
-            <p className="text-sm text-muted-foreground">Memuat IP…</p>
-          ) : ipError ? (
-            <Alert variant="destructive">{ipError}</Alert>
-          ) : ips.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              Belum ada data IP untuk AS ini dalam rentang waktu terpilih.
-            </p>
-          ) : (
-            <ol className="max-h-96 divide-y-2 divide-border overflow-y-auto border-2 border-border">
-              {ips.map((item) => (
-                <li
-                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 py-2.5"
-                  key={item.ip}
-                >
-                  <span className="font-mono text-xs font-medium">{item.ip}</span>
-                  <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] tabular-nums">
-                    <span className="flex items-center gap-1 text-muted-foreground">
-                      <ArrowDownToLine aria-hidden="true" className="size-3 text-chart-4" />
-                      {bytes(item.download_bytes)}
-                    </span>
-                    <span className="flex items-center gap-1 text-muted-foreground">
-                      <ArrowUpFromLine aria-hidden="true" className="size-3 text-chart-3" />
-                      {bytes(item.upload_bytes)}
-                    </span>
-                    <span className="text-muted-foreground">
-                      {number(item.flows)} flow
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ol>
-          )}
-        </DialogContent>
-      </Dialog>
     </PageLayout>
   )
 }

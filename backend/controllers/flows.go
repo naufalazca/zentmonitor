@@ -33,12 +33,12 @@ func (s *Server) flowASUsage(w http.ResponseWriter, r *http.Request) {
 		}
 		f.Limit = n
 	}
-	list, err := s.Flows.ASUsage(r.Context(), f)
+	list, summary, err := s.Flows.ASUsage(r.Context(), f)
 	if err != nil {
 		writeServiceError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"rows": list})
+	writeJSON(w, http.StatusOK, map[string]any{"rows": list, "summary": summary})
 }
 
 // flowASIPUsage returns the busiest remote IPs inside one AS, for the modal
@@ -73,4 +73,15 @@ func (s *Server) flowASIPUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"rows": list})
+}
+
+// flowTargets returns target IDs that recently exported flows, so the UI can
+// list only devices with NetFlow data.
+func (s *Server) flowTargets(w http.ResponseWriter, r *http.Request) {
+	list, err := s.Flows.ActiveTargetIDs(r.Context(), corporateScope(r))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"target_ids": list})
 }
