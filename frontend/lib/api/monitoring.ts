@@ -18,6 +18,7 @@ export type MonitoringResponse = {
     metrics_hypertable: boolean
     stats: {
       rows: number
+      netflow_rows: number
       rows_approximate: boolean
       insert_rate: number
       total_bytes: number

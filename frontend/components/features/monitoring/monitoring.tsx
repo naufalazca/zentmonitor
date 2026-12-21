@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Database, HardDrive, RefreshCw, Server, Timer } from "lucide-react"
+import { Database, HardDrive, RefreshCw, Server } from "lucide-react"
 
 import { useSession } from "@/hooks/use-session"
 import { fetchMonitoring, type MonitoringResponse } from "@/lib/api"
@@ -257,15 +257,20 @@ export function Monitoring() {
               : ""}
           </span>
         </div>
-        <dl className="mt-5 grid gap-x-6 gap-y-6 sm:grid-cols-2 lg:grid-cols-4">
+        <dl className="mt-5 grid gap-x-6 gap-y-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
           <Stat
-            label="Jumlah baris"
+            label="Baris sensor"
             value={count(stats?.rows)}
             hint={
               stats?.rows_approximate
                 ? "perkiraan dari statistik chunk"
                 : undefined
             }
+          />
+          <Stat
+            label="Baris netflow"
+            value={count(stats?.netflow_rows)}
+            hint="flow_as + flow_ip agregat"
           />
           <Stat
             label="Laju insert"
@@ -290,9 +295,9 @@ export function Monitoring() {
         ) : null}
       </section>
 
-      <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid gap-6 lg:grid-cols-3">
         <Card
-          title="Beban server"
+          title="Server GO"
           icon={<Server className="size-4 text-muted-foreground" />}
         >
           <Row
@@ -315,13 +320,10 @@ export function Monitoring() {
             value={uptime(server?.uptime_seconds)}
             hint="Sejak server hidup"
           />
-        </Card>
-
-        <Card
-          title="Permintaan"
-          icon={<Timer className="size-4 text-muted-foreground" />}
-        >
-          <Row label="Laju" value={`${num(requests?.per_second, 2)} /s`} />
+          <Row
+            label="Laju permintaan"
+            value={`${num(requests?.per_second, 2)} /s`}
+          />
           <Row
             label="Laju error"
             value={`${num(
@@ -331,11 +333,11 @@ export function Monitoring() {
               2
             )} %`}
           />
-          <Row label="Total" value={num(server?.total_requests)} />
+          <Row label="Total permintaan" value={num(server?.total_requests)} />
         </Card>
 
         <Card
-          title="TimescaleDB"
+          title="Timescale DB"
           icon={<Database className="size-4 text-muted-foreground" />}
           badge={<HealthBadge ok={dbOk} label={dbOk ? "ok" : "degraded"} />}
         >
@@ -360,7 +362,7 @@ export function Monitoring() {
         </Card>
 
         <Card
-          title="Worker poller"
+          title="Worker"
           icon={<RefreshCw className="size-4 text-muted-foreground" />}
           badge={
             <HealthBadge

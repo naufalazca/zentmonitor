@@ -11,18 +11,19 @@ import (
 const insertWindow = PollIntervalSeconds
 
 type DBStats struct {
-	Rows           int64   `json:"rows"`
-	RowsApprox     bool    `json:"rows_approximate"`
-	InsertRate     float64 `json:"insert_rate"` // rows per second
-	TotalBytes     int64   `json:"total_bytes"`
-	Chunks         int     `json:"chunks"`
-	Compressed     int     `json:"compressed_chunks"`
+	Rows        int64   `json:"rows"`
+	NetflowRows int64   `json:"netflow_rows"`
+	RowsApprox  bool    `json:"rows_approximate"`
+	InsertRate  float64 `json:"insert_rate"` // rows per second
+	TotalBytes  int64   `json:"total_bytes"`
+	Chunks      int     `json:"chunks"`
+	Compressed  int     `json:"compressed_chunks"`
 	// PgMemoryBytes is total Postgres shared-memory usage (pg_shmem_allocations).
 	// Only set when the view is queryable (PG 13+, permitted role); otherwise the
 	// UI hides it. Local dev Postgres without access simply omits the row.
-	PgMemoryBytes   int64  `json:"pg_memory_bytes"`
-	HasPgMemory     bool   `json:"has_pg_memory"`
-	Error           string `json:"error,omitempty"`
+	PgMemoryBytes int64  `json:"pg_memory_bytes"`
+	HasPgMemory   bool   `json:"has_pg_memory"`
+	Error         string `json:"error,omitempty"`
 }
 
 type DBHealth struct {
@@ -106,6 +107,27 @@ func (s *DB) stats(ctx context.Context, hypertable bool) DBStats {
 			st.Error = err.Error()
 			return st
 		}
+	}
+
+	// NetFlow rows live in two hypertables, counted the same cheap way as
+	// metrics. Missing tables (older DB) yield 0 instead of an error.
+	var flowQuery string
+	if hypertable {
+		flowQuery = `
+			SELECT COALESCE(sum(approximate_row_count(
+			       format('%I.%I', hypertable_schema, hypertable_name)::regclass)), 0)
+			FROM timescaledb_information.hypertables
+			WHERE hypertable_name IN ('flow_as_aggregates', 'flow_ip_aggregates')`
+	} else {
+		flowQuery = `
+			SELECT COALESCE((SELECT GREATEST(reltuples::bigint, 0) FROM pg_class
+			                 WHERE oid = to_regclass('flow_as_aggregates')), 0)
+			     + COALESCE((SELECT GREATEST(reltuples::bigint, 0) FROM pg_class
+			                 WHERE oid = to_regclass('flow_ip_aggregates')), 0)`
+	}
+	if err := s.pool.QueryRow(ctx, flowQuery).Scan(&st.NetflowRows); err != nil {
+		st.Error = err.Error()
+		return st
 	}
 
 	if err := s.pool.QueryRow(ctx,
