@@ -32,6 +32,9 @@ const (
 	// 5-minute hole in the traffic chart; 20s is enough to read a second
 	// counter sample inside the same bucket.
 	warmupDelay = 20 * time.Second
+	// startupSpread caps how long after boot the last target gets its first
+	// poll; must stay well under the 300s bucket floor.
+	startupSpread = 30 * time.Second
 )
 
 // Store is the slice of persistence the engine needs.
@@ -99,15 +102,22 @@ func (p *Poller) Run(ctx context.Context) error {
 	next := make(map[string]time.Time)
 	now := time.Now()
 	n := 0
-	// Spread the first round across one interval so startup does not fire
-	// every SNMP walk at the same second, every minute, forever.
+	// Spread the first round over at most startupSpread so every target has
+	// polled inside the same 5-minute bucket: spreading over a full interval
+	// left late targets 7-8 minutes without a poll after a restart (empty
+	// bucket on the chart). A couple of seconds of spacing is kept so walks
+	// never start at the exact same instant.
+	step := startupSpread / time.Duration(len(targets))
+	if step <= 0 {
+		step = time.Second
+	}
 	for _, t := range targets {
 		if !t.Enabled {
 			continue
 		}
 		t = normalize(t)
 		tmap[t.ID] = t
-		next[t.ID] = now.Add(time.Duration(n) * time.Duration(t.IntervalSeconds) * time.Second / time.Duration(len(targets)))
+		next[t.ID] = now.Add(time.Duration(n) * step)
 		n++
 	}
 	p.trackInterval(tmap)

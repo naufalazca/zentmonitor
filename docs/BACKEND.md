@@ -74,6 +74,9 @@ Counter baselines for `ifInOctets`/`ifOutOctets` (`p.previous`) live in memory,
 so a poll right after process start has nothing to subtract. The engine drops
 those samples and schedules one warm-up poll 20 s later (`warmupDelay`), giving
 the first 5-minute bucket after a restart a real rate instead of a hole.
+The first poll round after start is also spread over at most `startupSpread` (30s)
+instead of a full interval, so every target is polled inside the same bucket;
+spreading over 300s left late targets 7-8 minutes without a poll.
 
 SNMP discovery: `poller/discovery.go` walks sysDescr/interfaces for the
 one-shot `/api/discover` endpoint, suggesting groups per profile
