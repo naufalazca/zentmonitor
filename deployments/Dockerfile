@@ -28,5 +28,5 @@ COPY --from=build /src/backend/scripts /scripts
 COPY --from=frontend-build /src/frontend/out /app/web
 ENV PYTHON_BIN=python3
 ENV WEB_DIR=/app/web
-EXPOSE 8080
+EXPOSE 8080 2055/udp
 ENTRYPOINT ["/usr/local/bin/zentmonitor"]

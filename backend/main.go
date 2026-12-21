@@ -20,6 +20,7 @@ import (
 	"zentmonitor/config"
 	"zentmonitor/controllers"
 	"zentmonitor/models"
+	"zentmonitor/netflow"
 	"zentmonitor/poller"
 	"zentmonitor/services"
 )
@@ -95,6 +96,22 @@ func run() error {
 		go geo.StartAutoUpdate(ctx, interval)
 	}
 
+	// NetFlow is push-based (UDP) and separate from the pull poller; a bind
+	// failure is logged rather than fatal so the rest of the app still starts.
+	// Destination IPs are resolved to AS names through the local IPinfo MMDB.
+	flows := netflow.New(st, cfg.NetflowListen, geo)
+	netflowDone := make(chan struct{})
+	if cfg.NetflowListen != "" {
+		go func() {
+			defer close(netflowDone)
+			if err := flows.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+				slog.Error("netflow stopped", "err", err)
+			}
+		}()
+	} else {
+		close(netflowDone)
+	}
+
 	problems := services.NewProblemService(st, cfg.ProblemRetentionDays)
 	// Hourly, not daily: an idle app problem should turn "Pulih" within an hour
 	// of its 24h idle mark, not up to a day later.
@@ -104,20 +121,21 @@ func run() error {
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: controllers.NewRouter(&controllers.Server{
-			Targets:      services.NewTargetService(st, p.Reload, geo),
-			Metrics:      services.NewMetricService(st),
-			Incidents:    services.NewIncidentService(st),
-			Discovery:    services.NewDiscoveryService(),
-			Credentials:  services.NewOLTCredentialService(st),
-			Vendors:      services.NewVendorService(st),
-			PageLayout:   services.NewPageLayoutService(st),
-			Auth:         services.NewAuthService(st, jwtSecret),
-			Users:        users,
-			Problems:     problems,
-			Storage:      services.NewR2Storage(cfg.R2AccountID, cfg.R2Bucket, cfg.R2AccessKeyID, cfg.R2SecretAccessKey),
-			DBHealth:     st.Health,
-			PollerHealth: p.Health,
-			HTTP:         hm,
+			Targets:         services.NewTargetService(st, p.Reload, geo),
+			Metrics:         services.NewMetricService(st),
+			Incidents:       services.NewIncidentService(st),
+			Discovery:       services.NewDiscoveryService(),
+			Credentials:     services.NewOLTCredentialService(st),
+			Vendors:         services.NewVendorService(st),
+			PageLayout:      services.NewPageLayoutService(st),
+			Auth:            services.NewAuthService(st, jwtSecret),
+			Users:           users,
+			Problems:        problems,
+			Flows:           services.NewFlowService(st),
+			Storage:         services.NewR2Storage(cfg.R2AccountID, cfg.R2Bucket, cfg.R2AccessKeyID, cfg.R2SecretAccessKey),
+			DBHealth:        st.Health,
+			PollerHealth:    p.Health,
+			HTTP:            hm,
 			CompanyName:     cfg.CompanyName,
 			CompanyLogoPath: cfg.CompanyLogoPath,
 		}, cfg.WebDir, hm),
@@ -142,6 +160,7 @@ func run() error {
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)
 	<-pollerDone
+	<-netflowDone
 	return nil
 }
 

@@ -84,6 +84,9 @@ services:
       DATABASE_NAME: ${DB_NAME:-zentmonitor}
       DATABASE_SSL_MODE: "false"
       HTTP_ADDR: ":8080"
+      # UDP listener NetFlow v5/v9/IPFIX. Bind-address container selalu :2055;
+      # expose ke host diatur lewat NETFLOW_BIND di bawah.
+      NETFLOW_LISTEN: ":2055"
       POLLER_WORKERS: ${POLLER_WORKERS:-8}
       MIGRATE_ON_START: "true"
       # Kosong = semua rentang tetap ke raw (perilaku sebelum cagg). Set mis.
@@ -124,6 +127,11 @@ services:
       # 0.0.0.0 let anyone skip Cloudflare (no WAF, no TLS, no rate limit) by
       # hitting the public IP directly.
       - "127.0.0.1:${HTTP_PORT:-8080}:8080"
+      # NetFlow/IPFIX (UDP). IP bind & port dibaca dari deployments/.env
+      # (NETFLOW_BIND, NETFLOW_PORT). Untuk router remote set NETFLOW_BIND ke
+      # IP LAN/VPS (atau 0.0.0.0) DAN batasi firewall host hanya dari IP router
+      # (UDP tidak terautentikasi dan bisa di-spoof).
+      - "${NETFLOW_BIND:-127.0.0.1}:${NETFLOW_PORT:-2055}:2055/udp"
     volumes:
       # Named volume untuk MMDB. Persist lintas restart/deploy; updater mengisi
       # sendiri. Backup cukup `docker run --rm -v zentmonitor_geodb:/d ...`.

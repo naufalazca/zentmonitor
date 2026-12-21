@@ -183,6 +183,15 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
 
         <div className="my-4 border-t-2 border-border" />
         <SectionLabel>Pemantauan</SectionLabel>
+      <Link
+        aria-current={pathname === "/flows" ? "page" : undefined}
+        className={itemBase}
+        href="/flows"
+        onClick={onNavigate}
+      >
+        <Network aria-hidden="true" className="size-4" />
+        NetFlow
+      </Link>
         {canManageUsers ? (
           <Link
             aria-current={pathname === "/monitoring" ? "page" : undefined}

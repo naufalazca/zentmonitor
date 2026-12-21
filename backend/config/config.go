@@ -43,6 +43,10 @@ type Config struct {
 	// audit trail, so deleting it has to be an explicit opt-in.
 	ProblemRetentionDays int
 
+	// NetflowListen is the UDP address the NetFlow/IPFIX listener binds, e.g.
+	// ":2055". Empty disables the listener.
+	NetflowListen string
+
 	// R2 photo storage for incident action photos; all four set enables uploads.
 	R2AccountID       string
 	R2Bucket          string
@@ -69,6 +73,7 @@ func Load() (Config, error) {
 		CompanyName:            env("COMPANY_NAME", "PT. Mampang Daya Saba"),
 		CompanyLogoPath:        env("COMPANY_LOGO", "/data/logo/company.png"),
 		ProblemRetentionDays:   envInt("PROBLEM_RETENTION_DAYS", 0),
+		NetflowListen:          env("NETFLOW_LISTEN", ":2055"),
 		R2AccountID:            env("R2_ACCOUNT_ID", ""),
 		R2Bucket:               env("R2_BUCKET", ""),
 		R2AccessKeyID:          env("R2_ACCESS_KEY_ID", ""),

@@ -28,6 +28,7 @@ type Server struct {
 	Auth        *services.AuthService
 	Users       *services.UserService
 	Problems    *services.ProblemService
+	Flows       *services.FlowService
 	// Storage holds incident action photos; nil or unconfigured degrades to
 	// photo endpoints returning a validation error instead of a panic.
 	Storage *services.R2Storage
@@ -123,6 +124,13 @@ func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 					// sensor page, so the export is open to them too; corporate
 					// scoping is enforced inside the handler.
 					r.Get("/traffic.pdf", s.trafficPDF)
+				})
+
+				// NetFlow usage per AS. Any authenticated role may read; client
+				// corporate scope is enforced by joining the exporter's target.
+				r.Route("/flows", func(r chi.Router) {
+					r.Get("/as", s.flowASUsage)
+					r.Get("/as/ips", s.flowASIPUsage)
 				})
 
 				// Incidents (including RFO reports) are manager/superadmin only.
