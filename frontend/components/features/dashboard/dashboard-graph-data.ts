@@ -7,7 +7,10 @@ import type {
   SeriesStat,
 } from "@/lib/api"
 
-import { type ChartSpec } from "@/components/features/sensors/chart-types"
+import {
+  type ChartSpec,
+  type DownSpan,
+} from "@/components/features/sensors/chart-types"
 import { downSpans } from "@/components/features/sensors/chart-utils"
 import { buildChartSpecs } from "@/components/features/sensors/chart-specs"
 import { type MetricResolver } from "@/components/features/sensors/views/resolver"
@@ -18,6 +21,9 @@ export type DeviceData = {
   points: Metric[]
   stats: SeriesStat[]
   effectiveBucketSeconds?: number
+  // The `to` the points were queried with, epoch ms. The chart frame needs the
+  // real window; recomputing it from Date.now() would drift from the data.
+  to?: number
   loading: boolean
   error: string | null
 }
@@ -71,9 +77,13 @@ export function chartsFor(
 // outage ("Perangkat down sepanjang rentang ini") from "no data", while
 // downSpans gives each chart the red bands the sensor dialog already draws.
 // Value-less rows only, or an icmp series key would collide with a real one.
-export function withOutages(specs: ChartSpec[], points: Metric[]): ChartSpec[] {
+export function withOutages(
+  specs: ChartSpec[],
+  points: Metric[],
+  range?: DownSpan,
+  notBefore?: number
+): ChartSpec[] {
   const down = downSpans(points, Date.now())
-  if (!down.length) return specs
   const stamps = points
     .filter((point) => point.metric === "icmp.up")
     .map((point) => ({ timestamp: Date.parse(point.ts) }))
@@ -82,11 +92,15 @@ export function withOutages(specs: ChartSpec[], points: Metric[]): ChartSpec[] {
     const seen = new Set(spec.chart.data.map((row) => row.timestamp))
     return {
       ...spec,
+      range,
+      notBefore,
       chart: {
         ...spec.chart,
         data: [
           ...spec.chart.data,
-          ...stamps.filter((row) => !seen.has(row.timestamp)),
+          ...(down.length
+            ? stamps.filter((row) => !seen.has(row.timestamp))
+            : []),
         ].sort((a, b) => Number(a.timestamp) - Number(b.timestamp)),
       },
       down,

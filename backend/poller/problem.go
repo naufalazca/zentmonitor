@@ -2,6 +2,7 @@ package poller
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
@@ -52,6 +53,11 @@ func withReporter(ctx context.Context, r *problemReporter) context.Context {
 // the call sites; repeated calls of the same kind in one cycle are no-ops.
 func (r *problemReporter) report(ctx context.Context, kind, severity, message, detail string) {
 	if r == nil || r.fired[kind] {
+		return
+	}
+	// Shutdown artefact: parent ctx canceled because the process is exiting,
+	// not a device failure. DeadlineExceeded is a real timeout and still logs.
+	if errors.Is(ctx.Err(), context.Canceled) {
 		return
 	}
 	r.fired[kind] = true

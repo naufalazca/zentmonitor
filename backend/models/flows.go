@@ -136,7 +136,7 @@ func (s *DB) ListFlowASUsage(ctx context.Context, f FlowFilter) ([]FlowASUsage, 
 			       SUM(f.packets) AS packets,
 			       SUM(f.flows) AS flows
 			FROM flow_as_aggregates f
-			LEFT JOIN targets t ON t.config->>'host' = host(f.exporter)
+			LEFT JOIN targets t ON COALESCE(NULLIF(t.config->>'exporter_ip', ''), t.config->>'host') = host(f.exporter)
 			WHERE ` + strings.Join(where, " AND ") + `
 			GROUP BY f.bucket, f.asn, f.direction
 		)
@@ -246,7 +246,7 @@ func (s *DB) ListFlowASIPUsage(ctx context.Context, f FlowFilter) ([]FlowASIPUsa
 		       COALESCE(SUM(f.packets) FILTER (WHERE f.direction = 'upload'), 0)::bigint,
 		       COALESCE(SUM(f.flows), 0)::bigint
 		FROM flow_ip_aggregates f
-		LEFT JOIN targets t ON t.config->>'host' = host(f.exporter)
+		LEFT JOIN targets t ON COALESCE(NULLIF(t.config->>'exporter_ip', ''), t.config->>'host') = host(f.exporter)
 		WHERE ` + strings.Join(where, " AND ") + `
 		GROUP BY f.ip
 		ORDER BY SUM(f.bytes) DESC

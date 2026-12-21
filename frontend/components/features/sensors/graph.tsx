@@ -680,6 +680,7 @@ export function Graph() {
       {/* Remounted per sensor: the dialog seeds its range from the sensor's own
           freshness, so a picked tile must never inherit the previous one's. */}
       <SensorDialog
+        createdAt={selectedDevice?.created_at}
         key={selectedSensor?.key ?? "none"}
         onClose={() => setSelectedSensor(null)}
         resolver={resolver}

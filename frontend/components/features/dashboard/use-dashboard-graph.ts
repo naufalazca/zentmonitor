@@ -189,6 +189,7 @@ export function useDashboardGraph(
               points: result.points,
               stats: result.stats,
               effectiveBucketSeconds: result.bucketSeconds,
+              to: to.getTime(),
               loading: false,
               error: null,
             }
@@ -226,6 +227,14 @@ export function useDashboardGraph(
       const groupByMetric = groupMapOf(data.groups)
       const selected = new Set(entry.metrics)
       const device = devices.find((item) => item.id === entry.deviceId)
+      // Frame every chart with the widget's own window, so a device added two
+      // hours ago inside a 24 h range draws 24 h with a grey "belum ada data"
+      // band instead of a chart that starts at its first sample.
+      const range =
+        data.to !== undefined
+          ? { from: data.to - rangeMs!, to: data.to }
+          : undefined
+      const created = device?.created_at ? Date.parse(device.created_at) : NaN
       // Each device gets its own template: vendor defaults + device overrides.
       const resolver = createMetricResolver({
         vendor: device?.config?.vendor,
@@ -249,7 +258,9 @@ export function useDashboardGraph(
             entry.interfaces,
             resolver
           ),
-          data.points
+          data.points,
+          range,
+          Number.isFinite(created) ? created : undefined
         ),
         systemCards: cardsFor(
           data.points,
@@ -275,7 +286,7 @@ export function useDashboardGraph(
         groupByMetric,
       }
     })
-  }, [configured, deviceData, devices, template])
+  }, [configured, deviceData, devices, rangeMs, template])
 
   const effectiveBucketSeconds = views.find(
     (view) => view.effectiveBucketSeconds !== undefined

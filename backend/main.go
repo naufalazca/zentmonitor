@@ -99,7 +99,7 @@ func run() error {
 	// NetFlow is push-based (UDP) and separate from the pull poller; a bind
 	// failure is logged rather than fatal so the rest of the app still starts.
 	// Destination IPs are resolved to AS names through the local IPinfo MMDB.
-	flows := netflow.New(st, cfg.NetflowListen, geo)
+	flows := netflow.New(st, cfg.NetflowListen, geo, cfg.NetflowLocalPrefixes)
 	netflowDone := make(chan struct{})
 	if cfg.NetflowListen != "" {
 		go func() {

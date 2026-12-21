@@ -24,7 +24,7 @@ var testGeo = fakeGeo{
 }
 
 func TestAggregatorClassifiesDirectionAndSumsByAS(t *testing.T) {
-	a := newAggregator(testGeo)
+	a := newAggregator(testGeo, nil)
 	base := time.Date(2026, 1, 2, 3, 4, 10, 0, time.UTC)
 
 	msg := func(src, dst []byte, bytes uint64) *protoproducer.ProtoProducerMessage {
@@ -114,7 +114,7 @@ func TestNetFlowPipeDecodesV9(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	agg := newAggregator(testGeo)
+	agg := newAggregator(testGeo, nil)
 	pipe := utils.NewNetFlowPipe(&utils.PipeConfig{Format: agg, Producer: prod})
 
 	u16 := func(v []byte, x uint16) []byte { return binary.BigEndian.AppendUint16(v, x) }
@@ -170,5 +170,21 @@ func TestNetFlowPipeDecodesV9(t *testing.T) {
 	if r.Exporter != "10.0.0.1" || r.ASN != "AS15169" || r.ASName != "Google LLC" ||
 		r.Direction != models.FlowUpload || r.Bytes != 1500 || r.Packets != 10 || r.Flows != 1 {
 		t.Fatalf("unexpected decoded row: %+v", r)
+	}
+}
+
+func TestIsLocalWithPrefixes(t *testing.T) {
+	extra := []netip.Prefix{netip.MustParsePrefix("160.25.54.0/23")}
+	if !isLocal(netip.MustParseAddr("160.25.54.13"), extra) {
+		t.Error("prefix member should be local")
+	}
+	if isLocal(netip.MustParseAddr("8.8.8.8"), extra) {
+		t.Error("public address outside prefixes must not be local")
+	}
+	if isLocal(netip.MustParseAddr("160.25.54.13"), nil) {
+		t.Error("without prefixes a public address must not be local")
+	}
+	if !isLocal(netip.MustParseAddr("10.0.0.1"), nil) {
+		t.Error("RFC1918 must stay local")
 	}
 }

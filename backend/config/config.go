@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -47,6 +48,10 @@ type Config struct {
 	// ":2055". Empty disables the listener.
 	NetflowListen string
 
+	// NetflowLocalPrefixes are extra public CIDRs treated as the local side by
+	// the flow collector (for upstream/transit routers), from NETFLOW_LOCAL_PREFIXES.
+	NetflowLocalPrefixes []netip.Prefix
+
 	// R2 photo storage for incident action photos; all four set enables uploads.
 	R2AccountID       string
 	R2Bucket          string
@@ -79,6 +84,11 @@ func Load() (Config, error) {
 		R2AccessKeyID:          env("R2_ACCESS_KEY_ID", ""),
 		R2SecretAccessKey:      env("R2_SECRET_ACCESS_KEY", ""),
 	}
+	prefixes, err := parsePrefixes(env("NETFLOW_LOCAL_PREFIXES", ""))
+	if err != nil {
+		return c, err
+	}
+	c.NetflowLocalPrefixes = prefixes
 	if c.PollerWorkers < 1 {
 		return c, fmt.Errorf("POLLER_WORKERS must be >= 1")
 	}
@@ -203,4 +213,21 @@ func envBool(key string, def bool) bool {
 		}
 	}
 	return def
+}
+
+// parsePrefixes parses a comma-separated CIDR list; empty entries are skipped.
+func parsePrefixes(csv string) ([]netip.Prefix, error) {
+	var out []netip.Prefix
+	for _, f := range strings.Split(csv, ",") {
+		f = strings.TrimSpace(f)
+		if f == "" {
+			continue
+		}
+		p, err := netip.ParsePrefix(f)
+		if err != nil {
+			return nil, fmt.Errorf("NETFLOW_LOCAL_PREFIXES: %q: %w", f, err)
+		}
+		out = append(out, p.Masked())
+	}
+	return out, nil
 }

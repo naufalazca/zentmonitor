@@ -37,11 +37,20 @@ const (
 var cgnat = netip.MustParsePrefix("100.64.0.0/10")
 
 // isLocal reports whether addr belongs to the monitored/local side: RFC 1918,
-// IPv6 ULA, loopback, link-local, multicast, unspecified, or CGNAT.
-func isLocal(addr netip.Addr) bool {
-	return addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast() ||
+// IPv6 ULA, loopback, link-local, multicast, unspecified, CGNAT, or one of the
+// extra public prefixes (NETFLOW_LOCAL_PREFIXES) for upstream/transit exporters.
+func isLocal(addr netip.Addr, extra []netip.Prefix) bool {
+	if addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast() ||
 		addr.IsLinkLocalMulticast() || addr.IsMulticast() || addr.IsUnspecified() ||
-		cgnat.Contains(addr)
+		cgnat.Contains(addr) {
+		return true
+	}
+	for _, p := range extra {
+		if p.Contains(addr) {
+			return true
+		}
+	}
+	return false
 }
 
 // Sentinel AS keys for destinations that have no public ASN.
@@ -70,11 +79,11 @@ type Server struct {
 	log        *slog.Logger
 }
 
-func New(store Store, listenAddr string, geo ASLookup) *Server {
+func New(store Store, listenAddr string, geo ASLookup, localPrefixes []netip.Prefix) *Server {
 	return &Server{
 		store:      store,
 		listenAddr: listenAddr,
-		agg:        newAggregator(geo),
+		agg:        newAggregator(geo, localPrefixes),
 		log:        slog.Default(),
 	}
 }
@@ -187,15 +196,17 @@ type ipKey struct {
 
 // aggregator sums flow bytes by remote AS (and remote IP inside it) per minute.
 type aggregator struct {
-	mu        sync.Mutex
-	geo       ASLookup
+	mu            sync.Mutex
+	geo           ASLookup
+	localPrefixes []netip.Prefix
 	buckets   map[int64]map[asKey]*models.FlowASAggregate
 	ipBuckets map[int64]map[ipKey]*models.FlowASIPAggregate
 }
 
-func newAggregator(geo ASLookup) *aggregator {
+func newAggregator(geo ASLookup, localPrefixes []netip.Prefix) *aggregator {
 	return &aggregator{
-		geo:       geo,
+		geo:           geo,
+		localPrefixes: localPrefixes,
 		buckets:   make(map[int64]map[asKey]*models.FlowASAggregate),
 		ipBuckets: make(map[int64]map[ipKey]*models.FlowASIPAggregate),
 	}
@@ -224,7 +235,7 @@ func (a *aggregator) Format(data interface{}) ([]byte, []byte, error) {
 	// Classify direction by which side is local; the router's flow records
 	// have swapped src/dst for inbound traffic, so header position alone does
 	// not tell upload from download.
-	srcLocal, dstLocal := isLocal(srcAddr), isLocal(dstAddr)
+	srcLocal, dstLocal := isLocal(srcAddr, a.localPrefixes), isLocal(dstAddr, a.localPrefixes)
 	var direction string
 	var remote netip.Addr
 	switch {
@@ -251,7 +262,7 @@ func (a *aggregator) Format(data interface{}) ([]byte, []byte, error) {
 // resolveAS maps a public IP to (asn, name, country). Local ranges return the
 // PRIVATE sentinel without a lookup (callers only pass remote addresses).
 func (a *aggregator) resolveAS(addr netip.Addr) (asn, name, country string) {
-	if isLocal(addr) {
+	if isLocal(addr, a.localPrefixes) {
 		return asnPrivate, "Jaringan lokal", ""
 	}
 	if a.geo != nil {

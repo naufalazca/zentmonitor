@@ -64,11 +64,16 @@ function sinceLabel(ms: number) {
 export function SensorDialog({
   sensor,
   targetId,
+  createdAt,
   onClose,
   resolver = defaultResolver,
 }: {
   sensor: Sensor | null
   targetId: string
+  // targets.created_at. The fetch window is anchored to now(), so a device added
+  // two hours ago inside a 24 h range has 22 h of nothing; the chart needs the
+  // creation time to say why.
+  createdAt?: string
   onClose: () => void
   resolver?: MetricResolver
 }) {
@@ -264,6 +269,7 @@ export function SensorDialog({
         // A merged sensor (Ping) carries lines in different units, so each unit
         // gets its own chart instead of one axis mixing ms and %.
         const units = [...new Set(shown.map((item) => item.unit))]
+        const created = createdAt ? Date.parse(createdAt) : NaN
         const charts = units.map((unit) => ({
           name: units.length > 1 ? `${baseName} · ${unit}` : baseName,
           chart: {
@@ -271,6 +277,8 @@ export function SensorDialog({
             series: shown.filter((item) => item.unit === unit),
           },
           down: downSpans(result.points, to.getTime()),
+          range: { from: to.getTime() - rangeMs, to: to.getTime() },
+          notBefore: Number.isFinite(created) ? created : undefined,
         }))
         setLoaded({
           key,

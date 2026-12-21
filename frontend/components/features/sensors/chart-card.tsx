@@ -43,6 +43,17 @@ const outageFill = {
   }),
 }
 
+// Grey hatch for the stretch of the range that predates the device. Deliberately
+// not the outage pattern: "belum ditambahkan" and "mati" must never look alike.
+const newFill = {
+  color: "color-mix(in oklab, var(--muted-foreground) 10%, transparent)",
+  definition: pattern({
+    ...patterns.diagonal,
+    color: "var(--muted-foreground)",
+    opacity: 0.25,
+  }),
+}
+
 // The legend swatch is a piece of the line itself: square caps, ink outline.
 function SeriesSwatch({ color, muted }: { color: string; muted: boolean }) {
   return (
@@ -82,6 +93,8 @@ export function ChartCard({
   stats,
   hover,
   down,
+  range,
+  notBefore,
 }: {
   name: string
   subtitle?: string
@@ -89,6 +102,8 @@ export function ChartCard({
   stats?: SeriesStat[]
   hover: boolean
   down?: DownSpan[]
+  range?: DownSpan
+  notBefore?: number
 }) {
   // Lines for related metrics sit almost on top of each other, so let anyone
   // tab or tap a legend entry to hide the rest and read one series at a time.
@@ -118,15 +133,31 @@ export function ChartCard({
   // Every sample in the range is an outage: say so instead of "Tidak ada data",
   // which reads as "this metric was never collected". chart.data still holds the
   // icmp.up timestamps even though that series is filtered out of `keep`, so
-  // `first`/`last` are the observed range and one span must cover all of it.
+  // its own bounds are the observed span and one band must cover all of it.
+  // Do not use `first`/`last`: those include the range padding added below.
+  const observedFirst = chart.data[0]?.timestamp
+  const observedLast = chart.data[chart.data.length - 1]?.timestamp
   const fullyDown =
     !hasData &&
     down !== undefined &&
     down.length > 0 &&
-    first !== undefined &&
-    last !== undefined &&
-    down[0].from <= first &&
-    down[down.length - 1].to >= last
+    observedFirst !== undefined &&
+    observedLast !== undefined &&
+    down[0].from <= observedFirst &&
+    down[down.length - 1].to >= observedLast
+  // A device added mid-range has no history to its left. Drawing it as blank
+  // plot is indistinguishable from "no data was ever collected", so the early
+  // stretch is banded and labelled with the creation time. `range` must span
+  // the whole query, otherwise the axis shrinks to the samples that exist and
+  // the message lands on a chart that already looks complete.
+  const startsAt =
+    notBefore !== undefined && range !== undefined && notBefore > range.from
+      ? Math.min(notBefore, range.to)
+      : undefined
+  const newSpan =
+    startsAt !== undefined && range
+      ? { from: range.from, to: startsAt }
+      : undefined
   const rateUnit =
     chart.series.find((series) => series.axis === "rate" && series.unit)
       ?.unit ?? ""
@@ -245,8 +276,19 @@ export function ChartCard({
     }
     return rows
       .concat([...inserts.values()])
+      // Frame the axis with the queried window when the device was added inside
+      // it: cropping to the samples would hide how much of the range is missing.
+      // Only for that case — an ordinary chart keeps its sample-derived domain.
+      .concat(
+        range && startsAt !== undefined
+          ? [{ timestamp: range.from }, { timestamp: range.to }].filter(
+              (edge) =>
+                !rows.some((row) => Number(row.timestamp) === edge.timestamp)
+            )
+          : []
+      )
       .sort((a, b) => Number(a.timestamp) - Number(b.timestamp))
-  }, [chart])
+  }, [chart, range, startsAt])
 
   return (
     <Card className="min-w-0">
@@ -300,6 +342,14 @@ export function ChartCard({
                       karena akan terbaca sebagai link idle.
                     </span>
                   </>
+                ) : startsAt !== undefined ? (
+                  <>
+                    Perangkat baru ditambahkan
+                    <span className="text-xs">
+                      Belum ada riwayat sebelum {formatDateTime(startsAt)} —
+                      sebelum itu belum ada data yang dikumpulkan.
+                    </span>
+                  </>
                 ) : (
                   "Tidak ada data"
                 )}
@@ -318,6 +368,28 @@ export function ChartCard({
                     strokeOpacity={0.16}
                     vertical
                   />
+                  {/* Stretch of the range that predates the device: grey hatch,
+                      labelled at the boundary. Red outage band sits on top of
+                      it, so an outage right after adding still reads red. */}
+                  {newSpan && (
+                    <ReferenceArea
+                      fill={newFill}
+                      ifOverflow="hidden"
+                      key="not-collected"
+                      stroke="var(--muted-foreground)"
+                      strokeOpacity={0.35}
+                      x1={newSpan.from}
+                      x2={newSpan.to}
+                      yAxisId="rate"
+                    >
+                      <Label
+                        fill="var(--muted-foreground)"
+                        fontSize={10}
+                        position="insideTop"
+                        value="belum ada data"
+                      />
+                    </ReferenceArea>
+                  )}
                   {/* Outage bands sit under the lines: a shaded span reads as
                       "device did not answer" at a glance, where a zero line
                       would read as real traffic. Top of the plot so the band

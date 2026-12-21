@@ -101,7 +101,7 @@ func (p *Poller) Run(ctx context.Context) error {
 		}
 		t = normalize(t)
 		tmap[t.ID] = t
-		next[t.ID] = now.Add(time.Duration(n) * time.Duration(t.IntervalSeconds) / time.Duration(len(targets)))
+		next[t.ID] = now.Add(time.Duration(n) * time.Duration(t.IntervalSeconds) * time.Second / time.Duration(len(targets)))
 		n++
 	}
 	p.trackInterval(tmap)

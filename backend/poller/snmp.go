@@ -129,13 +129,19 @@ func (snmpCollector) Collect(ctx context.Context, t models.Target) ([]models.Met
 		return nil, fmt.Errorf("snmp config: no oids and no profile metrics")
 	}
 
+	// Per-request timeout must be shorter than the whole-poll budget: a single
+	// lost UDP packet used to burn the entire ctx deadline on the first retry.
+	reqTimeout := time.Duration(t.TimeoutSeconds) * time.Second
+	if reqTimeout <= 0 || reqTimeout > 5*time.Second {
+		reqTimeout = 5 * time.Second
+	}
 	params := &gosnmp.GoSNMP{
 		Target:    cfg.Host,
 		Port:      cfg.Port,
 		Community: cfg.Community,
 		Version:   version,
-		Timeout:   time.Duration(t.TimeoutSeconds) * time.Second,
-		Retries:   1,
+		Timeout:   reqTimeout,
+		Retries:   2,
 		MaxOids:   gosnmp.MaxOids,
 	}
 	if err := params.Connect(); err != nil {

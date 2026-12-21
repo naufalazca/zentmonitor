@@ -35,17 +35,21 @@ export function ChartGrid({
   if (!charts.length) return null
   return (
     <div className={`grid gap-6 ${className}`}>
-      {charts.map(({ name, chart, stats: chartStats, subtitle, down }) => (
-        <ChartCard
-          chart={chart}
-          down={down}
-          hover={hover}
-          key={name}
-          name={name}
-          subtitle={subtitle}
-          stats={chartStats ?? stats}
-        />
-      ))}
+      {charts.map(
+        ({ name, chart, stats: chartStats, subtitle, down, range, notBefore }) => (
+          <ChartCard
+            chart={chart}
+            down={down}
+            hover={hover}
+            key={name}
+            name={name}
+            notBefore={notBefore}
+            range={range}
+            subtitle={subtitle}
+            stats={chartStats ?? stats}
+          />
+        )
+      )}
     </div>
   )
 }

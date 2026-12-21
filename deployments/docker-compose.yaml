@@ -87,6 +87,9 @@ services:
       # UDP listener NetFlow v5/v9/IPFIX. Bind-address container selalu :2055;
       # expose ke host diatur lewat NETFLOW_BIND di bawah.
       NETFLOW_LISTEN: ":2055"
+      # CIDR publik yang dianggap sisi lokal (router upstream/transit),
+      # dipisah koma. Kosong = hanya RFC1918/CGNAT.
+      NETFLOW_LOCAL_PREFIXES: ${NETFLOW_LOCAL_PREFIXES:-}
       POLLER_WORKERS: ${POLLER_WORKERS:-8}
       MIGRATE_ON_START: "true"
       # Kosong = semua rentang tetap ke raw (perilaku sebelum cagg). Set mis.

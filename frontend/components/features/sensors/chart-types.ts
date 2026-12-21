@@ -41,6 +41,13 @@ export type ChartSpec = {
   // dBm series (0 plotted at the top) a dead SFP would read as a perfect
   // signal. The line stops at the gap and the band names the outage instead.
   down?: DownSpan[]
+  // The queried window, epoch ms. Without it the X axis is framed by the samples
+  // that exist, so the stretch before a device was added is cropped away and a
+  // two-hour-old device reads as one with long history.
+  range?: DownSpan
+  // targets.created_at, epoch ms. Everything left of it is "not collected yet",
+  // not an outage, so it gets a grey band instead of the red one.
+  notBefore?: number
 }
 
 export type Chart = { data: Record<string, number>[]; series: Series[] }
