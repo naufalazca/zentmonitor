@@ -614,14 +614,15 @@ export function buildSensors(
     if (group === "interfaces" || group === "interface-health") {
       const ifIndex = point.labels?.ifIndex
       if (ifIndex === undefined || !selected.has(String(ifIndex))) continue
-      // Interface health keeps its own per-port row (RX/TX + module temp
-      // together); traffic/errors/power/temperature each get their own. The
-      // original group (not the display section) decides this split.
+      // Per-port rows. Interface-health keeps its own category when the
+      // template doesn't name one; MikroTik names power vs temperature so
+      // optical RX/TX and SFP temperature split. The original group (not the
+      // display section) decides this split.
       const rawGroup = groupOf.get(point.metric)
       const view = resolver.resolve(point.metric, rawGroup)
       const category =
         rawGroup === "interface-health"
-          ? interfaceHealthCategory
+          ? (view.category ?? interfaceHealthCategory)
           : (view.category ?? "traffic")
       const key = `${String(ifIndex)}|${category}`
       const name =

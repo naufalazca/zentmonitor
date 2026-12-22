@@ -81,8 +81,7 @@ export const categoryNames: Record<string, string> = {
 
 export const categoryRank = ["traffic", "errors", "power", "temperature", "health"]
 
-// Interface health is one sensor per port: module temperature and RX/TX power
-// live on the same SFP, so they share a row and a chart, PRTG-style.
+// Fallback category for interface-health metrics when the template names none.
 export const interfaceHealthCategory = "health"
 
 export const statusText = {
