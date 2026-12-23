@@ -123,8 +123,10 @@ func TestCaggStatsSplitsCountersFromCagg(t *testing.T) {
 	}
 	if q, _, err := buildCaggStatsQuery(rest); err != nil {
 		t.Fatal(err)
-	} else if !strings.Contains(q, "metrics_5m") {
-		t.Fatalf("cagg stats must read the aggregate:\n%s", q)
+	} else if !strings.Contains(q, "metrics_5m") || !strings.Contains(q, "sum(sum_v)") || !strings.Contains(q, "sum(n)") {
+		t.Fatalf("cagg stats must roll up n/sum_v/min_v/max_v over every sample:\n%s", q)
+	} else if strings.Contains(q, "last_v") {
+		t.Fatalf("cagg stats must not describe the drawn line:\n%s", q)
 	}
 	if q, _, err := buildStatsQuery(*counters); err != nil {
 		t.Fatal(err)

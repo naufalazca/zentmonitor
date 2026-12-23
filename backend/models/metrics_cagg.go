@@ -270,19 +270,19 @@ func buildCaggMetricsQueryOn(table string, f MetricFilter) (string, []any, error
 	return query, args, nil
 }
 
-// buildCaggStatsQuery mirrors buildStatsQuery over the aggregate: collapse each
-// requested bucket to its newest value (the point the chart draws), then take
-// min/max/avg/count across those buckets. Stats describe the drawn line, so the
-// boundary rule must match the point query exactly — otherwise the card counts a
-// bucket the chart never drew (measured: count 937 on a 936-bucket line).
+// buildCaggStatsQuery mirrors buildStatsQuery over the aggregate: it rolls the
+// stored per-bucket n/sum_v/min_v/max_v columns up to exact min/max/avg/count
+// over every raw sample, not over one representative point per chart bucket.
+// The partial trailing bucket at `to` is not in the aggregate yet, so that
+// slice is read from raw and merged in the outer aggregate.
 func buildCaggStatsQuery(f MetricFilter) (string, []any, error) {
 	return buildCaggStatsQueryOn("metrics_5m", f)
 }
 
 // buildCaggStatsQueryOn is the same query against either aggregate layer. The
 // columns are identical by construction (00019 rolls 5m up into 1h with the same
-// names and the same last_v/last_ts semantics), so the only thing that changes is
-// the relation name.
+// names and the same n/sum_v/min_v/max_v semantics), so only the relation name
+// changes.
 func buildCaggStatsQueryOn(table string, f MetricFilter) (string, []any, error) {
 	where, args, err := buildMetricsWhereOn(f, "bucket")
 	if err != nil {
@@ -292,40 +292,33 @@ func buildCaggStatsQueryOn(table string, f MetricFilter) (string, []any, error) 
 	bucket := caggBucket(to.Sub(from), f.BucketSeconds)
 	cut := to.Truncate(time.Duration(bucket) * time.Second).UTC()
 
-	bucketArg := fmt.Sprintf("$%d", len(args)+1)
-	args = append(args, bucket)
 	cutArg := fmt.Sprintf("$%d", len(args)+1)
 	args = append(args, cut)
 
 	rawWhere := strings.ReplaceAll(where, "bucket >= ", "ts >= ")
 	rawWhere = strings.ReplaceAll(rawWhere, "bucket <= ", "ts <= ")
 
-	// Same boundary rule as the point query: the partial bucket at `to` is taken
-	// from raw, otherwise the card counts one bucket the chart never drew and
-	// every series reports count 937 against the line's 936 buckets.
 	query := fmt.Sprintf(`
 		SELECT metric, series_id,
-			min(v) AS min, max(v) AS max, avg(v) AS avg, count(*) AS count
+			min(mn) AS min, max(mx) AS max,
+			sum(sm) / NULLIF(sum(n), 0) AS avg, sum(n)::bigint AS count
 		FROM (
 			SELECT metric, series_id,
-				(array_agg(last_v ORDER BY bucket DESC))[1] AS v
-			FROM (
-				SELECT target_id, metric, series_id, last_v, bucket
-				FROM %[6]s
-				WHERE %[1]s AND bucket < %[3]s
-					AND metric NOT IN ('ifInErrors','ifOutErrors')
-				UNION ALL
-				SELECT target_id, metric, %[5]s AS series_id,
-					(array_agg(value ORDER BY ts DESC))[1] AS last_v,
-					%[3]s AS bucket
-				FROM metrics
-				WHERE %[4]s AND ts >= %[3]s
-					AND metric NOT IN ('ifInErrors','ifOutErrors')
-				GROUP BY target_id, metric, %[5]s
-			) u
-			GROUP BY metric, series_id,
-				(trunc(extract(epoch FROM bucket))::bigint / GREATEST(%[2]s::bigint, 1))
-		) b
-		GROUP BY metric, series_id`, where, bucketArg, cutArg, rawWhere, seriesIdentityExpr(), table)
+				min(min_v) AS mn, max(max_v) AS mx,
+				sum(sum_v) AS sm, sum(n)::float8 AS n
+			FROM %[5]s
+			WHERE %[1]s AND bucket < %[2]s
+				AND metric NOT IN ('ifInErrors','ifOutErrors')
+			GROUP BY metric, series_id
+			UNION ALL
+			SELECT metric, series_id,
+				min(value) AS mn, max(value) AS mx,
+				sum(value) AS sm, count(*)::float8 AS n
+			FROM metrics
+			WHERE %[3]s AND ts >= %[2]s
+				AND metric NOT IN ('ifInErrors','ifOutErrors')
+			GROUP BY metric, series_id
+		) u
+		GROUP BY metric, series_id`, where, cutArg, rawWhere, seriesIdentityExpr(), table)
 	return query, args, nil
 }

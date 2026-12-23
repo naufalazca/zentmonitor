@@ -36,7 +36,7 @@ export type MetricsResponse = {
   stats: SeriesStat[]
 }
 
-// SeriesStat mirrors the backend per-series min/avg/max aggregate over raw rows.
+// SeriesStat mirrors the backend per-series min/avg/max over every stored sample in the window.
 export type SeriesStat = {
   metric: string
   series_id: string
