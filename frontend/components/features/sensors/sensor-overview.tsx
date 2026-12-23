@@ -3,8 +3,19 @@
 import { useMemo, useState } from "react"
 import { ArrowUpRight, ChevronDown, ChevronUp } from "lucide-react"
 
-import { formatTime, freshnessLabel } from "./chart-utils"
+import { SensorSparkline } from "./sensor-sparkline"
 import { statusText, type Sensor } from "./sensor-types"
+import {
+  absoluteTimeLabel,
+  extractUtilizationPct,
+  pctBarClass,
+  relativeShort,
+  resolveSensorState,
+  stateBadgeClass,
+  stateBarClass,
+  stateCardBorderClass,
+  valueToneClass,
+} from "./sensor-ui"
 
 // Select up to 4 real, high-signal sensors for the live overview strip.
 // Never invents metrics: only displays sensors present on the current device.
@@ -17,11 +28,8 @@ function pickOverviewSensors(sensors: Sensor[]): Sensor[] {
     picked.push(sensor)
   }
 
-  // 1. Reachability / uptime
   add(sensors.find((s) => s.group === "availability"))
-  // 2. Ping latency / jitter / loss
   add(sensors.find((s) => s.key === "merged|ping" || s.group === "latency"))
-  // 3. First active traffic interface (preferring one that is down or has trend data)
   add(
     sensors.find(
       (s) =>
@@ -37,13 +45,11 @@ function pickOverviewSensors(sensors: Sensor[]): Sensor[] {
       ) ??
       sensors.find((s) => s.group === "interfaces" && s.label === "Traffic")
   )
-  // 4. CPU or memory
   add(
     sensors.find((s) => s.group === "cpu") ??
       sensors.find((s) => s.group === "memory" || s.key.startsWith("volume|"))
   )
 
-  // Fill remaining slots with active alerts, then sensors that have real trend data
   for (const sensor of sensors) {
     if (picked.length >= 4) break
     if (sensor.status === "down" || sensor.status === "warning") add(sensor)
@@ -74,19 +80,19 @@ export function SensorOverview({
   if (!highlights.length) return null
 
   return (
-    <section aria-label="Ringkasan grafik langsung" className="space-y-2.5">
+    <section aria-label="Ringkasan grafik langsung" className="space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-baseline gap-2.5">
-          <h2 className="font-heading text-sm uppercase tracking-wide">
+          <h2 className="font-heading text-xs uppercase tracking-wide">
             Ringkasan Langsung
           </h2>
-          <span className="font-mono text-[11px] text-muted-foreground">
-            Pilih kartu untuk riwayat lengkap
+          <span className="font-mono text-[10px] text-muted-foreground">
+            Metrik inti device
           </span>
         </div>
         <button
           aria-expanded={open}
-          className="inline-flex min-h-8 cursor-pointer items-center gap-1.5 border border-border bg-card px-2.5 font-mono text-[11px] font-semibold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          className="inline-flex min-h-7 cursor-pointer items-center gap-1 border border-border bg-card px-2 font-mono text-[10px] font-bold text-foreground transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           onClick={() => setOpen((value) => !value)}
           type="button"
         >
@@ -107,24 +113,12 @@ export function SensorOverview({
       {open && (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {highlights.map((sensor) => {
-            const empty = !sensor.ts
-            const fresh = empty ? null : freshnessLabel(sensor.ts, staleAfterMs)
-            const isStale = fresh?.startsWith("Data lama")
-            const state = empty
-              ? "unknown"
-              : sensor.status === "down"
-                ? "down"
-                : isStale
-                  ? "stale"
-                  : (sensor.status ?? "up")
-            const badgeTone =
-              state === "down"
-                ? "bg-destructive text-destructive-foreground"
-                : state === "warning" || state === "stale"
-                  ? "bg-warning text-warning-foreground"
-                  : state === "unknown"
-                    ? "bg-muted text-muted-foreground"
-                    : "bg-success text-success-foreground"
+            const { state, empty, stale } = resolveSensorState(
+              sensor,
+              staleAfterMs
+            )
+            const rel = empty ? null : relativeShort(sensor.ts)
+            const pct = extractUtilizationPct(sensor)
             const valueLines =
               sensor.key === "merged|ping"
                 ? (["Latency", "Jitter"] as const).flatMap((word) => {
@@ -134,69 +128,97 @@ export function SensorOverview({
                     return hit ? [hit] : []
                   })
                 : sensor.valueLines
-            const cardBorder =
+            const sparkTone =
               state === "down"
-                ? "border-destructive hover:border-destructive"
+                ? "down"
                 : state === "warning" || state === "stale"
-                  ? "border-warning/80 hover:border-warning"
-                  : "border-border hover:border-primary"
+                  ? "warning"
+                  : state === "unknown"
+                    ? "unknown"
+                    : sensor.key === "merged|ping"
+                      ? "info"
+                      : "up"
 
             return (
               <button
                 aria-label={`${sensor.section ? `${sensor.label} ${sensor.section}` : sensor.label}: ${sensor.spokenText}. ${statusText[state]}. Buka grafik riwayat.`}
-                className={`group flex min-w-0 cursor-pointer flex-col justify-between gap-3 border-2 bg-card p-3.5 text-left transition-all hover:shadow-brutal-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${cardBorder}`}
+                className={`group flex min-w-0 cursor-pointer flex-col overflow-hidden border-2 bg-card text-left transition-shadow hover:shadow-brutal-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${stateCardBorderClass(state)}`}
                 key={sensor.key}
                 onClick={() => onSelect(sensor)}
                 type="button"
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="truncate font-mono text-[11px] font-bold uppercase tracking-wide text-muted-foreground">
-                      {sensor.label}
-                    </p>
-                    {sensor.section ? (
-                      <p className="truncate text-xs font-semibold text-foreground">
-                        {sensor.section}
+                <span
+                  aria-hidden="true"
+                  className={`block h-1 w-full ${stateBarClass(state)}`}
+                />
+                <div className="flex flex-1 flex-col gap-2 p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate font-mono text-[10px] font-bold tracking-wide text-muted-foreground uppercase">
+                        {sensor.label}
                       </p>
-                    ) : null}
+                      {sensor.section ? (
+                        <p className="truncate text-xs font-semibold text-foreground">
+                          {sensor.section}
+                        </p>
+                      ) : null}
+                    </div>
+                    <span
+                      className={`shrink-0 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase ${stateBadgeClass(state)}`}
+                    >
+                      {statusText[state]}
+                    </span>
                   </div>
-                  <span
-                    className={`shrink-0 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase ${badgeTone}`}
-                  >
-                    {statusText[state]}
-                  </span>
-                </div>
 
-                <div className="space-y-1">
-                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 font-mono text-lg font-bold leading-snug tabular-nums">
-                    {empty ? (
-                      <span className="text-muted-foreground">-</span>
-                    ) : (
-                      valueLines.slice(0, 2).map((line, index) => (
-                        <span
-                          className={
-                            line.tone === "download"
-                              ? "text-success"
-                              : line.tone === "upload"
-                                ? "text-destructive"
-                                : "text-foreground"
-                          }
-                          key={`${line.text}-${index}`}
-                        >
-                          {line.text}
-                        </span>
-                      ))
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 font-mono text-base font-bold leading-snug tabular-nums">
+                      {empty ? (
+                        <span className="text-muted-foreground">—</span>
+                      ) : (
+                        valueLines.slice(0, 2).map((line, index) => (
+                          <span
+                            className={
+                              valueToneClass(line.tone) ?? "text-foreground"
+                            }
+                            key={`${line.text}-${index}`}
+                          >
+                            {line.text}
+                          </span>
+                        ))
+                      )}
+                    </div>
+                    {pct !== null && (
+                      <div
+                        aria-hidden="true"
+                        className="h-1.5 w-full overflow-hidden border border-border/50 bg-background"
+                      >
+                        <div
+                          className={`h-full ${pctBarClass(pct, state)}`}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
                     )}
                   </div>
+
+                  <div className="mt-auto h-7 w-full">
+                    <SensorSparkline
+                      fillWidth
+                      height={28}
+                      tone={sparkTone}
+                      values={sensor.spark?.values}
+                      width={180}
+                    />
+                  </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 border-t border-border/40 pt-2 font-mono text-[10px] text-muted-foreground tabular-nums">
-                  <span className="truncate">
-                    {empty
-                      ? "Belum ada sampel"
-                      : isStale
-                        ? "Data lama"
-                        : `${formatTime(Date.parse(sensor.ts))} WIB`}
+                <div className="flex items-center justify-between gap-2 border-t border-border/35 px-3 py-1.5 font-mono text-[10px] text-muted-foreground tabular-nums">
+                  <span
+                    className={
+                      stale ? "truncate font-semibold text-warning" : "truncate"
+                    }
+                    title={absoluteTimeLabel(sensor.ts)}
+                  >
+                    {empty ? "Belum ada sampel" : stale ? `Lama · ${rel}` : rel}
                   </span>
                   <span className="inline-flex shrink-0 items-center gap-0.5 font-semibold text-foreground opacity-75 transition-opacity group-hover:opacity-100">
                     Riwayat
