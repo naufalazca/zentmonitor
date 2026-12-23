@@ -23,7 +23,7 @@ export function initialForm(device: Device | null): FormState {
       version: device?.config?.version ?? "2c",
     },
     interval_seconds: device?.interval_seconds ?? 300,
-    timeout_seconds: device?.timeout_seconds ?? 10,
+    timeout_seconds: 25,
     enabled: device?.enabled ?? true,
     corporate_id: device?.corporate_id ?? "",
     vendor_id: device?.vendor_id ?? "",

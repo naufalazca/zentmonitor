@@ -431,7 +431,7 @@ export function DeviceFormFields({
                           credential_id: id,
                         }
                         // Picking an OLT credential implies its scraper: fill the
-                        // path/timeout only when still empty/default.
+                        // path only when still empty.
                         if (id && kind === "cdata") {
                           if (!String(currentCfg.path ?? "").trim())
                             nextCfg.path = OLT_SCRIPT_PATH
@@ -439,10 +439,6 @@ export function DeviceFormFields({
                         return {
                           ...current,
                           config: nextCfg,
-                          timeout_seconds:
-                            id && current.timeout_seconds <= 10
-                              ? 300
-                              : current.timeout_seconds,
                           interval_seconds: 300,
                         }
                       })
@@ -483,16 +479,13 @@ export function DeviceFormFields({
                 <Label htmlFor="device-timeout">Timeout (detik)</Label>
                 <Input
                   id="device-timeout"
-                  type="number"
-                  min="1"
+                  disabled
+                  readOnly
                   value={form.timeout_seconds}
-                  onChange={(event) =>
-                    setForm({
-                      ...form,
-                      timeout_seconds: Number(event.target.value),
-                    })
-                  }
                 />
+                <p className="text-xs text-muted-foreground">
+                  Seragam, tidak bisa diubah.
+                </p>
               </div>
             </div>
             <label className="flex items-center justify-between border-2 border-border bg-card px-3 py-2.5 text-sm">

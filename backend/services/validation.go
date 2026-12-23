@@ -102,8 +102,6 @@ func normalizeTarget(t *models.Target) error {
 	// Cadence is not configurable for any kind: uniform 5 minutes matches the
 	// graph bucket floor and lets availability use one gap threshold.
 	t.IntervalSeconds = models.PollIntervalSeconds
-	if t.TimeoutSeconds <= 0 {
-		t.TimeoutSeconds = models.PollTimeoutSeconds
-	}
+	t.TimeoutSeconds = models.PollTimeoutSeconds
 	return nil
 }

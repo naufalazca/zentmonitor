@@ -265,7 +265,13 @@ export function ChartCard({
   }, [stats, chart, hidden])
 
   const data = useMemo(() => {
+    // Drop rows that carry no shown series (e.g. the auxiliary icmp.up sample
+    // stamped a few seconds before an OLT/SNMP poll): with connectNulls off
+    // they break the line between every pair of real points.
     const rows = chart.data
+      .filter((row) =>
+        chart.series.some((series) => Number.isFinite(row[series.key]))
+      )
       .map((row) => ({ ...row }))
       .sort((a, b) => Number(a.timestamp) - Number(b.timestamp))
     const steps = rows
