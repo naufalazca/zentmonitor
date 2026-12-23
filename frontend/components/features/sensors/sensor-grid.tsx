@@ -556,7 +556,6 @@ export function SensorGrid({
             <span>Status</span>
             <span>Sensor</span>
             <span>Nilai terakhir</span>
-            <span className="text-right">Tren 30 mnt</span>
             <span className="text-right">Update</span>
             <span className="hidden xl:block" />
           </div>

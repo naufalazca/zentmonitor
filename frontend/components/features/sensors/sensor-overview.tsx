@@ -3,7 +3,6 @@
 import { useMemo, useState } from "react"
 import { ArrowUpRight, ChevronDown, ChevronUp } from "lucide-react"
 
-import { SensorSparkline } from "./sensor-sparkline"
 import { statusText, type Sensor } from "./sensor-types"
 import {
   absoluteTimeLabel,
@@ -128,16 +127,6 @@ export function SensorOverview({
                     return hit ? [hit] : []
                   })
                 : sensor.valueLines
-            const sparkTone =
-              state === "down"
-                ? "down"
-                : state === "warning" || state === "stale"
-                  ? "warning"
-                  : state === "unknown"
-                    ? "unknown"
-                    : sensor.key === "merged|ping"
-                      ? "info"
-                      : "up"
 
             return (
               <button
@@ -198,16 +187,6 @@ export function SensorOverview({
                         />
                       </div>
                     )}
-                  </div>
-
-                  <div className="mt-auto h-7 w-full">
-                    <SensorSparkline
-                      fillWidth
-                      height={28}
-                      tone={sparkTone}
-                      values={sensor.spark?.values}
-                      width={180}
-                    />
                   </div>
                 </div>
 

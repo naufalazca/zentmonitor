@@ -2,7 +2,6 @@
 
 import { ArrowUpRight, ChevronRight } from "lucide-react"
 
-import { SensorSparkline } from "./sensor-sparkline"
 import { statusText, type Sensor } from "./sensor-types"
 import {
   absoluteTimeLabel,
@@ -73,16 +72,6 @@ export function SensorPortCard({
       <ul className="divide-y divide-dashed divide-border/30">
         {rows.map((sensor, idx) => {
           const meta = metas[idx]
-          const sparkTone =
-            meta.state === "down"
-              ? "down"
-              : meta.state === "warning" || meta.state === "stale"
-                ? "warning"
-                : meta.state === "unknown"
-                  ? "unknown"
-                  : sensor.group === "interface-health"
-                    ? "info"
-                    : "up"
 
           return (
             <li key={sensor.key}>
@@ -132,18 +121,10 @@ export function SensorPortCard({
                   </div>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <SensorSparkline
-                    height={20}
-                    tone={sparkTone}
-                    values={sensor.spark?.values}
-                    width={54}
-                  />
-                  <ChevronRight
-                    aria-hidden="true"
-                    className="size-3.5 text-muted-foreground transition-transform group-hover:translate-x-0.5"
-                  />
-                </div>
+                <ChevronRight
+                  aria-hidden="true"
+                  className="size-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5"
+                />
               </button>
             </li>
           )
@@ -165,16 +146,6 @@ export function SensorTileCard({
   const { state, empty, stale } = resolveSensorState(sensor, staleAfterMs)
   const rel = empty ? null : relativeShort(sensor.ts)
   const pct = extractUtilizationPct(sensor)
-  const sparkTone =
-    state === "down"
-      ? "down"
-      : state === "warning" || state === "stale"
-        ? "warning"
-        : state === "unknown"
-          ? "unknown"
-          : sensor.key === "merged|ping"
-            ? "info"
-            : "up"
 
   return (
     <button
@@ -230,16 +201,6 @@ export function SensorTileCard({
               />
             </div>
           )}
-        </div>
-
-        <div className="mt-auto h-7 w-full pt-0.5">
-          <SensorSparkline
-            fillWidth
-            height={28}
-            tone={sparkTone}
-            values={sensor.spark?.values}
-            width={180}
-          />
         </div>
       </div>
 

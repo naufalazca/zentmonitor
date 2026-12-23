@@ -2,7 +2,6 @@
 
 import { ChevronRight } from "lucide-react"
 
-import { SensorSparkline } from "./sensor-sparkline"
 import { statusText, type Sensor } from "./sensor-types"
 import {
   absoluteTimeLabel,
@@ -16,7 +15,7 @@ import {
 } from "./sensor-ui"
 
 export const SENSOR_ROW_GRID =
-  "grid-cols-[62px_minmax(0,1fr)_16px] md:grid-cols-[68px_minmax(130px,1.25fr)_minmax(150px,1.1fr)_96px_68px] xl:grid-cols-[70px_minmax(160px,1.35fr)_minmax(180px,1.1fr)_116px_74px_18px]"
+  "grid-cols-[62px_minmax(0,1fr)_16px] md:grid-cols-[68px_minmax(160px,1.5fr)_minmax(180px,1.15fr)_76px] xl:grid-cols-[70px_minmax(200px,1.6fr)_minmax(210px,1.15fr)_84px_18px]"
 
 export function SensorRow({
   sensor,
@@ -37,16 +36,6 @@ export function SensorRow({
   const visibleLines = hideLinkSpeed
     ? sensor.valueLines.filter((line) => !line.text.endsWith(" link"))
     : sensor.valueLines
-  const sparkTone =
-    state === "down"
-      ? "down"
-      : state === "warning" || state === "stale"
-        ? "warning"
-        : state === "unknown"
-          ? "unknown"
-          : sensor.key === "merged|ping" || sensor.group === "interface-health"
-            ? "info"
-            : "up"
 
   const spokenContext = sensor.section
     ? `${sensor.label} ${sensor.section}`
@@ -117,15 +106,6 @@ export function SensorRow({
               />
             </span>
           )}
-        </span>
-
-        <span className="hidden justify-end md:flex">
-          <SensorSparkline
-            height={24}
-            tone={sparkTone}
-            values={sensor.spark?.values}
-            width={96}
-          />
         </span>
 
         <span
