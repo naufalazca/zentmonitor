@@ -20,8 +20,16 @@ export function displayName(metric: Metric) {
 function seriesName(metric: Metric) {
   const labels = metric.labels ?? {}
   if (labels.onu_name !== undefined) {
-    return [labels.pon_id, labels.onu_name]
-      .filter((part) => part !== undefined && part !== "")
+    const pon =
+      labels.pon_id !== undefined && labels.pon_id !== ""
+        ? `PON ${String(labels.pon_id)}`
+        : ""
+    const onu =
+      labels.onu_id !== undefined && labels.onu_id !== ""
+        ? `ONU ${String(labels.onu_id)}`
+        : ""
+    return [pon, onu, labels.onu_name]
+      .filter((part) => part !== "")
       .map(String)
       .join(" · ")
   }

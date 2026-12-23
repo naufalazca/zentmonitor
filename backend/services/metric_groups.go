@@ -64,8 +64,20 @@ var gaugeDupes = map[string]string{
 	"fan2-speed":      "mtxrHlFanSpeed2",
 }
 
-var metricGroupOrder = []string{"system", "cpu", "memory", "interfaces", "interface-health", "health", "olt", "other"}
-var metricGroupLabels = map[string]string{"system": "System", "cpu": "CPU", "memory": "Memory", "interfaces": "Interfaces", "interface-health": "Interface Health", "health": "Health", "olt": "OLT", "other": "Other"}
+var metricGroupOrder = []string{"system", "cpu", "memory", "interfaces", "interface-health", "health", "availability", "olt-status", "olt", "redaman-pelanggan", "other"}
+var metricGroupLabels = map[string]string{
+	"system":            "System",
+	"cpu":               "CPU",
+	"memory":            "Memory",
+	"interfaces":        "Interfaces",
+	"interface-health":  "Interface Health",
+	"health":            "Health",
+	"availability":      "Availability",
+	"olt-status":        "OLT Status",
+	"olt":               "OLT",
+	"redaman-pelanggan": "Redaman Pelanggan",
+	"other":             "Other",
+}
 
 // interfaceHealthMetrics are polled under the interfaces profile group (they
 // are keyed by ifIndex and gated by the interface allowlist), but they are not
@@ -77,9 +89,24 @@ var interfaceHealthMetrics = map[string]bool{
 	"mtxrOpticalTemperature": true,
 }
 
+// OLT script emits device health, ONU counters and customer attenuation
+// together. Split by meaning so the board groups them like every other device.
+var oltMetricGroups = map[string]string{
+	"olt_cdata_cpu_pct":          "cpu",
+	"olt_cdata_ram_pct":          "memory",
+	"olt_cdata_uptime_s":         "availability",
+	"olt_cdata_registered_onu":   "olt-status",
+	"olt_cdata_online_onu":       "olt-status",
+	"olt_cdata_onu_alarm":        "olt-status",
+	"olt_cdata_onu_rx_power_dbm": "redaman-pelanggan",
+}
+
 func GroupFor(name string) string {
 	if interfaceHealthMetrics[name] {
 		return "interface-health"
+	}
+	if group, ok := oltMetricGroups[name]; ok {
+		return group
 	}
 	if group := snmpoid.GroupFor(name); group != "" {
 		return group

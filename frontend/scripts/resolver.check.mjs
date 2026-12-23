@@ -34,6 +34,13 @@ assert.equal(mikrotik.resolve("board-temperature1").merge?.id, "board-temperatur
 // OLT template is always present (script targets have no vendor field).
 assert.equal(generic.resolve("olt_cdata_cpu_pct").kind, "scalar")
 assert.equal(generic.resolve("olt_cdata_onu_rx_power_dbm").category, "power")
+assert.equal(generic.resolve("olt_cdata_onu_rx_power_dbm").section, "redaman-pelanggan")
+assert.equal(generic.resolve("olt_cdata_registered_onu").section, "olt-status")
+assert.equal(generic.resolve("olt_cdata_online_onu").section, "olt-status")
+assert.equal(generic.resolve("olt_cdata_onu_alarm").section, "olt-status")
+assert.equal(generic.resolve("olt_cdata_cpu_pct").section, "cpu")
+assert.equal(generic.resolve("olt_cdata_ram_pct").section, "memory")
+assert.equal(generic.resolve("olt_cdata_uptime_s").section, "availability")
 // The formatter flips dBm back, so the resolver must invert it even though the
 // OLT template only names the unit (no explicit invert flag).
 assert.equal(generic.resolve("olt_cdata_onu_rx_power_dbm").invert, true)

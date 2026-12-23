@@ -96,3 +96,37 @@ func TestGroupMetricsMergedSensors(t *testing.T) {
 		t.Fatalf("sensor label = %q", info["board-temperature1"].SensorLabel)
 	}
 }
+
+func TestGroupMetricsOltSplit(t *testing.T) {
+	groups := groupMetrics([]models.Metric{
+		{Metric: "olt_cdata_cpu_pct"},
+		{Metric: "olt_cdata_ram_pct"},
+		{Metric: "olt_cdata_uptime_s"},
+		{Metric: "olt_cdata_registered_onu"},
+		{Metric: "olt_cdata_online_onu"},
+		{Metric: "olt_cdata_onu_alarm"},
+		{Metric: "olt_cdata_alarms_active"},
+		{Metric: "olt_cdata_onu_rx_power_dbm"},
+	})
+	want := map[string]string{
+		"olt_cdata_cpu_pct":          "cpu",
+		"olt_cdata_ram_pct":          "memory",
+		"olt_cdata_uptime_s":         "availability",
+		"olt_cdata_registered_onu":   "olt-status",
+		"olt_cdata_online_onu":       "olt-status",
+		"olt_cdata_onu_alarm":        "olt-status",
+		"olt_cdata_alarms_active":    "olt",
+		"olt_cdata_onu_rx_power_dbm": "redaman-pelanggan",
+	}
+	got := map[string]string{}
+	for _, group := range groups {
+		for _, metric := range group.Metrics {
+			got[metric.Name] = group.Group
+		}
+	}
+	for metric, wantGroup := range want {
+		if got[metric] != wantGroup {
+			t.Errorf("%s group = %q want %q", metric, got[metric], wantGroup)
+		}
+	}
+}

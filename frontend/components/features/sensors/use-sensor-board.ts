@@ -459,7 +459,9 @@ export function useSensorBoard({
   const hasInterfaces = availableGroups.some(
     ({ group: g }) => g === "interfaces" || g === "interface-health"
   )
-  const hasOlt = availableGroups.some(({ group: g }) => g === "olt")
+  const hasOlt = availableGroups.some(
+    ({ group: g }) => g === "olt" || g === "redaman-pelanggan"
+  )
   const hasTraffic = useMemo(
     () =>
       available.some((g) =>

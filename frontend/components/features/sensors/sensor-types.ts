@@ -27,7 +27,9 @@ export const sensorGroupOrder = [
   "health",
   "latency",
   "availability",
+  "olt-status",
   "olt",
+  "redaman-pelanggan",
   "other",
 ] as const
 
@@ -58,7 +60,9 @@ export const sensorSections = [
   { key: "health", label: "Health" },
   { key: "latency", label: "Ping" },
   { key: "availability", label: "Availability" },
+  { key: "olt-status", label: "OLT Status" },
   { key: "olt", label: "OLT" },
+  { key: "redaman-pelanggan", label: "Redaman Pelanggan" },
   { key: "other", label: "Other" },
 ] as const
 

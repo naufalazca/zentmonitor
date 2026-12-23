@@ -57,18 +57,14 @@ var metricDisplay = map[string]string{
 	"icmp.up":            "Reachable",
 
 	// OLT C-DATA
-	"olt_cdata_total_onu":        "Total ONU",
 	"olt_cdata_registered_onu":   "Registered ONU",
 	"olt_cdata_online_onu":       "Online ONU",
-	"olt_cdata_active_onu":       "Active ONU",
 	"olt_cdata_onu_alarm":        "ONU Alarms",
 	"olt_cdata_alarms_active":    "Active Alarms",
 	"olt_cdata_cpu_pct":          "CPU (%)",
 	"olt_cdata_ram_pct":          "RAM (%)",
 	"olt_cdata_temp_c":           "Temperature (C)",
 	"olt_cdata_uptime_s":         "Uptime",
-	"olt_cdata_pon_online":       "PON Online ONU",
-	"olt_cdata_pon_total":        "PON Total ONU",
 	"olt_cdata_onu_rx_power_dbm": "ONU RX Power",
 }
 

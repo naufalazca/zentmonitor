@@ -4,34 +4,22 @@ import type { MetricView } from "../types.ts"
 // vendor-specific names; the OLT template owns every one of them so the sensor
 // board and chart layer stay name-agnostic.
 export const oltViews: Record<string, MetricView> = {
-  olt_cdata_total_onu: {
-    name: "olt_cdata_total_onu",
-    kind: "scalar",
-    section: "olt",
-    format: "int",
-  },
   olt_cdata_registered_onu: {
     name: "olt_cdata_registered_onu",
     kind: "scalar",
-    section: "olt",
+    section: "olt-status",
     format: "int",
   },
   olt_cdata_online_onu: {
     name: "olt_cdata_online_onu",
     kind: "scalar",
-    section: "olt",
-    format: "int",
-  },
-  olt_cdata_active_onu: {
-    name: "olt_cdata_active_onu",
-    kind: "scalar",
-    section: "olt",
+    section: "olt-status",
     format: "int",
   },
   olt_cdata_onu_alarm: {
     name: "olt_cdata_onu_alarm",
     kind: "scalar",
-    section: "olt",
+    section: "olt-status",
     format: "int",
     thresholds: { warn: 1, bad: 1 },
   },
@@ -45,7 +33,7 @@ export const oltViews: Record<string, MetricView> = {
   olt_cdata_cpu_pct: {
     name: "olt_cdata_cpu_pct",
     kind: "scalar",
-    section: "olt",
+    section: "cpu",
     unit: "%",
     format: "%",
     thresholds: { warn: 75, bad: 90 },
@@ -53,7 +41,7 @@ export const oltViews: Record<string, MetricView> = {
   olt_cdata_ram_pct: {
     name: "olt_cdata_ram_pct",
     kind: "scalar",
-    section: "olt",
+    section: "memory",
     unit: "%",
     format: "%",
     thresholds: { warn: 75, bad: 90 },
@@ -68,14 +56,14 @@ export const oltViews: Record<string, MetricView> = {
   olt_cdata_uptime_s: {
     name: "olt_cdata_uptime_s",
     kind: "scalar",
-    section: "olt",
+    section: "availability",
     unit: "s",
     format: "uptime",
   },
   olt_cdata_onu_rx_power_dbm: {
     name: "olt_cdata_onu_rx_power_dbm",
     kind: "trend",
-    section: "olt",
+    section: "redaman-pelanggan",
     category: "power",
     unit: "dBm",
     format: "dBm",

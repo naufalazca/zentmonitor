@@ -414,7 +414,7 @@ function placeholderSensors(
     // Availability rows are placed by the block above (uptime or reachability);
     // a generic catalog copy here would duplicate that key.
     if (target === "availability") continue
-    if (target === "olt" && onuSearch.trim()) continue
+    if (target === "redaman-pelanggan" && onuSearch.trim()) continue
     if ([...covered].some((line) => line.startsWith(`${metric}|`))) continue
     byGroup.set(target, [...(byGroup.get(target) ?? []), metric])
   }
@@ -640,7 +640,7 @@ export function buildSensors(
       interfaceBuckets.set(key, bucket)
       continue
     }
-    if (group === "olt" && query) {
+    if (group === "redaman-pelanggan" && query) {
       const onu = String(point.labels?.onu_name ?? "").toLowerCase()
       if (!onu.includes(query)) continue
     }

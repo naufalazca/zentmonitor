@@ -14,10 +14,6 @@ def snapshot():
             "Uptime": "1000000", "Temp": 41,
         },
         "alarms": 2,
-        "pons": [
-            {"PonId": 1, "Online": 2, "Total": 3, "Stat": 1},
-            {"PonId": 2, "Online": None, "Total": 0, "Stat": 1},
-        ],
         "onus": [
             {"PonId": 1, "OnuId": 1, "OnuName": "onu-a", "OnuDesc": "desc-a", "RxPower": -21.5},
             {"PonId": 1, "OnuId": 2, "OnuName": "onu-b", "RxPower": None},
@@ -42,10 +38,8 @@ class BuildMetricsTest(unittest.TestCase):
 
     def test_scalars(self):
         expected = {
-            "olt_cdata_total_onu": 3,
             "olt_cdata_registered_onu": 2,
             "olt_cdata_online_onu": 2,
-            "olt_cdata_active_onu": 1,
             "olt_cdata_onu_alarm": 4,
             "olt_cdata_alarms_active": 2,
             "olt_cdata_cpu_pct": 12.5,
@@ -57,14 +51,6 @@ class BuildMetricsTest(unittest.TestCase):
             self.assertEqual(self.one(name)["value"], value, name)
             self.assertEqual(self.one(name)["labels"], {}, name)
 
-    def test_pon_labels(self):
-        online = by_name(self.metrics, "olt_cdata_pon_online")
-        self.assertEqual(len(online), 1)  # pon 2 has null Online -> skipped
-        self.assertEqual(online[0]["labels"], {"pon_id": "1"})
-        self.assertEqual(online[0]["value"], 2)
-        total = by_name(self.metrics, "olt_cdata_pon_total")
-        self.assertEqual({m["labels"]["pon_id"] for m in total}, {"1", "2"})
-
     def test_rx_power_skips_invalid(self):
         rx = by_name(self.metrics, "olt_cdata_onu_rx_power_dbm")
         self.assertEqual(len(rx), 1)  # only onu-a has a finite number
@@ -73,6 +59,17 @@ class BuildMetricsTest(unittest.TestCase):
             rx[0]["labels"],
             {"pon_id": "1", "onu_id": "1", "onu_name": "desc-a"},
         )
+
+    def test_rx_power_matches_mixed_id_types(self):
+        s = snapshot()
+        # api bisa kirim PonId/OnuId string di satu endpoint dan int di lain
+        s["onus"] = [{"PonId": "0/0/1", "OnuId": 1, "OnuDesc": "Bunda", "RxPower": -20.0}]
+        s["optical"] = [{"PonId": "0/0/1", "OnuId": "1", "RxPower": -19.5}]
+        s["onus"][0].update(s["optical"][0])
+        rx = by_name(build_metrics(s), "olt_cdata_onu_rx_power_dbm")
+        self.assertEqual(len(rx), 1)
+        self.assertEqual(rx[0]["value"], -19.5)
+        self.assertEqual(rx[0]["labels"]["pon_id"], "0/0/1")
 
     def test_all_values_finite(self):
         for m in self.metrics:

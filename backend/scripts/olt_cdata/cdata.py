@@ -88,20 +88,28 @@ class Olt:
     def brief(self):        return self.call("sys_onu_brief")            # Total/Register/Online/Active/OnuAlarm
     def onus(self):         return self._page("onu_list_get")            # per ONU: state, sn, profile
     def optical(self):      return self._page("ont_optical_list_get")    # per ONU: Rx/Tx/temp/bias/volt
-    def pons(self):         return self.call("sys_port_basic_info")      # per PON: Total/Online/rate
     def device(self):       return self.call("sys_dev_mng")              # CPU/RAM/temp/uptime
     def alarms(self):       return self._page("sys_alarm_active")        # alarm aktif
 
     def snapshot(self):
-        """Gabungan ONU list + redaman, key (PonId, OnuId)."""
-        opt = {(o["PonId"], o["OnuId"]): o for o in self.optical()}
+        """Gabungan ONU list + redaman, key (PonId, OnuId).
+
+        Key dinormalisasi ke string: kedua endpoint bisa mengirim PonId/OnuId
+        dengan tipe berbeda (mis. int vs string), yang membuat lookup selalu
+        meleset dan RxPower kosong.
+        """
+        opt = {_onu_key(o): o for o in self.optical()}
         rows = []
         for u in self.onus():
-            m = opt.get((u["PonId"], u["OnuId"]), {})
+            m = opt.get(_onu_key(u), {})
             rows.append({**u, "RxPower": m.get("RxPower"), "TxPower": m.get("TxPower"),
                          "Temperature": m.get("Temperature"), "OltRxPower": m.get("OltRxPower")})
-        return {"brief": self.brief(), "pons": self.pons(), "device": self.device(),
+        return {"brief": self.brief(), "device": self.device(),
                 "onus": rows, "alarms": len(self.alarms())}
+
+
+def _onu_key(row):
+    return (str(row.get("PonId", "")), str(row.get("OnuId", "")))
 
 
 def _num(v):
@@ -134,10 +142,8 @@ def build_metrics(s):
     brief, device = s.get("brief") or {}, s.get("device") or {}
     out = []
     scalars = [
-        ("olt_cdata_total_onu", brief.get("Total")),
         ("olt_cdata_registered_onu", brief.get("Register")),
         ("olt_cdata_online_onu", brief.get("Online")),
-        ("olt_cdata_active_onu", brief.get("Active")),
         ("olt_cdata_onu_alarm", brief.get("OnuAlarm")),
         ("olt_cdata_alarms_active", s.get("alarms")),
         ("olt_cdata_cpu_pct", device.get("CpuUsage")),
@@ -149,13 +155,6 @@ def build_metrics(s):
         m = _m(metric, value)
         if m:
             out.append(m)
-
-    for p in s.get("pons") or []:
-        pon = p.get("PonId")
-        for metric, key in (("olt_cdata_pon_online", "Online"), ("olt_cdata_pon_total", "Total")):
-            m = _m(metric, p.get(key), pon_id=str(pon))
-            if m:
-                out.append(m)
 
     for u in s.get("onus") or []:
         m = _m("olt_cdata_onu_rx_power_dbm", u.get("RxPower"),
