@@ -3,6 +3,12 @@
 // two lines.
 export type SensorLine = { metric: string; seriesId: string }
 
+export type SensorAlarm = {
+  name: string
+  instance?: string
+  level?: number
+}
+
 export type Sensor = {
   key: string
   group: string
@@ -16,6 +22,9 @@ export type Sensor = {
   status?: "up" | "down" | "warning"
   // Sparkline drawn from the live window; no additional request per row.
   spark?: { values: number[]; unit: string }
+  // Present only on sensors backed by a list of active alarms; the dialog
+  // renders this list instead of a history chart.
+  alarms?: SensorAlarm[]
 }
 
 export const sensorGroupOrder = [
@@ -83,7 +92,13 @@ export const categoryNames: Record<string, string> = {
   health: "Optical",
 }
 
-export const categoryRank = ["traffic", "errors", "power", "temperature", "health"]
+export const categoryRank = [
+  "traffic",
+  "errors",
+  "power",
+  "temperature",
+  "health",
+]
 
 // Fallback category for interface-health metrics when the template names none.
 export const interfaceHealthCategory = "health"

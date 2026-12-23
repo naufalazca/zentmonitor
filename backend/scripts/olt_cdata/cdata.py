@@ -105,7 +105,7 @@ class Olt:
             rows.append({**u, "RxPower": m.get("RxPower"), "TxPower": m.get("TxPower"),
                          "Temperature": m.get("Temperature"), "OltRxPower": m.get("OltRxPower")})
         return {"brief": self.brief(), "device": self.device(),
-                "onus": rows, "alarms": len(self.alarms())}
+                "onus": rows, "alarms": self.alarms()}
 
 
 def _onu_key(row):
@@ -145,7 +145,6 @@ def build_metrics(s):
         ("olt_cdata_registered_onu", brief.get("Register")),
         ("olt_cdata_online_onu", brief.get("Online")),
         ("olt_cdata_onu_alarm", brief.get("OnuAlarm")),
-        ("olt_cdata_alarms_active", s.get("alarms")),
         ("olt_cdata_cpu_pct", device.get("CpuUsage")),
         ("olt_cdata_ram_pct", device.get("RamUsage")),
         ("olt_cdata_temp_c", device.get("Temp")),
@@ -155,6 +154,17 @@ def build_metrics(s):
         m = _m(metric, value)
         if m:
             out.append(m)
+
+    alarms = s.get("alarms") or []
+    items = [
+        {"name": str(a.get("Name") or ""), "instance": str(a.get("Instance") or "").strip(),
+         "level": a.get("Level")}
+        for a in alarms if a.get("Name")
+    ]
+    m = _m("olt_cdata_alarms_active", len(items),
+           alarms=json.dumps(items, ensure_ascii=False, separators=(",", ":")))
+    if m:
+        out.append(m)
 
     for u in s.get("onus") or []:
         m = _m("olt_cdata_onu_rx_power_dbm", u.get("RxPower"),

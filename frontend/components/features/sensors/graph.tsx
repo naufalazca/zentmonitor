@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 
 import { formatTime } from "./chart-utils"
 import { DeviceRail, MobileDeviceSwitcher } from "./device-rail"
+import { SensorAlarmDialog, isAlarmSensor } from "./sensor-alarm-dialog"
 import { SensorDialog } from "./sensor-dialog"
 import { SensorExceptionStrip } from "./sensor-exception-strip"
 import { SensorGrid } from "./sensor-grid"
@@ -246,14 +247,22 @@ export function Graph() {
           </section>
         )}
 
-        <SensorDialog
-          createdAt={board.selectedDevice?.created_at}
-          key={selectedSensor?.key ?? "none"}
-          onClose={() => setSelectedSensor(null)}
-          resolver={board.resolver}
-          sensor={selectedSensor}
-          targetId={board.targetId}
-        />
+        {isAlarmSensor(selectedSensor) ? (
+          <SensorAlarmDialog
+            key={selectedSensor?.key ?? "none"}
+            onClose={() => setSelectedSensor(null)}
+            sensor={selectedSensor}
+          />
+        ) : (
+          <SensorDialog
+            createdAt={board.selectedDevice?.created_at}
+            key={selectedSensor?.key ?? "none"}
+            onClose={() => setSelectedSensor(null)}
+            resolver={board.resolver}
+            sensor={selectedSensor}
+            targetId={board.targetId}
+          />
+        )}
       </div>
     </div>
   )

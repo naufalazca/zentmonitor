@@ -354,7 +354,9 @@ export function SensorDialog({
     const fromISO = customRange
       ? new Date(exportFrom).toISOString()
       : new Date(to.getTime() - rangeMs).toISOString()
-    const toISO = customRange ? new Date(exportTo).toISOString() : to.toISOString()
+    const toISO = customRange
+      ? new Date(exportTo).toISOString()
+      : to.toISOString()
     try {
       await downloadTrafficPdf({
         targetId,
@@ -420,7 +422,9 @@ export function SensorDialog({
                 // Re-seed each open so the defaults track the current clock
                 // instead of the moment the dialog first mounted.
                 if (on) {
-                  setExportFrom(toLocalInput(new Date(Date.now() - rangeMs).toISOString()))
+                  setExportFrom(
+                    toLocalInput(new Date(Date.now() - rangeMs).toISOString())
+                  )
                   setExportTo(nowLocalInput())
                 }
               }}

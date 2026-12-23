@@ -11,6 +11,7 @@ import {
   groupFor,
   interfaceHealthCategory,
   sensorGroupOrder,
+  type SensorAlarm,
   type SensorLine,
   type Sensor as SensorType,
 } from "./sensor-types"
@@ -19,6 +20,31 @@ import {
 // (hidden housekeeping, link state/speed folded into the traffic row). Scalar,
 // state, capacity and volume metrics still get a catalog placeholder row, so
 // this stays permissive; the trend-bucket loop filters by kind separately.
+
+function parseAlarms(value: unknown): SensorAlarm[] | undefined {
+  if (typeof value !== "string" || !value) return undefined
+  try {
+    const parsed: unknown = JSON.parse(value)
+    if (!Array.isArray(parsed)) return undefined
+    return parsed
+      .map((item) => {
+        const row = (item ?? {}) as Record<string, unknown>
+        const name = typeof row.name === "string" ? row.name : ""
+        const instance =
+          typeof row.instance === "string" && row.instance
+            ? row.instance
+            : undefined
+        const level =
+          typeof row.level === "number" && Number.isFinite(row.level)
+            ? row.level
+            : undefined
+        return { name, instance, level }
+      })
+      .filter((item) => item.name)
+  } catch {
+    return undefined
+  }
+}
 
 function lastBySeries(chart: Chart) {
   const rows = [...chart.data].sort(
@@ -189,8 +215,7 @@ function mergedSensors(
         if (!failed && !exceeded) anyUpOk = true
       } else if (failed || exceeded) status = "down"
       const text =
-        point.display_value ||
-        formatWithUnit(point.value, view.unit ?? "")
+        point.display_value || formatWithUnit(point.value, view.unit ?? "")
       return { text: `${line.series} ${text}` }
     })
     if (anyUpSeen) status = anyUpOk ? "up" : "down"
@@ -260,9 +285,11 @@ export function availabilitySensor(
       series: [{ metric: uptimeMetric, seriesId: "" }],
       ts: latest.ts,
       spark: {
-        values: history.slice(-40).map((point) =>
-          view.scale ? point.value * view.scale : point.value
-        ),
+        values: history
+          .slice(-40)
+          .map((point) =>
+            view.scale ? point.value * view.scale : point.value
+          ),
         unit: view.unit ?? "s",
       },
     }
@@ -270,7 +297,10 @@ export function availabilitySensor(
   return pingSensor(points, resolver)
 }
 
-function pingSensor(points: Metric[], resolver: MetricResolver): SensorType | null {
+function pingSensor(
+  points: Metric[],
+  resolver: MetricResolver
+): SensorType | null {
   // Reachability is the availability state metric (icmp.up today).
   const reachMetric = [...new Set(points.map((point) => point.metric))].find(
     (metric) => {
@@ -356,8 +386,7 @@ function placeholderSensors(
         empty(
           `catalog|${pick}`,
           "availability",
-          resolver.resolve(pick).label ??
-            (uptime ? "Uptime" : "Reachability"),
+          resolver.resolve(pick).label ?? (uptime ? "Uptime" : "Reachability"),
           [{ metric: pick, seriesId: "" }]
         )
       )
@@ -509,7 +538,8 @@ export function extraSensors(
         values: points
           .filter(
             (point) =>
-              point.metric === used.metric && String(point.labels?.name) === name
+              point.metric === used.metric &&
+              String(point.labels?.name) === name
           )
           .sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts))
           .slice(-40)
@@ -536,8 +566,7 @@ export function extraSensors(
           : point.value === (view.stateTrue === "down" ? 0 : 1)
         : undefined
     const text =
-      point.display_value ||
-      formatScalar(point.value, view.format, unit)
+      point.display_value || formatScalar(point.value, view.format, unit)
     let status: SensorType["status"] | undefined
     if (ok !== undefined) status = ok ? "up" : "down"
     else if (view.thresholds)
@@ -563,6 +592,7 @@ export function extraSensors(
         values: history.slice(-40).map((item) => item.value),
         unit,
       },
+      alarms: parseAlarms(point.labels?.alarms),
     })
   }
   return out.filter((sensor) => sensor.series.length > 0)
@@ -680,7 +710,8 @@ export function buildSensors(
       }
     }
   }
-  for (const [id, speed] of lowSpeed) if (!highSpeed.has(id)) linkSpeed.set(id, speed)
+  for (const [id, speed] of lowSpeed)
+    if (!highSpeed.has(id)) linkSpeed.set(id, speed)
 
   const interfaceSensors = [...interfaceBuckets.entries()]
     .sort(
@@ -708,7 +739,10 @@ export function buildSensors(
         const up = linkStatus.get(bucket.ifIndex)
         if (up !== undefined) sensor.status = up ? "up" : "down"
         const speed = linkSpeed.get(bucket.ifIndex)
-        if (speed) sensor.valueLines.push({ text: `${formatWithUnit(speed, "bps")} link` })
+        if (speed)
+          sensor.valueLines.push({
+            text: `${formatWithUnit(speed, "bps")} link`,
+          })
       }
       return [sensor]
     })
@@ -717,7 +751,9 @@ export function buildSensors(
   const sensors: SensorType[] = availability ? [availability] : []
   for (const group of sensorGroupOrder) {
     if (group === "interfaces" || group === "interface-health") {
-      sensors.push(...interfaceSensors.filter((sensor) => sensor.group === group))
+      sensors.push(
+        ...interfaceSensors.filter((sensor) => sensor.group === group)
+      )
       continue
     }
     const groupPoints = byGroup.get(group)

@@ -13,7 +13,10 @@ def snapshot():
             "Model": "FD1602S-B1", "CpuUsage": 12.5, "RamUsage": "40",
             "Uptime": "1000000", "Temp": 41,
         },
-        "alarms": 2,
+        "alarms": [
+            {"Name": "TX power out of range", "Instance": " PON 0/0/1", "Level": 2},
+            {"Name": "ONU offline", "Instance": " PON 0/0/1:2", "Level": 1},
+        ],
         "onus": [
             {"PonId": 1, "OnuId": 1, "OnuName": "onu-a", "OnuDesc": "desc-a", "RxPower": -21.5},
             {"PonId": 1, "OnuId": 2, "OnuName": "onu-b", "RxPower": None},
@@ -41,7 +44,6 @@ class BuildMetricsTest(unittest.TestCase):
             "olt_cdata_registered_onu": 2,
             "olt_cdata_online_onu": 2,
             "olt_cdata_onu_alarm": 4,
-            "olt_cdata_alarms_active": 2,
             "olt_cdata_cpu_pct": 12.5,
             "olt_cdata_ram_pct": 40,
             "olt_cdata_temp_c": 41,
@@ -50,6 +52,15 @@ class BuildMetricsTest(unittest.TestCase):
         for name, value in expected.items():
             self.assertEqual(self.one(name)["value"], value, name)
             self.assertEqual(self.one(name)["labels"], {}, name)
+
+    def test_alarms_active_carries_details(self):
+        m = self.one("olt_cdata_alarms_active")
+        self.assertEqual(m["value"], 2)
+        import json
+        self.assertEqual(json.loads(m["labels"]["alarms"]), [
+            {"name": "TX power out of range", "instance": "PON 0/0/1", "level": 2},
+            {"name": "ONU offline", "instance": "PON 0/0/1:2", "level": 1},
+        ])
 
     def test_rx_power_skips_invalid(self):
         rx = by_name(self.metrics, "olt_cdata_onu_rx_power_dbm")
