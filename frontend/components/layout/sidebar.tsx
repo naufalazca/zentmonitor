@@ -4,6 +4,7 @@ import {
   Activity,
   Bell,
   Building2,
+  ChartLine,
   ChevronDown,
   Gauge,
   KeyRound,
@@ -28,7 +29,6 @@ type SidebarProps = {
 
 const submenus = [
   { label: "Daftar device", href: "/devices" },
-  { label: "Sensor", href: "/sensor" },
   { label: "Ketersediaan", href: "/availability" },
   { label: "Insiden", href: "/incidents", managerOnly: true },
 ]
@@ -118,10 +118,9 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
         >
           <div className="ml-5 overflow-hidden border-l-2 border-border pl-3">
             <div className="space-y-1.5 py-1">
-            {submenus
-              .filter((item) => !item.managerOnly || canManageIncidents)
-              .map((item) =>
-                item.href.startsWith("/") ? (
+              {submenus
+                .filter((item) => !item.managerOnly || canManageIncidents)
+                .map((item) => (
                   <Link
                     aria-current={pathname === item.href ? "page" : undefined}
                     className={subItemBase}
@@ -131,16 +130,7 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
                   >
                     {item.label}
                   </Link>
-                ) : (
-                  <span
-                    className="flex min-h-10 items-center justify-between px-3 text-sm text-muted-foreground"
-                    key={item.label}
-                  >
-                    {item.label}
-                    <span className={soonBadge}>Segera</span>
-                  </span>
-                )
-              )}
+                ))}
             </div>
           </div>
         </div>
@@ -181,17 +171,40 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
           </Link>
         ) : null}
 
+        {canManageIncidents ? (
+          <Link
+            aria-current={pathname === "/vendors" ? "page" : undefined}
+            className={itemBase}
+            href="/vendors"
+            onClick={onNavigate}
+          >
+            <Truck aria-hidden="true" className="size-4" />
+            Vendor
+          </Link>
+        ) : null}
+
+        <Link
+          aria-current={pathname === "/sensor" ? "page" : undefined}
+          className={itemBase}
+          href="/sensor"
+          onClick={onNavigate}
+        >
+          <ChartLine aria-hidden="true" className="size-4" />
+          Sensor
+        </Link>
+
+        <Link
+          aria-current={pathname.startsWith("/flows") ? "page" : undefined}
+          className={itemBase}
+          href="/flows"
+          onClick={onNavigate}
+        >
+          <Network aria-hidden="true" className="size-4" />
+          NetFlow
+        </Link>
+
         <div className="my-4 border-t-2 border-border" />
         <SectionLabel>Pemantauan</SectionLabel>
-      <Link
-        aria-current={pathname === "/flows" ? "page" : undefined}
-        className={itemBase}
-        href="/flows"
-        onClick={onNavigate}
-      >
-        <Network aria-hidden="true" className="size-4" />
-        NetFlow
-      </Link>
         {canManageUsers ? (
           <Link
             aria-current={pathname === "/monitoring" ? "page" : undefined}
@@ -212,17 +225,6 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
           >
             <TriangleAlert aria-hidden="true" className="size-4" />
             Log Masalah
-          </Link>
-        ) : null}
-        {canManageIncidents ? (
-          <Link
-            aria-current={pathname === "/vendors" ? "page" : undefined}
-            className={itemBase}
-            href="/vendors"
-            onClick={onNavigate}
-          >
-            <Truck aria-hidden="true" className="size-4" />
-            Vendor
           </Link>
         ) : null}
         <SoonItem
