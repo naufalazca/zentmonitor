@@ -44,10 +44,12 @@ function metricNames(groups: MetricGroup[], resolver: MetricResolver): string[] 
 
 // Newest sample time across the target's catalog. Null when the target never
 // stored a metric (or the API predates last_ts).
-function catalogActivity(groups: MetricGroup[]): number | null {
+function catalogActivity(groups: MetricGroup[], only?: string[]): number | null {
+  const names = only ? new Set(only) : null
   let newest = 0
   for (const group of groups) {
     for (const metric of group.metrics) {
+      if (names && !names.has(metric.name)) continue
       const ts = Date.parse(metric.last_ts ?? "")
       if (Number.isFinite(ts) && ts > newest) newest = ts
     }
@@ -169,28 +171,47 @@ export function useSensorBoard({
           override: device?.config?.sensor_template,
         })
       )
-      // A silent device has no samples in the live window. Anchor the window
-      // on its newest catalog sample instead, so the board keeps its last
-      // readings on screen (flagged stale) instead of a wall of "—".
-      const activity = catalogActivity(groups)
-      const anchor =
-        activity !== null && to.getTime() - activity > LIVE_WINDOW_MS
-          ? activity
-          : null
-      const end = anchor !== null ? anchor + 60_000 : to.getTime()
-      const result = await fetchMetrics({
-        targetId: selected,
-        metric: names,
-        from: new Date(end - LIVE_WINDOW_MS).toISOString(),
-        to: new Date(end).toISOString(),
-        limit: Math.min(20000, Math.max(1000, names.length * 2000)),
-      })
-      if (id !== requestId.current) return
-      anchoredRef.current = anchor !== null
-      setPoints(result.points)
-      setLastUpdatedAt(new Date(anchor ?? to.getTime()).toISOString())
+      const loaded: Metric[] = []
+      let pending = names
+      let end = to.getTime()
+      // The live window only covers the last 30 minutes, but a device can go
+      // partly silent (SNMP dead, ICMP alive) or fully silent while its
+      // history is still worth showing. Peel off metrics the window did not
+      // answer and re-query them anchored at their newest catalog sample,
+      // max 3 rounds so the board stays cheap with several stale cohorts.
+      for (let round = 0; round < 3 && pending.length; round++) {
+        const result = await fetchMetrics({
+          targetId: selected,
+          metric: pending,
+          from: new Date(end - LIVE_WINDOW_MS).toISOString(),
+          to: new Date(end).toISOString(),
+          limit: Math.min(20000, Math.max(1000, pending.length * 2000)),
+        })
+        if (id !== requestId.current) return
+        loaded.push(...result.points)
+        const seen = new Set(result.points.map((point) => point.metric))
+        const missing = pending.filter((name) => !seen.has(name))
+        if (!missing.length) break
+        const activity = catalogActivity(groups, missing)
+        if (activity === null) break
+        const nextEnd = activity + 60_000
+        if (nextEnd === end) break
+        end = nextEnd
+        pending = missing
+      }
+      const newest = loaded.reduce(
+        (max, point) => Math.max(max, Date.parse(point.ts) || 0),
+        0
+      )
+      // Board is "anchored" (not live) when even its newest point is older
+      // than the live window: poll "all" so it snaps back as soon as the
+      // device reports again.
+      anchoredRef.current =
+        newest > 0 && to.getTime() - newest > LIVE_WINDOW_MS
+      setPoints(loaded)
+      setLastUpdatedAt(new Date(newest || to.getTime()).toISOString())
       setError(null)
-      setStale(anchor !== null)
+      setStale(false)
     } catch (reason) {
       if (id !== requestId.current) return
       setError(
