@@ -131,7 +131,15 @@ export function SensorDialog({
     if (!sensor || !targetId) return
     const key = `${sensorKey}|${rangeMs}`
     const id = ++requestId.current
-    const to = new Date()
+    const now = new Date()
+    // An offline device's newest sample can predate the whole requested range;
+    // anchor the window on it then, so opening the row still shows its last
+    // readings instead of an empty chart.
+    const newest = sensor.ts ? Date.parse(sensor.ts) : NaN
+    const to =
+      Number.isFinite(newest) && now.getTime() - newest > rangeMs
+        ? new Date(newest)
+        : now
     const fail = (message: string) => {
       if (id === requestId.current)
         setLoaded({

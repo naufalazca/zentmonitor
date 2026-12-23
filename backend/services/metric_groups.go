@@ -4,6 +4,7 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"time"
 
 	"zentmonitor/models"
 	"zentmonitor/snmpoid"
@@ -18,6 +19,10 @@ type MetricGroup struct {
 type MetricInfo struct {
 	Name    string `json:"name"`
 	Display string `json:"display"`
+	// LastTS is the newest sample of this metric the target ever stored. The
+	// sensor board anchors its live window on it when the device went silent,
+	// so an offline device still shows its last readings instead of "—".
+	LastTS *time.Time `json:"last_ts,omitempty"`
 	// Metrics sharing a Sensor id render as one sensor row with one line per
 	// metric (board 1+2, PSU 1+2, ping latency family) instead of N rows.
 	Sensor      string `json:"sensor,omitempty"`
@@ -117,9 +122,13 @@ func groupMetrics(list []models.Metric) []MetricGroup {
 		if groups[group] == nil {
 			groups[group] = make(map[string]MetricInfo)
 		}
-		info := MetricInfo{Name: metric.Metric, Display: DisplayName(metric.Metric)}
+		ts := metric.TS
+		info := MetricInfo{Name: metric.Metric, Display: DisplayName(metric.Metric), LastTS: &ts}
 		if s, ok := metricSensors[metric.Metric]; ok {
 			info.Sensor, info.SensorLabel, info.Series = s.sensor, s.label, s.series
+		}
+		if prev, ok := groups[group][metric.Metric]; ok && prev.LastTS != nil && prev.LastTS.After(metric.TS) {
+			info.LastTS = prev.LastTS
 		}
 		groups[group][metric.Metric] = info
 	}

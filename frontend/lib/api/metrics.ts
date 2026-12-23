@@ -22,6 +22,9 @@ export type MetricGroup = {
     sensor?: string
     sensor_label?: string
     series?: string
+    // Newest sample the target ever stored for this metric; the sensor board
+    // anchors its live window on the newest one when the device is silent.
+    last_ts?: string
   }[]
 }
 

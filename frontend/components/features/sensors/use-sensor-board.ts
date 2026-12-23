@@ -42,6 +42,19 @@ function metricNames(groups: MetricGroup[], resolver: MetricResolver): string[] 
   )
 }
 
+// Newest sample time across the target's catalog. Null when the target never
+// stored a metric (or the API predates last_ts).
+function catalogActivity(groups: MetricGroup[]): number | null {
+  let newest = 0
+  for (const group of groups) {
+    for (const metric of group.metrics) {
+      const ts = Date.parse(metric.last_ts ?? "")
+      if (Number.isFinite(ts) && ts > newest) newest = ts
+    }
+  }
+  return newest || null
+}
+
 export type InterfaceStatus = {
   id: string
   label: string
@@ -84,6 +97,7 @@ export function useSensorBoard({
   const devicesRef = useRef<Device[]>([])
   const targetIdRef = useRef("")
   const availableRef = useRef<MetricGroup[]>([])
+  const anchoredRef = useRef(false)
 
   useEffect(() => {
     pointsRef.current = points
@@ -155,18 +169,28 @@ export function useSensorBoard({
           override: device?.config?.sensor_template,
         })
       )
+      // A silent device has no samples in the live window. Anchor the window
+      // on its newest catalog sample instead, so the board keeps its last
+      // readings on screen (flagged stale) instead of a wall of "—".
+      const activity = catalogActivity(groups)
+      const anchor =
+        activity !== null && to.getTime() - activity > LIVE_WINDOW_MS
+          ? activity
+          : null
+      const end = anchor !== null ? anchor + 60_000 : to.getTime()
       const result = await fetchMetrics({
         targetId: selected,
         metric: names,
-        from: new Date(to.getTime() - LIVE_WINDOW_MS).toISOString(),
-        to: to.toISOString(),
+        from: new Date(end - LIVE_WINDOW_MS).toISOString(),
+        to: new Date(end).toISOString(),
         limit: Math.min(20000, Math.max(1000, names.length * 2000)),
       })
       if (id !== requestId.current) return
+      anchoredRef.current = anchor !== null
       setPoints(result.points)
-      setLastUpdatedAt(to.toISOString())
+      setLastUpdatedAt(new Date(anchor ?? to.getTime()).toISOString())
       setError(null)
-      setStale(false)
+      setStale(anchor !== null)
     } catch (reason) {
       if (id !== requestId.current) return
       setError(
@@ -194,7 +218,10 @@ export function useSensorBoard({
     const timer = window.setInterval(() => {
       if (fetching.current || paused) return
       fetching.current = true
-      void load("points").finally(() => {
+      // While anchored to a silent device, poll "all": that re-reads the
+      // catalog anchor so the board snaps back to live data the moment the
+      // device reports again.
+      void load(anchoredRef.current ? "all" : "points").finally(() => {
         fetching.current = false
       })
     }, POLL_MS)
@@ -207,6 +234,7 @@ export function useSensorBoard({
       setTargetId(nextId)
       interfacesTouched.current = false
       setSelectedInterfaces([])
+      anchoredRef.current = false
       setError(null)
       setStale(false)
       void load("device")
