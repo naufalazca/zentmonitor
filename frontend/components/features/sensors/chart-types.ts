@@ -1,5 +1,5 @@
-import { type SeriesStat } from "@/lib/api"
-import { createMetricResolver } from "./views/resolver"
+import type { SeriesStat } from "@/lib/api"
+import { createMetricResolver } from "./views/resolver.ts"
 
 // Presentation rules live in the MetricView templates (./views). A caller that
 // has a device context passes its own resolver; everything else falls back to

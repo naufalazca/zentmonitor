@@ -274,10 +274,13 @@ export function ChartCard({
         lastIdx = i
       }
     }
+    // Always frame the X axis with the queried window. Cropping to the samples
+    // that exist would make a chart with missing head/tail look like it covers
+    // the whole range; the valueless edge rows leave the gap visibly blank.
     return rows
       .concat([...inserts.values()])
       .concat(
-        range && startsAt !== undefined
+        range
           ? [{ timestamp: range.from }, { timestamp: range.to }].filter(
               (edge) =>
                 !rows.some((row) => Number(row.timestamp) === edge.timestamp)
@@ -285,7 +288,7 @@ export function ChartCard({
           : []
       )
       .sort((a, b) => Number(a.timestamp) - Number(b.timestamp))
-  }, [chart, range, startsAt])
+  }, [chart, range])
 
   return (
     <Card className="min-w-0">

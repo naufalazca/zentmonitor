@@ -1,11 +1,11 @@
-import { type Metric } from "@/lib/api"
-import { type MetricResolver } from "./views/resolver"
+import type { Metric } from "@/lib/api"
+import type { MetricResolver } from "./views/resolver.ts"
 import {
   defaultResolver,
   type Chart,
   type DownSpan,
   type Series,
-} from "./chart-types"
+} from "./chart-types.ts"
 
 // Fallback label when a raw row carries no `display`. The template owns it
 // (generic.ts), so "Download"/"Upload" no longer lives in a second map.
@@ -53,15 +53,17 @@ export function ratePoints(metrics: Metric[], resolver: MetricResolver) {
     // (error counters) are diffed here.
     if (!sorted.length || !resolver.resolve(sorted[0].metric).counter)
       return sorted
-    return sorted.map((point, index) => {
-      if (index === 0) return { ...point, value: 0 }
-      const seconds =
-        (Date.parse(point.ts) - Date.parse(sorted[index - 1].ts)) / 1000
-      const delta =
-        point.value >= sorted[index - 1].value
-          ? point.value - sorted[index - 1].value
-          : point.value
-      return { ...point, value: seconds > 0 ? delta / seconds : 0 }
+    // A counter has no rate until two advancing samples exist. Drop the first
+    // sample (and resets, where the previous value is gone) instead of plotting
+    // a fabricated 0 or a rate measured from zero.
+    return sorted.slice(1).flatMap((point, index) => {
+      const prev = sorted[index]
+      if (point.value < prev.value) return []
+      const seconds = (Date.parse(point.ts) - Date.parse(prev.ts)) / 1000
+      if (seconds <= 0) return []
+      return [
+        { ...point, value: (point.value - prev.value) / seconds },
+      ]
     })
   })
 }
