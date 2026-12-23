@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Activity, RefreshCw, Users } from "lucide-react"
+import { RefreshCw, Users } from "lucide-react"
 
 import {
   fetchDevices,
@@ -102,94 +102,82 @@ function clock(value: Date | null) {
     : "—"
 }
 
-// DashboardHero is the page masthead: uptime-at-a-glance on one ink baseline
-// row, so ops can read fleet health before scrolling to a single widget.
+// DashboardHero is the Swiss-editorial neo-brutal masthead: the sole elevated
+// panel on the board. When the `stats` widget is already placed on the board,
+// it stays slim (smart deduplication) and relies on the segmented availability
+// bar; otherwise it expands to show the four counts in one hairline row.
 function DashboardHero({
   devices,
   loading,
   syncedAt,
   scope,
+  compact,
 }: {
   devices: Device[]
   loading: boolean
   syncedAt: Date | null
   scope: string
+  compact: boolean
 }) {
+  const total = devices.length
   const up = devices.filter((device) => device.status === "up").length
   const down = devices.filter((device) => device.status === "down").length
-  const availability = devices.length
-    ? Math.round((up / devices.length) * 100)
-    : null
+  const unknown = total - up - down
+  const availability = total ? Math.round((up / total) * 1000) / 10 : null
   const urgent = down > 0
+  const upPct = total ? (up / total) * 100 : 0
+  const downPct = total ? (down / total) * 100 : 0
+  const unknownPct = total ? (unknown / total) * 100 : 0
 
   return (
-    <section className="border-2 border-border bg-card shadow-brutal-lg">
-      <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b-2 border-border bg-primary px-4 py-2 text-primary-foreground">
-        <p className="flex items-center gap-2 font-mono text-[10px] font-bold tracking-[0.18em] uppercase">
-          <Activity aria-hidden="true" className="size-3.5" />
-          Konsol operasi · {scope}
-        </p>
-        <p className="flex items-center gap-2 font-mono text-[10px] font-bold tracking-[0.18em] uppercase">
-          <span
-            aria-hidden="true"
-            className={`size-2 ${loading ? "animate-pulse bg-foreground" : "bg-success"}`}
-          />
-          {loading ? "Menghubungkan…" : `Sinkron ${clock(syncedAt)}`}
-        </p>
-      </div>
-
-      <div className="grid items-end gap-6 p-5 sm:p-7 lg:grid-cols-[minmax(0,1fr)_auto]">
+    <section className="border-2 border-border bg-card p-5 shadow-brutal sm:p-6">
+      <div className="flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="font-heading text-4xl leading-none tracking-tight uppercase sm:text-5xl">
+          <h1 className="font-heading text-3xl leading-none tracking-tight uppercase sm:text-4xl">
             Dashboard
           </h1>
-          <p className="mt-3 max-w-prose font-mono text-xs leading-relaxed text-muted-foreground">
-            Status seluruh device yang Anda pantau, satu tampilan. Angka
-            diperbarui otomatis dari polling terakhir.
+          <p className="mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground sm:text-sm">
+            <span
+              aria-hidden="true"
+              className={`size-2 shrink-0 ${
+                urgent
+                  ? "bg-destructive"
+                  : total === 0
+                    ? "bg-muted-foreground/60"
+                    : "bg-success"
+              }`}
+            />
+            <span className="font-medium text-foreground">{scope}</span>
+            <span aria-hidden="true" className="text-muted-foreground/50">
+              ·
+            </span>
+            <span className="font-mono text-xs tabular-nums">
+              {loading ? "Menghubungkan…" : `Sinkron ${clock(syncedAt)}`}
+            </span>
+            <span aria-hidden="true" className="text-muted-foreground/50">
+              ·
+            </span>
+            <span>Polling 10 dtk</span>
           </p>
-          <dl className="mt-6 flex flex-wrap gap-2">
-            {[
-              ["Total", devices.length],
-              ["Up", up],
-              ["Down", down],
-              ["Unknown", devices.length - up - down],
-            ].map(([label, value]) => (
-              <div
-                className="flex items-baseline gap-2 border-2 border-border bg-background px-3 py-1.5"
-                key={label as string}
-              >
-                <dt className="font-mono text-[10px] font-bold tracking-[0.14em] text-muted-foreground uppercase">
-                  {label}
-                </dt>
-                <dd className="font-heading text-lg leading-none tabular-nums">
-                  {value}
-                </dd>
-              </div>
-            ))}
-          </dl>
         </div>
 
-        <div className="flex items-end gap-3">
-          <div
-            aria-hidden="true"
-            className={`grid size-14 place-items-center border-2 border-border text-2xl font-bold shadow-brutal-sm ${
-              urgent
-                ? "bg-destructive text-destructive-foreground"
-                : "bg-success text-success-foreground"
-            }`}
-          >
-            {urgent ? "!" : "✓"}
-          </div>
+        <div className="flex items-end gap-3 text-right">
           <div>
-            <p className="font-mono text-[10px] font-bold tracking-[0.18em] text-muted-foreground uppercase">
+            <p className="text-xs font-semibold text-muted-foreground">
               Ketersediaan armada
             </p>
-            <p className="font-heading text-6xl leading-none tabular-nums">
+            <p className="mt-0.5 font-heading text-4xl leading-none tabular-nums sm:text-5xl">
               {availability === null ? "—" : availability}
-              <span className="ml-1 text-xl">%</span>
+              {availability !== null && (
+                <span className="ml-0.5 text-lg text-muted-foreground">%</span>
+              )}
             </p>
-            <p className="mt-1 font-mono text-[11px] font-semibold">
-              {devices.length === 0
+            <p
+              className={`mt-1 text-xs font-semibold ${
+                urgent ? "text-destructive" : "text-muted-foreground"
+              }`}
+            >
+              {total === 0
                 ? "Belum ada device"
                 : urgent
                   ? `${down} device perlu perhatian`
@@ -197,6 +185,81 @@ function DashboardHero({
             </p>
           </div>
         </div>
+      </div>
+
+      {!compact && (
+        <dl className="mt-5 grid grid-cols-2 gap-4 border-t-2 border-border pt-4 sm:grid-cols-4">
+          {[
+            { label: "Total device", value: total, dot: null, cls: "" },
+            { label: "Up", value: up, dot: "bg-success", cls: "" },
+            {
+              label: "Down",
+              value: down,
+              dot: "bg-destructive",
+              cls: down > 0 ? "text-destructive" : "",
+            },
+            {
+              label: "Unknown",
+              value: unknown,
+              dot: "bg-muted-foreground/60",
+              cls: unknown > 0 ? "" : "text-muted-foreground",
+            },
+          ].map((item, idx) => (
+            <div
+              className={`min-w-0 ${
+                idx > 0 ? "sm:border-l-2 sm:border-border/25 sm:pl-4" : ""
+              }`}
+              key={item.label}
+            >
+              <dt className="flex items-center gap-1.5 text-xs font-semibold text-muted-foreground">
+                {item.dot && (
+                  <span aria-hidden="true" className={`size-2 ${item.dot}`} />
+                )}
+                {item.label}
+              </dt>
+              <dd
+                className={`mt-1 font-heading text-2xl leading-none tabular-nums sm:text-3xl ${item.cls}`}
+              >
+                {item.value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+
+      <div
+        aria-label={
+          total === 0
+            ? "Belum ada device untuk proporsi status"
+            : `Proporsi status: ${up} up, ${down} down, ${unknown} unknown`
+        }
+        className="mt-5 flex h-2.5 w-full overflow-hidden border-2 border-border bg-background"
+        role="img"
+      >
+        {upPct > 0 && (
+          <div className="h-full bg-success" style={{ width: `${upPct}%` }} />
+        )}
+        {downPct > 0 && (
+          <div
+            className="h-full bg-destructive"
+            style={{
+              width: `${downPct}%`,
+              borderLeft: upPct > 0 ? "2px solid var(--border)" : undefined,
+            }}
+          />
+        )}
+        {unknownPct > 0 && (
+          <div
+            className="h-full bg-muted-foreground/50"
+            style={{
+              width: `${unknownPct}%`,
+              borderLeft:
+                upPct > 0 || downPct > 0
+                  ? "2px solid var(--border)"
+                  : undefined,
+            }}
+          />
+        )}
       </div>
     </section>
   )
@@ -309,14 +372,29 @@ export function Dashboard() {
       editable={isSuperadmin}
       userId={targetUser || undefined}
       key={targetUser || "self"}
-      hero={
+      hero={(shown) => (
         <DashboardHero
+          compact={shown.some((widget) => widget.type === "stats")}
           devices={visibleDevices}
           loading={loading && !stale}
           scope={scope}
           syncedAt={syncedAt}
         />
-      }
+      )}
+      getWidgetClassName={(widget, index, shown, editing) => {
+        if (editing) return "xl:col-span-12"
+        const prev = shown[index - 1]
+        const next = shown[index + 1]
+        const pairedWithHealth =
+          widget.type === "devices" &&
+          (prev?.type === "health" || next?.type === "health")
+        const pairedWithDevices =
+          widget.type === "health" &&
+          (prev?.type === "devices" || next?.type === "devices")
+        if (pairedWithHealth) return "xl:col-span-8"
+        if (pairedWithDevices) return "xl:col-span-4"
+        return "xl:col-span-12"
+      }}
       createWidget={(widget) =>
         configurable.has(widget.type)
           ? {
@@ -345,7 +423,8 @@ export function Dashboard() {
       }}
       page="dashboard"
       repeatableTypes={["graph", "card"]}
-      renderWidget={(widget, _index, editing, updateWidget) => {
+      renderWidget={(widget, index, editing, updateWidget) => {
+        const displayIndex = String(index + 1).padStart(2, "0")
         if (configurable.has(widget.type)) {
           return (
             <DashboardGraph
@@ -353,6 +432,7 @@ export function Dashboard() {
               devices={visibleDevices}
               editing={editing}
               id={widget.id}
+              index={displayIndex}
               onConfigChange={(config) => {
                 updateWidget(widget.id, { config })
               }}
@@ -364,11 +444,19 @@ export function Dashboard() {
         }
         switch (widget.type) {
           case "stats":
-            return <DeviceStats devices={visibleDevices} />
+            return (
+              <DeviceStats devices={visibleDevices} index={displayIndex} />
+            )
           case "devices":
-            return <DeviceTable devices={visibleDevices} loading={loading} />
+            return (
+              <DeviceTable
+                devices={visibleDevices}
+                index={displayIndex}
+                loading={loading}
+              />
+            )
           case "health":
-            return <HealthWidget />
+            return <HealthWidget index={displayIndex} />
           default:
             return null
         }

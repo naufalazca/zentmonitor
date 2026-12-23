@@ -23,15 +23,27 @@ export function AddDevicePicker({
   addDevice,
 }: Props) {
   return (
-    <div className="flex flex-wrap items-end gap-4">
-      <div className="grid flex-1 gap-2 text-sm font-medium">
-        <span id={`dashboard-graph-add-device-label-${id}`}>
-          Tambah device
+    <div className="flex flex-wrap items-end gap-3">
+      <div className="grid flex-1 gap-1.5">
+        <span
+          className="font-mono text-[10px] font-bold tracking-[0.14em] text-muted-foreground uppercase"
+          id={`dashboard-graph-add-device-label-${id}`}
+        >
+          Tambah device ke widget ini
         </span>
-        <Select value="" onValueChange={(value) => addDevice(value ?? "")} disabled={!addableDevices.length}>
-          <SelectTrigger className="min-h-11 w-full" aria-labelledby={`dashboard-graph-add-device-label-${id}`}>
+        <Select
+          value=""
+          onValueChange={(value) => addDevice(value ?? "")}
+          disabled={!addableDevices.length}
+        >
+          <SelectTrigger
+            className="min-h-11 w-full bg-background"
+            aria-labelledby={`dashboard-graph-add-device-label-${id}`}
+          >
             <SelectValue>
-              {addableDevices.length ? "Pilih device" : "Semua device sudah dipilih"}
+              {addableDevices.length
+                ? `Pilih device (${addableDevices.length} tersedia)`
+                : "Semua device sudah dipilih"}
             </SelectValue>
           </SelectTrigger>
           <SelectContent>

@@ -1,15 +1,16 @@
 "use client"
 
-import { Activity, LayoutGrid, Settings2 } from "lucide-react"
+import { Activity, LayoutGrid, Trash2 } from "lucide-react"
 
 import { type Device, type GraphWidgetConfig } from "@/lib/api"
 
 import { Alert } from "@/components/ui/alert"
-import { PanelBar } from "@/components/layout/panel"
+import { BarStamp, PanelBar } from "@/components/layout/panel"
 import { Button } from "@/components/ui/button"
 import { CardGrid } from "@/components/features/sensors/cards"
 import { ChartGrid } from "@/components/features/sensors/chart-grid"
 import { LoadingText } from "@/components/ui/spinner"
+import { cn } from "@/lib/utils"
 
 import {
   defaultGraphConfig,
@@ -29,6 +30,7 @@ export function DashboardGraph({
   onConfigChange,
   onInterval,
   template = "graph",
+  index = "04",
 }: {
   devices: Device[]
   id: string
@@ -38,6 +40,7 @@ export function DashboardGraph({
   onConfigChange: (config: GraphWidgetConfig) => void
   onInterval?: (seconds: number | undefined) => void
   template?: "graph" | "card"
+  index?: string
 }) {
   const {
     configured,
@@ -76,7 +79,11 @@ export function DashboardGraph({
   const allSystemCards = views.flatMap((view) =>
     view.systemCards.map((card) =>
       configured.length > 1
-        ? { ...card, key: `${view.name}|${card.key}`, label: `${view.name} · ${card.label}` }
+        ? {
+            ...card,
+            key: `${view.name}|${card.key}`,
+            label: `${view.name} · ${card.label}`,
+          }
         : card
     )
   )
@@ -91,13 +98,13 @@ export function DashboardGraph({
   }
 
   return (
-    <section className="border-2 border-border bg-card shadow-brutal">
+    <section className="border-2 border-border bg-card">
       <PanelBar
         actions={
           configured.length > 0 ? (
-            <span className="border-2 border-background/30 px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums">
-              {configured.length} device · {totalMetrics}
-            </span>
+            <BarStamp>
+              {configured.length} device · {totalMetrics} metrik
+            </BarStamp>
           ) : undefined
         }
         icon={
@@ -107,7 +114,7 @@ export function DashboardGraph({
             <Activity aria-hidden="true" className="size-4" />
           )
         }
-        index="04"
+        index={index}
         meta={
           template === "card"
             ? "Kartu metrik ringkas per device"
@@ -115,40 +122,42 @@ export function DashboardGraph({
         }
         title={template === "card" ? "Kartu metrik" : "Grafik metrik"}
       />
-      <div className="p-5 sm:p-6">
-        {editing && configured.length > 0 && (
-          <div className="mb-4 flex flex-wrap items-center justify-end gap-4">
-            <Button variant="outline" className="min-h-10" onClick={() => { setPending({}); update({ devices: [] }) }}>
-              <Settings2 aria-hidden="true" />
-              Kosongkan
-            </Button>
-          </div>
-        )}
-
-        {!editing && deviceErrors.map((view) => (
-          <Alert variant="destructive" className="mt-3" key={view.entry.deviceId}>
-            {view.name}: {view.error}
-          </Alert>
-        ))}
+      <div className="p-4 sm:p-5">
+        {!editing &&
+          deviceErrors.map((view) => (
+            <Alert
+              variant="destructive"
+              className="mb-3"
+              key={view.entry.deviceId}
+            >
+              {view.name}: {view.error}
+            </Alert>
+          ))}
 
         {!editing && (
-          <div className="mt-4">
+          <div>
             {configured.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
+              <p className="py-4 text-sm text-muted-foreground">
                 Belum ada metrik yang dipilih. Klik Edit tata letak untuk
-                mengatur.
+                mengatur device dan metrik yang dipantau.
               </p>
             ) : template === "card" ? (
               allCards.length === 0 ? (
                 anyLoading ? (
-                  <LoadingText className="text-sm text-muted-foreground" label="Memuat data metrik…" />
+                  <LoadingText
+                    className="py-4 text-sm text-muted-foreground"
+                    label="Memuat data metrik…"
+                  />
                 ) : downOnly ? (
-                  <p className="flex items-center gap-2 text-sm font-medium text-destructive">
-                    <span aria-hidden="true" className="size-2 shrink-0 rounded-none bg-destructive" />
+                  <p className="flex items-center gap-2 py-4 text-sm font-medium text-destructive">
+                    <span
+                      aria-hidden="true"
+                      className="size-2 shrink-0 rounded-none bg-destructive"
+                    />
                     Device down sepanjang rentang ini.
                   </p>
                 ) : (
-                  <p className="text-sm text-muted-foreground">
+                  <p className="py-4 text-sm text-muted-foreground">
                     Belum ada data untuk bundle ini.
                   </p>
                 )
@@ -156,20 +165,27 @@ export function DashboardGraph({
                 <CardGrid cards={allCards} layout="grid" />
               )
             ) : anyLoading && !anyChart ? (
-              <LoadingText className="text-sm text-muted-foreground" label="Memuat data metrik…" />
+              <LoadingText
+                className="py-4 text-sm text-muted-foreground"
+                label="Memuat data metrik…"
+              />
             ) : !anyChart ? (
               downOnly ? (
-                <p className="flex items-center gap-2 text-sm font-medium text-destructive">
-                  <span aria-hidden="true" className="size-2 shrink-0 rounded-none bg-destructive" />
-                  Device down sepanjang rentang ini — tidak ada sampel yang dikirim.
+                <p className="flex items-center gap-2 py-4 text-sm font-medium text-destructive">
+                  <span
+                    aria-hidden="true"
+                    className="size-2 shrink-0 rounded-none bg-destructive"
+                  />
+                  Device down sepanjang rentang ini — tidak ada sampel yang
+                  dikirim.
                 </p>
               ) : (
-                <p className="text-sm text-muted-foreground">
+                <p className="py-4 text-sm text-muted-foreground">
                   Belum ada data grafik.
                 </p>
               )
             ) : (
-              <div className="grid gap-6">
+              <div className="grid gap-5">
                 <CardGrid cards={allSystemCards} />
                 <ChartGrid charts={allCharts} />
               </div>
@@ -178,44 +194,71 @@ export function DashboardGraph({
         )}
 
         {editing && (
-          <div className="mt-5 space-y-4">
-            <AddDevicePicker
-              id={id}
-              devices={devices}
-              addableDevices={devices.filter(
-                (item) => !configured.some((entry) => entry.deviceId === item.id)
-              )}
-              addDevice={addDev}
-            />
-
-            {configured.length === 0 && (
-              <p className="text-sm text-muted-foreground">
-                Pilih device di atas untuk mulai memilih metrik.
-              </p>
-            )}
-
-            {configured.map((entry) => {
-              const view = views.find(
-                (item) => item.entry.deviceId === entry.deviceId
-              )
-              return (
-                <DevicePanel
-                  key={entry.deviceId}
-                  entry={entry}
-                  device={view?.device}
-                  view={view}
-                  deviceData={deviceData}
-                  removeDevice={removeDevice}
-                  pendingMetricsFor={pendingMetricsFor}
-                  pendingInterfacesFor={pendingInterfacesFor}
-                  setPendingMetrics={setPendingMetrics}
-                  setPendingInterfaces={setPendingInterfaces}
-                  togglePendingMetric={togglePendingMetric}
-                  togglePendingInterface={togglePendingInterface}
-                  updateDevice={updateDevice}
+          <div className="space-y-4">
+            <div className="flex flex-col gap-3 border-b-2 border-border/25 pb-4 sm:flex-row sm:items-end sm:justify-between">
+              <div className="min-w-0 flex-1">
+                <AddDevicePicker
+                  id={id}
+                  devices={devices}
+                  addableDevices={devices.filter(
+                    (item) =>
+                      !configured.some((entry) => entry.deviceId === item.id)
+                  )}
+                  addDevice={addDev}
                 />
-              )
-            })}
+              </div>
+              {configured.length > 0 && (
+                <Button
+                  variant="outline"
+                  className="min-h-11 shrink-0"
+                  onClick={() => {
+                    setPending({})
+                    update({ devices: [] })
+                  }}
+                >
+                  <Trash2 aria-hidden="true" />
+                  Kosongkan
+                </Button>
+              )}
+            </div>
+
+            {configured.length === 0 ? (
+              <p className="py-3 text-sm text-muted-foreground">
+                Pilih device di atas untuk mulai memilih metrik dan interface.
+              </p>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                {configured.map((entry) => {
+                  const view = views.find(
+                    (item) => item.entry.deviceId === entry.deviceId
+                  )
+                  return (
+                    <div
+                      className={cn(
+                        "min-w-0",
+                        configured.length === 1 && "xl:col-span-2"
+                      )}
+                      key={entry.deviceId}
+                    >
+                      <DevicePanel
+                        entry={entry}
+                        device={view?.device}
+                        view={view}
+                        deviceData={deviceData}
+                        removeDevice={removeDevice}
+                        pendingMetricsFor={pendingMetricsFor}
+                        pendingInterfacesFor={pendingInterfacesFor}
+                        setPendingMetrics={setPendingMetrics}
+                        setPendingInterfaces={setPendingInterfaces}
+                        togglePendingMetric={togglePendingMetric}
+                        togglePendingInterface={togglePendingInterface}
+                        updateDevice={updateDevice}
+                      />
+                    </div>
+                  )
+                })}
+              </div>
+            )}
           </div>
         )}
       </div>

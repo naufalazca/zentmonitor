@@ -1,17 +1,21 @@
 "use client"
 
 import { useCallback, useEffect, useState, type ReactNode } from "react"
-import { ArrowDown, ArrowUp, Pencil, Plus, Trash2, X } from "lucide-react"
+import { ArrowDown, ArrowUp, Check, Pencil, Plus, Trash2, X } from "lucide-react"
 
 import { fetchPageLayout, savePageLayout, type PageWidget } from "@/lib/api"
 import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { LoadingState } from "@/components/ui/spinner"
+import { cn } from "@/lib/utils"
 
 // Per-page write token: a late PUT response from an older change must not
 // overwrite the newer layout. Module scope keeps it out of render state, and one
 // board instance mounts per page.
 const saveOrder = new Map<string, number>()
+
+// Matches backend maxPageWidgets in backend/services/page_layouts.go.
+const MAX_WIDGETS = 20
 
 type WidgetBoardProps = {
   page: string
@@ -28,8 +32,15 @@ type WidgetBoardProps = {
   toolbar?: ReactNode
   before?: ReactNode
   // hero replaces the default title block (the dashboard supplies its own
-  // masthead); description and summary move under it as a single meta line.
-  hero?: ReactNode
+  // masthead); passing a function lets it inspect the active widgets list.
+  hero?: ReactNode | ((shown: PageWidget[], editing: boolean) => ReactNode)
+  // Optional per-widget grid span override inside the 12-column board grid.
+  getWidgetClassName?: (
+    widget: PageWidget,
+    index: number,
+    shown: PageWidget[],
+    editing: boolean
+  ) => string
   labelFor?: (widget: PageWidget) => string
   createWidget?: (widget: PageWidget) => PageWidget
   repeatableTypes?: readonly string[]
@@ -44,9 +55,9 @@ type WidgetBoardProps = {
 }
 
 // WidgetBoard owns the per-page layout (fetch, edit, reorder, save) so each page
-// supplies only its widget types and renderers. The layout is global per page:
-// no per-user rows. Widget state beyond the entry id (a graph widget's config)
-// lives on the entry, so two widgets of the same type never share state.
+// supplies only its widget types and renderers. The layout is per-user per page.
+// Widget state beyond the entry id (a graph/card widget's config) lives on the
+// entry, so two widgets of the same type never share state.
 export function WidgetBoard({
   page,
   title,
@@ -57,6 +68,7 @@ export function WidgetBoard({
   toolbar,
   before,
   hero,
+  getWidgetClassName,
   labelFor,
   createWidget,
   repeatableTypes,
@@ -171,62 +183,69 @@ export function WidgetBoard({
 
   const shown = editing ? draft : saved
   // Singleton types (stats, devices, health) stop being addable once on the
-  // board; repeatable types (graph) mint a new id each time and stay addable.
-  const addable = available.filter(
-    (widget) =>
-      repeatableTypes?.includes(widget.type) ||
-      !shown.some((entry) => entry.type === widget.type)
-  )
+  // board; repeatable types (graph, card) mint a new id each time and stay addable.
+  const isAddable = (widget: PageWidget) =>
+    Boolean(repeatableTypes?.includes(widget.type)) ||
+    !shown.some((entry) => entry.type === widget.type)
+  const atLimit = shown.length >= MAX_WIDGETS
   const summaryText = summary ? summary(shown) : null
+  const heroNode = typeof hero === "function" ? hero(shown, editing) : hero
 
   return (
-    <section className="space-y-6">
-      {hero ? (
+    <section className="space-y-5">
+      {heroNode ? (
         <>
-          {hero}
-          <div className="flex flex-col gap-3 border-y-2 border-border py-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-              <p className="font-mono text-[11px] text-muted-foreground">
-                {description}
-              </p>
-              {summaryText && (
-                <p className="border-2 border-border bg-foreground px-2 py-0.5 font-mono text-[10px] font-bold tracking-wide text-background uppercase">
-                  {summaryText}
-                </p>
-              )}
+          {heroNode}
+          <div className="space-y-3 border-b-2 border-border pb-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="text-sm text-muted-foreground">{description}</p>
+                {summaryText && (
+                  <p className="border-2 border-border/40 bg-muted px-2 py-0.5 font-mono text-[10px] font-bold tracking-wide text-foreground uppercase tabular-nums">
+                    {summaryText}
+                  </p>
+                )}
+                {editing && (
+                  <p className="border-2 border-border bg-primary px-2 py-0.5 font-mono text-[10px] font-bold tracking-wide text-primary-foreground uppercase tabular-nums">
+                    Mode edit · {shown.length}/{MAX_WIDGETS} widget
+                  </p>
+                )}
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {toolbar}
-              {!editing && editable && (
-                <Button
-                  className="min-h-11"
-                  disabled={loading}
-                  onClick={startEdit}
-                >
-                  <Pencil aria-hidden="true" />
-                  Edit tata letak
-                </Button>
-              )}
-              {editing && (
-                <>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">{toolbar}</div>
+              <div className="flex flex-wrap items-center gap-2">
+                {!editing && editable && (
                   <Button
                     className="min-h-11"
-                    disabled={saving}
-                    onClick={() => void save()}
+                    disabled={loading}
+                    onClick={startEdit}
                   >
-                    {saving ? "Menyimpan…" : "Simpan"}
+                    <Pencil aria-hidden="true" />
+                    Edit tata letak
                   </Button>
-                  <Button
-                    variant="outline"
-                    className="min-h-11"
-                    disabled={saving}
-                    onClick={cancelEdit}
-                  >
-                    <X aria-hidden="true" />
-                    Batal
-                  </Button>
-                </>
-              )}
+                )}
+                {editing && (
+                  <>
+                    <Button
+                      className="min-h-11"
+                      disabled={saving}
+                      onClick={() => void save()}
+                    >
+                      {saving ? "Menyimpan…" : "Simpan"}
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="min-h-11"
+                      disabled={saving}
+                      onClick={cancelEdit}
+                    >
+                      <X aria-hidden="true" />
+                      Batal
+                    </Button>
+                  </>
+                )}
+              </div>
             </div>
           </div>
         </>
@@ -236,11 +255,9 @@ export function WidgetBoard({
             <h1 className="font-heading text-4xl leading-none uppercase tracking-tight">
               {title}
             </h1>
-            <p className="mt-3 font-mono text-xs text-muted-foreground">
-              {description}
-            </p>
+            <p className="mt-2 text-sm text-muted-foreground">{description}</p>
             {summaryText && (
-              <p className="mt-1.5 inline-block border-2 border-border bg-tone-yellow px-2 py-0.5 font-mono text-[11px] font-bold text-tone-ink">
+              <p className="mt-1.5 inline-block border-2 border-border bg-tone-yellow px-2 py-0.5 font-mono text-[11px] font-bold text-tone-ink tabular-nums">
                 {summaryText}
               </p>
             )}
@@ -284,20 +301,34 @@ export function WidgetBoard({
       {before}
 
       {editing && (
-        <div className="border-2 border-border bg-card p-6 shadow-brutal">
-          <p className="font-heading text-sm uppercase tracking-wide">
-            Tambah widget
-          </p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {addable.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                Semua widget sudah ditampilkan.
-              </p>
-            ) : (
-              addable.map((widget) => (
+        <div className="border-2 border-border bg-card p-4 shadow-brutal">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-mono text-[11px] font-bold tracking-[0.14em] text-muted-foreground uppercase">
+              Tambah widget ke board
+            </p>
+            <span className="font-mono text-[11px] font-semibold text-muted-foreground tabular-nums">
+              {shown.length} / {MAX_WIDGETS} terpasang
+            </span>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {available.map((widget) => {
+              const canAdd = isAddable(widget)
+              if (!canAdd) {
+                return (
+                  <span
+                    className="inline-flex min-h-10 items-center gap-1.5 border-2 border-dashed border-border/40 bg-muted/60 px-3 font-sans text-xs font-semibold text-muted-foreground"
+                    key={widget.type}
+                  >
+                    <Check aria-hidden="true" className="size-3.5 text-success" />
+                    {name(widget)}
+                  </span>
+                )
+              }
+              return (
                 <Button
                   variant="outline"
-                  className="min-h-11"
+                  className="min-h-10 pointer-coarse:min-h-11"
+                  disabled={atLimit}
                   key={widget.type}
                   onClick={() =>
                     setDraft((current) => [
@@ -309,9 +340,15 @@ export function WidgetBoard({
                   <Plus aria-hidden="true" />
                   {name(widget)}
                 </Button>
-              ))
-            )}
+              )
+            })}
           </div>
+          {atLimit && (
+            <p className="mt-2.5 text-xs text-warning">
+              Batas maksimal {MAX_WIDGETS} widget tercapai. Hapus salah satu untuk
+              menambah widget baru.
+            </p>
+          )}
         </div>
       )}
 
@@ -319,62 +356,93 @@ export function WidgetBoard({
         <LoadingState label="Memuat tata letak…" />
       ) : shown.length === 0 ? (
         <div className="border-2 border-dashed border-border bg-card px-6 py-12 text-center">
-          <p className="text-sm text-muted-foreground">
-            Belum ada widget. Tambahkan widget untuk memulai.
+          <h2 className="font-heading text-xl uppercase tracking-tight">
+            Dashboard belum dikonfigurasi
+          </h2>
+          <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted-foreground">
+            {editable
+              ? "Belum ada widget yang disimpan untuk pengguna ini. Pilih widget yang ingin dipantau — grafik metrik, kartu angka, daftar device, atau kesehatan sistem."
+              : "Belum ada widget yang dipasang pada dashboard ini. Hubungi superadmin untuk mengatur tata letak monitoring."}
           </p>
           {!editing && editable && (
-            <Button className="mt-4 min-h-11" onClick={startEdit}>
-              <Pencil aria-hidden="true" />
-              Edit tata letak
+            <Button className="mt-5 min-h-11" onClick={startEdit}>
+              <Plus aria-hidden="true" />
+              Edit tata letak &amp; pilih widget
             </Button>
           )}
+          <div className="mx-auto mt-8 grid max-w-2xl gap-3 text-left sm:grid-cols-3">
+            {[
+              ["Grafik metrik", "Tren multi-device & multi-interface dengan pita outage."],
+              ["Kartu metrik", "Nilai terkini per seri dalam tampilan ringkas."],
+              ["Ringkasan & Health", "Status armada, tabel device, dan kesehatan poller."],
+            ].map(([heading, copy]) => (
+              <div
+                className="border-2 border-border/35 bg-background p-3.5"
+                key={heading}
+              >
+                <p className="text-xs font-bold text-foreground">{heading}</p>
+                <p className="mt-1 text-xs leading-snug text-muted-foreground">
+                  {copy}
+                </p>
+              </div>
+            ))}
+          </div>
         </div>
       ) : (
-        <div className="space-y-6">
-          {shown.map((widget, index) => (
-            <div key={widget.id}>
-              {editing && (
-                <div className="mb-2 flex items-center justify-between gap-2 border-2 border-border bg-tone-yellow px-4 py-2 text-tone-ink">
-                  <span className="font-mono text-xs font-bold uppercase">
-                    {index + 1}. {name(widget)}
-                  </span>
-                  <div className="flex items-center gap-1">
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      aria-label={`Naikkan ${name(widget)}`}
-                      disabled={index === 0}
-                      onClick={() => move(index, -1)}
-                    >
-                      <ArrowUp aria-hidden="true" />
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      aria-label={`Turunkan ${name(widget)}`}
-                      disabled={index === shown.length - 1}
-                      onClick={() => move(index, 1)}
-                    >
-                      <ArrowDown aria-hidden="true" />
-                    </Button>
-                    <Button
-                      variant="destructive"
-                      size="icon"
-                      aria-label={`Hapus ${name(widget)}`}
-                      onClick={() =>
-                        setDraft((current) =>
-                          current.filter((entry) => entry.id !== widget.id)
-                        )
-                      }
-                    >
-                      <Trash2 aria-hidden="true" />
-                    </Button>
+        <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
+          {shown.map((widget, index) => {
+            const spanClass =
+              getWidgetClassName?.(widget, index, shown, editing) ??
+              "xl:col-span-12"
+            return (
+              <div className={cn("min-w-0", spanClass)} key={widget.id}>
+                {editing && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-2 border-b-0 border-border bg-primary px-3.5 py-1.5 text-primary-foreground">
+                    <span className="font-mono text-[10px] font-bold tracking-[0.14em] uppercase tabular-nums">
+                      Urutan {String(index + 1).padStart(2, "0")} /{" "}
+                      {String(shown.length).padStart(2, "0")}
+                    </span>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <Button
+                        variant="outline"
+                        size="icon-sm"
+                        aria-label={`Naikkan ${name(widget)}`}
+                        className="pointer-coarse:size-11"
+                        disabled={index === 0}
+                        onClick={() => move(index, -1)}
+                      >
+                        <ArrowUp aria-hidden="true" />
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="icon-sm"
+                        aria-label={`Turunkan ${name(widget)}`}
+                        className="pointer-coarse:size-11"
+                        disabled={index === shown.length - 1}
+                        onClick={() => move(index, 1)}
+                      >
+                        <ArrowDown aria-hidden="true" />
+                      </Button>
+                      <Button
+                        variant="destructive"
+                        size="icon-sm"
+                        aria-label={`Hapus ${name(widget)}`}
+                        className="pointer-coarse:size-11"
+                        onClick={() =>
+                          setDraft((current) =>
+                            current.filter((entry) => entry.id !== widget.id)
+                          )
+                        }
+                      >
+                        <Trash2 aria-hidden="true" />
+                      </Button>
+                    </div>
                   </div>
-                </div>
-              )}
-              {renderWidget(widget, index, editing, updateWidget)}
-            </div>
-          ))}
+                )}
+                {renderWidget(widget, index, editing, updateWidget)}
+              </div>
+            )
+          })}
         </div>
       )}
     </section>
