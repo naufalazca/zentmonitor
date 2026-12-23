@@ -29,6 +29,7 @@ import {
   formatTooltipTime,
   formatValue,
   formatWithUnit,
+  gapSpans,
 } from "./chart-utils"
 import { type Axis, type Chart, type DownSpan } from "./chart-types"
 
@@ -148,6 +149,22 @@ export function ChartCard({
     startsAt !== undefined && range
       ? { from: range.from, to: startsAt }
       : undefined
+  // Stretches with no sample from any shown series. Outage spans (red) and the
+  // pre-creation stretch (grey "belum ada data") are cut out, so a plain gap is
+  // explicitly "tidak dipoll" — missing collection, not a device error.
+  const gaps = useMemo(() => {
+    if (!hasData) return []
+    const times: number[] = []
+    for (const row of chart.data)
+      if (chart.series.some((series) => Number.isFinite(row[series.key])))
+        times.push(Number(row.timestamp))
+    return gapSpans(times, range, [
+      ...(down ?? []),
+      ...(startsAt !== undefined && range
+        ? [{ from: range.from, to: startsAt }]
+        : []),
+    ])
+  }, [chart, down, hasData, range, startsAt])
 
   const tickValue = (value: number) => {
     if (rateUnit !== "s") return formatValue(value, rateUnit)
@@ -416,6 +433,27 @@ export function ChartCard({
                         />
                       </ReferenceArea>
                     )}
+
+                    {gaps.map((span) => (
+                      <ReferenceArea
+                        fill={newFill}
+                        ifOverflow="hidden"
+                        key={`gap-${span.from}`}
+                        stroke="var(--muted-foreground)"
+                        strokeDasharray="3 4"
+                        strokeOpacity={0.35}
+                        x1={span.from}
+                        x2={span.to}
+                        yAxisId="rate"
+                      >
+                        <Label
+                          fill="var(--muted-foreground)"
+                          fontSize={10}
+                          position="insideTop"
+                          value="tidak dipoll"
+                        />
+                      </ReferenceArea>
+                    ))}
 
                     {down?.map((span) => (
                       <ReferenceArea

@@ -133,6 +133,58 @@ export function makeChart(
   return { data: [...data.values()], series: [...keys.values()] }
 }
 
+// gapSpans finds stretches of the queried window with no sample at all. A gap
+// is NOT an outage: the device answered ICMP but SNMP failed/was skipped, or
+// the poller missed a round. Callers subtract downSpans (the red error band)
+// before drawing these so "tidak ada data" never looks like "perangkat down".
+export function gapSpans(
+  timestamps: number[],
+  range?: DownSpan,
+  excluded: DownSpan[] = []
+): DownSpan[] {
+  const times = [...new Set(timestamps.filter(Number.isFinite))].sort(
+    (a, b) => a - b
+  )
+  if (!times.length) return []
+  const steps = times
+    .slice(1)
+    .map((time, i) => time - times[i])
+    .filter((step) => step > 0)
+    .sort((a, b) => a - b)
+  const gapLimit = Math.max((steps[Math.floor(steps.length / 2)] ?? 0) * 3, 60_000)
+  const spans: DownSpan[] = []
+  for (let i = 1; i < times.length; i++)
+    if (times[i] - times[i - 1] > gapLimit)
+      spans.push({ from: times[i - 1], to: times[i] })
+  if (range) {
+    if (times[0] - range.from > gapLimit)
+      spans.push({ from: range.from, to: times[0] })
+    if (range.to - times[times.length - 1] > gapLimit)
+      spans.push({ from: times[times.length - 1], to: range.to })
+  }
+  let out = range
+    ? spans
+        .map((span) => ({
+          from: Math.max(span.from, range.from),
+          to: Math.min(span.to, range.to),
+        }))
+        .filter((span) => span.to > span.from)
+    : spans
+  for (const cut of excluded) {
+    const next: DownSpan[] = []
+    for (const span of out) {
+      if (cut.to <= span.from || cut.from >= span.to) {
+        next.push(span)
+        continue
+      }
+      if (cut.from > span.from) next.push({ from: span.from, to: cut.from })
+      if (cut.to < span.to) next.push({ from: cut.to, to: span.to })
+    }
+    out = next
+  }
+  return out
+}
+
 // downSpans turns icmp.up=0 samples into spans. Only the state series is used:
 // every other metric simply has no row while the device is down (the poller
 // gates SNMP on a successful ping), so a gap alone cannot prove an outage — a
