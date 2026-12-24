@@ -59,6 +59,21 @@ func (s *DB) GetTarget(ctx context.Context, id string) (Target, error) {
 	return t, err
 }
 
+// TargetNotifyInfo returns only the fields safe to hand to an external
+// webhook: device name, vendor name and circuit id (CID). Empty strings when
+// the target has no vendor/CID. Target config and credential data never leave
+// through here.
+func (s *DB) TargetNotifyInfo(ctx context.Context, id string) (device, vendor, cid string, err error) {
+	err = s.pool.QueryRow(ctx, `
+		SELECT t.name, COALESCE(v.name, ''), COALESCE(t.circuit_id, '')
+		FROM targets t LEFT JOIN vendors v ON v.id = t.vendor_id
+		WHERE t.id = $1`, id).Scan(&device, &vendor, &cid)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", "", "", ErrNotFound
+	}
+	return device, vendor, cid, err
+}
+
 func (s *DB) CreateTarget(ctx context.Context, t Target) (Target, error) {
 	row := s.pool.QueryRow(ctx, `
 		INSERT INTO targets (name, kind, config, interval_seconds, timeout_seconds, enabled, corporate_id, ip_asn, as_name, as_domain, country_code, country, vendor_id, circuit_id)

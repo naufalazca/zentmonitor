@@ -68,6 +68,12 @@ type Config struct {
 	// server may POST to. Supports exact hostnames and "*.suffix" wildcards.
 	// Defaults to the major browser push services when unset.
 	PushAllowedHosts []string
+
+	// NotifyWebhookURL receives a JSON POST when a device goes down. Empty
+	// disables the push. NotifyWebhookSecret rides along as the
+	// X-Zentmonitor-Secret header so n8n can reject foreign callers.
+	NotifyWebhookURL    string
+	NotifyWebhookSecret string
 }
 
 func Load() (Config, error) {
@@ -97,6 +103,8 @@ func Load() (Config, error) {
 		VAPIDPublicKey:         env("VAPID_PUBLIC_KEY", ""),
 		VAPIDPrivateKey:        env("VAPID_PRIVATE_KEY", ""),
 		VAPIDSubject:           env("VAPID_SUBJECT", ""),
+		NotifyWebhookURL:       env("NOTIFY_WEBHOOK_URL", ""),
+		NotifyWebhookSecret:    env("NOTIFY_WEBHOOK_SECRET", ""),
 	}
 	c.PushAllowedHosts = ParsePushAllowedHosts(env("PUSH_ALLOWED_HOSTS", DefaultPushAllowedHosts))
 	prefixes, err := parsePrefixes(env("NETFLOW_LOCAL_PREFIXES", ""))
@@ -128,6 +136,16 @@ func Load() (Config, error) {
 	}
 	if len(c.PushAllowedHosts) == 0 {
 		return c, fmt.Errorf("PUSH_ALLOWED_HOSTS must contain at least one host")
+	}
+	// Device-down webhook: empty URL disables it; when set it must be a real
+	// http(s) endpoint so a typo fails at boot, not on the first outage.
+	c.NotifyWebhookURL = strings.TrimSpace(c.NotifyWebhookURL)
+	c.NotifyWebhookSecret = strings.TrimSpace(c.NotifyWebhookSecret)
+	if c.NotifyWebhookURL != "" {
+		u, err := url.Parse(c.NotifyWebhookURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return c, fmt.Errorf("NOTIFY_WEBHOOK_URL must be a valid http(s) URL")
+		}
 	}
 	return c, nil
 }

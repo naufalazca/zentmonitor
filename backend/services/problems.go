@@ -21,13 +21,15 @@ type ProblemService struct {
 	retention time.Duration
 	// push notifies subscribed browsers when a problem opens; nil disables.
 	push *PushService
+	// webhook POSTs device-down problems to n8n; disabled when URL is unset.
+	webhook *WebhookNotifier
 }
 
 // NewProblemService builds the service. retentionDays <= 0 disables purging
 // entirely, which is the default: an operator reviewing an incident months
 // later must still find it.
-func NewProblemService(db *models.DB, retentionDays int, push *PushService) *ProblemService {
-	s := &ProblemService{db: db, push: push}
+func NewProblemService(db *models.DB, retentionDays int, push *PushService, webhook *WebhookNotifier) *ProblemService {
+	s := &ProblemService{db: db, push: push, webhook: webhook}
 	if retentionDays > 0 {
 		s.retention = time.Duration(retentionDays) * 24 * time.Hour
 	}
@@ -51,6 +53,7 @@ func (s *ProblemService) RecordProblem(ctx context.Context, in models.ProblemInp
 		return false, "", err
 	}
 	s.push.NotifyProblem(ctx, in, targetName, created)
+	s.webhook.NotifyProblem(ctx, in, targetName, created)
 	return created, targetName, nil
 }
 

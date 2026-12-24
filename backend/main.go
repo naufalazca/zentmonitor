@@ -84,7 +84,8 @@ func run() error {
 	if push.Enabled() {
 		slog.Info("web push enabled")
 	}
-	problems := services.NewProblemService(st, cfg.ProblemRetentionDays, push)
+	problems := services.NewProblemService(st, cfg.ProblemRetentionDays, push,
+		services.NewWebhookNotifier(st, cfg.NotifyWebhookURL, cfg.NotifyWebhookSecret))
 
 	// pollerStore routes problem writes through ProblemService so device-down
 	// problems trigger Web Push; everything else delegates to *models.DB.
