@@ -17,13 +17,25 @@ function authHeader(): string | undefined {
   return token ? `Bearer ${token}` : undefined
 }
 
-function clearAuth() {
-  if (typeof window === "undefined") return
+// Returns the pre-clear Authorization header so callers (logout) can await
+// push cleanup before navigation; 401 paths call this with cleanup enabled.
+function clearAuth(disablePush = true): string | undefined {
+  if (typeof window === "undefined") return undefined
+  const authorization = authHeader()
   window.localStorage.removeItem(AUTH_KEY)
   window.localStorage.removeItem(SESSION_KEY)
   window.sessionStorage.removeItem(AUTH_KEY)
   window.sessionStorage.removeItem(SESSION_KEY)
   window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
+  // 401 / session expiry and manual logout must both stop this browser from
+  // receiving the previous account's pushes (shared-browser safety). Lazy
+  // import avoids a static client <-> push module cycle.
+  if (disablePush && authorization) {
+    void import("./push")
+      .then(({ disablePush: disable }) => disable(authorization))
+      .catch(() => {})
+  }
+  return authorization
 }
 
 export class ApiError extends Error {

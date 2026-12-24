@@ -1,5 +1,6 @@
 import type { Role, Session } from "./types"
-import { ApiError, AUTH_KEY, baseUrl, clearAuth, readAuth, SESSION_KEY } from "./client"
+import { ApiError, AUTH_KEY, authHeader, baseUrl, clearAuth, readAuth, SESSION_KEY } from "./client"
+import { disablePush } from "./push"
 
 // "Remember me" stores auth in localStorage; otherwise sessionStorage.
 export function isLoggedIn(): boolean {
@@ -24,6 +25,7 @@ export async function login(
   password: string,
   remember = false
 ): Promise<Session> {
+  const previousAuth = authHeader()
   const response = await fetch(`${baseUrl}/api/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -53,6 +55,10 @@ export async function login(
     role: body.role,
     corporateId: body.corporate_id ?? null,
   }
+  // A browser that reaches the login page without logging out (closed tab,
+  // lost sessionStorage token) may still hold the previous user's push
+  // subscription; drop it before the new account subscribes.
+  await disablePush(previousAuth).catch(() => {})
   if (typeof window !== "undefined") {
     window.localStorage.removeItem(AUTH_KEY)
     window.localStorage.removeItem(SESSION_KEY)
@@ -65,8 +71,13 @@ export async function login(
   return session
 }
 
-export function logout(): void {
-  clearAuth()
+// Drop this browser's push subscription (and server row) before finishing
+// logout so a shared browser stops receiving the previous account's alerts.
+// clearAuth(false) skips its own background cleanup because this call awaits it.
+export async function logout(): Promise<void> {
+  const authorization = authHeader()
+  clearAuth(false)
+  await disablePush(authorization).catch(() => {})
 }
 
 export type { Role }

@@ -46,6 +46,8 @@ type Server struct {
 	// through the authenticated /api/settings/logo route.
 	CompanyName     string
 	CompanyLogoPath string
+	// Production disables dev-only permissive CORS (wildcard origin).
+	Production bool
 }
 
 func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
@@ -60,7 +62,9 @@ func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 	// Inside Recoverer: it records panics and 5xx before Recoverer turns them
 	// into the usual 500 response.
 	r.Use(problemRecorder(s.Problems))
-	r.Use(corsDev)
+	if !s.Production {
+		r.Use(corsDev)
+	}
 	if hm == nil {
 		hm = NewHTTPMetrics()
 	}

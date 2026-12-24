@@ -80,7 +80,7 @@ func run() error {
 		}
 	}
 
-	push := services.NewPushService(st, cfg.VAPIDPublicKey, cfg.VAPIDPrivateKey, cfg.VAPIDSubject)
+	push := services.NewPushService(st, cfg.VAPIDPublicKey, cfg.VAPIDPrivateKey, cfg.VAPIDSubject, cfg.PushAllowedHosts)
 	if push.Enabled() {
 		slog.Info("web push enabled")
 	}
@@ -146,6 +146,7 @@ func run() error {
 			HTTP:            hm,
 			CompanyName:     cfg.CompanyName,
 			CompanyLogoPath: cfg.CompanyLogoPath,
+			Production:      cfg.IsProduction(),
 		}, cfg.WebDir, hm),
 		ReadHeaderTimeout: 5 * time.Second,
 	}

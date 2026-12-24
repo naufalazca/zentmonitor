@@ -1,67 +1,50 @@
 "use client"
 
-import { Bell, BellOff, Send } from "lucide-react"
+import { Bell, Send } from "lucide-react"
 import { useCallback, useEffect, useState } from "react"
 
 import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
-import {
-  currentPushSubscription,
-  disablePush,
-  enablePush,
-  fetchPushConfig,
-  pushSupported,
-  sendTestPush,
-} from "@/lib/api"
+import { autoSubscribePush, sendTestPush, type PushPermission } from "@/lib/api"
 
-// PushCard lets a manager/superadmin opt this browser into device-down push
-// notifications. Permission prompt must come from a click, so nothing here
-// auto-subscribes on mount.
+// PushCard shows automatic push-notification status. Subscribing happens on
+// its own (see PushAlert); the button only exists for the browser permission
+// prompt, which must come from a click.
 export function PushCard() {
-  const [supported, setSupported] = useState(false)
-  const [configured, setConfigured] = useState(false)
-  const [subscribed, setSubscribed] = useState(false)
+  const [status, setStatus] = useState<PushPermission | "loading" | "error">("loading")
   const [busy, setBusy] = useState(false)
   const [testing, setTesting] = useState(false)
   const [message, setMessage] = useState("")
   const [error, setError] = useState("")
 
-  const refresh = useCallback(async () => {
-    const ok = pushSupported()
-    setSupported(ok)
-    if (!ok) return
+  const refresh = useCallback(async (prompt = false) => {
+    setBusy(true)
+    setError("")
     try {
-      const config = await fetchPushConfig()
-      setConfigured(config.enabled)
-      setSubscribed(!!(await currentPushSubscription()))
+      setStatus(await autoSubscribePush(prompt))
     } catch (caught) {
+      setStatus("error")
       setError(caught instanceof Error ? caught.message : "Request failed")
+    } finally {
+      setBusy(false)
     }
   }, [])
 
   useEffect(() => {
     const timer = window.setTimeout(() => void refresh(), 0)
-    return () => window.clearTimeout(timer)
-  }, [refresh])
-
-  const toggle = async () => {
-    setBusy(true)
-    setError("")
-    setMessage("")
-    try {
-      if (subscribed) {
-        await disablePush()
-        setSubscribed(false)
-      } else {
-        await enablePush()
-        setSubscribed(true)
-      }
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Gagal mengubah notifikasi")
-    } finally {
-      setBusy(false)
+    // Browser permission can change in site settings while the page is open;
+    // re-read it whenever the tab comes back to the foreground.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void refresh()
     }
-  }
+    document.addEventListener("visibilitychange", onVisible)
+    window.addEventListener("focus", onVisible)
+    return () => {
+      window.clearTimeout(timer)
+      document.removeEventListener("visibilitychange", onVisible)
+      window.removeEventListener("focus", onVisible)
+    }
+  }, [refresh])
 
   const test = async () => {
     setTesting(true)
@@ -83,28 +66,36 @@ export function PushCard() {
         <div>
           <p className="font-semibold">Notifikasi perangkat down</p>
           <p className="text-xs text-muted-foreground">
-            {!supported
-              ? "Browser ini tidak mendukung notifikasi push."
-              : !configured
-                ? "Push belum dikonfigurasi di server (VAPID)."
-                : subscribed
-                  ? "Aktif di browser ini. Kamu akan menerima notifikasi saat perangkat down."
-                  : "Nonaktif. Aktifkan untuk menerima notifikasi saat perangkat down."}
+            {status === "loading"
+              ? "Memeriksa izin notifikasi…"
+              : status === "unsupported"
+                ? "Browser ini tidak mendukung notifikasi push."
+                : status === "unconfigured"
+                  ? "Push belum dikonfigurasi di server (VAPID)."
+                  : status === "granted"
+                    ? "Aktif otomatis di browser ini. Kamu akan menerima notifikasi saat perangkat down."
+                    : status === "denied"
+                      ? "Izin notifikasi diblokir browser. Izinkan notifikasi untuk situs ini di pengaturan browser."
+                      : status === "error"
+                        ? "Gagal memeriksa status notifikasi. Coba lagi."
+                        : "Menunggu izin browser. Klik di mana saja untuk menampilkan permintaan izin."}
           </p>
         </div>
-        {supported && configured ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {subscribed ? (
-              <Button disabled={testing} variant="outline" onClick={() => void test()}>
-                <Send className="size-4" />
-                {testing ? "Mengirim…" : "Kirim tes"}
-              </Button>
-            ) : null}
-            <Button disabled={busy} variant={subscribed ? "outline" : "default"} onClick={() => void toggle()}>
-              {subscribed ? <BellOff className="size-4" /> : <Bell className="size-4" />}
-              {busy ? "Memproses…" : subscribed ? "Matikan notifikasi" : "Aktifkan notifikasi"}
-            </Button>
-          </div>
+        {status === "granted" ? (
+          <Button disabled={testing} variant="outline" onClick={() => void test()}>
+            <Send className="size-4" />
+            {testing ? "Mengirim…" : "Kirim tes"}
+          </Button>
+        ) : status === "default" ? (
+          <Button disabled={busy} onClick={() => void refresh(true)}>
+            <Bell className="size-4" />
+            Izinkan notifikasi
+          </Button>
+        ) : status === "error" ? (
+          <Button disabled={busy} onClick={() => void refresh()}>
+            <Bell className="size-4" />
+            Coba lagi
+          </Button>
         ) : null}
       </div>
       {message ? <p className="mt-3 text-sm text-green-600 dark:text-green-400">{message}</p> : null}

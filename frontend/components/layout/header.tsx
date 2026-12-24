@@ -91,8 +91,7 @@ export function Header() {
             size="icon"
             variant="ghost"
             onClick={() => {
-              logout()
-              router.replace("/login")
+              void logout().finally(() => router.replace("/login"))
             }}
           >
             <LogOut aria-hidden="true" />

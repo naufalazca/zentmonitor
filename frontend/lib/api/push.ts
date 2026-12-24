@@ -1,9 +1,16 @@
-import { get, send } from "./client"
+import { authHeader, baseUrl, get, send } from "./client"
 
 export type PushConfig = {
   enabled: boolean
   public_key: string
 }
+
+export type PushPermission =
+  | "unsupported"
+  | "unconfigured"
+  | "default"
+  | "granted"
+  | "denied"
 
 export function fetchPushConfig(): Promise<PushConfig> {
   return get<PushConfig>("/api/push/key")
@@ -43,29 +50,42 @@ export function pushSupported(): boolean {
   )
 }
 
-// currentPushSubscription returns the active browser subscription, if any.
-export async function currentPushSubscription(): Promise<PushSubscription | null> {
-  if (!pushSupported()) return null
-  const registration = await navigator.serviceWorker.getRegistration("/")
-  if (!registration) return null
-  return registration.pushManager.getSubscription()
+const SW_READY_TIMEOUT_MS = 15000
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(
+      () => reject(new Error("Service worker tidak aktif. Muat ulang halaman lalu coba lagi.")),
+      ms
+    )
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer)
+        resolve(value)
+      },
+      (error) => {
+        window.clearTimeout(timer)
+        reject(error)
+      }
+    )
+  })
 }
 
-// enablePush asks permission, subscribes the browser and stores the endpoint
-// on the server for the logged-in user.
-export async function enablePush(): Promise<void> {
-  const config = await fetchPushConfig()
-  if (!config.enabled || !config.public_key) {
-    throw new Error("Notifikasi push belum dikonfigurasi di server")
-  }
-  const permission = await Notification.requestPermission()
-  if (permission !== "granted") {
-    throw new Error("Izin notifikasi ditolak browser")
-  }
-  await navigator.serviceWorker.register("/sw.js", { scope: "/" })
-  // register() resolves while the worker is still installing; pushManager only
-  // works once a worker is active for this page.
-  const registration = await navigator.serviceWorker.ready
+// swUrl includes the API base so the worker can resolve cross-origin assets
+// (logo icon); the query also busts the worker script cache on rebuild base.
+function swUrl(): string {
+  return `/sw.js?api=${encodeURIComponent(baseUrl)}`
+}
+
+async function subscribeWith(config: PushConfig): Promise<void> {
+  await navigator.serviceWorker.register(swUrl(), { scope: "/" })
+  // register() resolves while worker still installing; pushManager only
+  // works once worker active for this page. Time out so a broken worker never
+  // leaves the shared inflight promise pending forever.
+  const registration = await withTimeout(
+    navigator.serviceWorker.ready,
+    SW_READY_TIMEOUT_MS
+  )
   const applicationServerKey = urlBase64ToUint8Array(config.public_key)
   let existing = await registration.pushManager.getSubscription()
   // After a VAPID key rotation the old subscription is bound to the old key;
@@ -87,18 +107,84 @@ export async function enablePush(): Promise<void> {
   })
 }
 
-// disablePush unsubscribes the browser and removes the stored endpoint.
-export async function disablePush(): Promise<void> {
-  const subscription = await currentPushSubscription()
+// disablePush unsubscribes the browser and removes the stored endpoint for the
+// current user (called on logout so a shared browser stops receiving pushes
+// for the previous account). authorization is captured before logout clears
+// the token; keepalive lets the DELETE finish during navigation to /login.
+export async function disablePush(authorization?: string): Promise<void> {
+  if (!pushSupported()) return
+  const auth = authorization ?? authHeader()
+  const registration = await navigator.serviceWorker.getRegistration("/")
+  const subscription = await registration?.pushManager.getSubscription()
   if (!subscription) return
   const endpoint = subscription.endpoint
-  // Delete server-side first so a failed request keeps the local subscription
-  // (and the toggle) consistent with the server row.
-  await send("DELETE", "/api/push/subscriptions", { endpoint })
-  await subscription.unsubscribe()
+  const headers: Record<string, string> = { "Content-Type": "application/json" }
+  if (auth) headers["Authorization"] = auth
+  // Stop local delivery first, then delete the server row. If the DELETE fails
+  // (tab closes, 401, network), the stale row is pruned on the next 404/410.
+  try {
+    await subscription.unsubscribe()
+  } catch {
+    // keep going; server cleanup below still runs
+  }
+  if (auth) {
+    try {
+      await fetch(`${baseUrl}/api/push/subscriptions`, {
+        method: "DELETE",
+        headers,
+        body: JSON.stringify({ endpoint }),
+        keepalive: true,
+      })
+    } catch {
+      // best effort; server row is pruned on the next 404/410
+    }
+  }
 }
 
-// sendTestPush asks the server to push a test notification to this browser.
+let inflight: Promise<PushPermission> | null = null
+let inflightPrompt = false
+
+async function doAutoSubscribe(prompt: boolean): Promise<PushPermission> {
+  if (!pushSupported()) return "unsupported"
+  let permission = Notification.permission
+  // Ask for permission before any await so the prompt runs inside the caller's
+  // user gesture; awaiting fetch config first can expire transient activation.
+  if (prompt && permission === "default") {
+    permission = await Notification.requestPermission()
+  }
+  if (permission === "default") {
+    const config = await fetchPushConfig()
+    if (!config.enabled || !config.public_key) return "unconfigured"
+    return "default"
+  }
+  if (permission !== "granted") return "denied"
+  const config = await fetchPushConfig()
+  if (!config.enabled || !config.public_key) return "unconfigured"
+  await subscribeWith(config)
+  return "granted"
+}
+
+// autoSubscribePush keeps this browser subscribed with no enable/disable
+// toggle: it re-registers whenever permission is already granted and only
+// requests permission when prompt is true (from a user gesture).
+export async function autoSubscribePush(prompt = false): Promise<PushPermission> {
+  if (inflight) {
+    const wasPrompt = inflightPrompt
+    const result = await inflight
+    if (!prompt || result !== "default" || wasPrompt) return result
+    // Retry once non-prompt call finished; re-enter so concurrent callers
+    // share the new prompt request instead each calling requestPermission.
+    return autoSubscribePush(prompt)
+  }
+  inflightPrompt = prompt
+  inflight = doAutoSubscribe(prompt).finally(() => {
+    inflight = null
+    inflightPrompt = false
+  })
+  return inflight
+}
+
+// sendTestPush asks server push test notification browser.
 export async function sendTestPush(): Promise<void> {
   await send("POST", "/api/push/test")
 }

@@ -129,6 +129,9 @@ services:
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
+      # Allowlist host push service yang boleh di-POST server (pisah koma;
+      # "*.suffix" = semua subdomain). Wajib HTTPS, redirect ditolak.
+      PUSH_ALLOWED_HOSTS: ${PUSH_ALLOWED_HOSTS:-fcm.googleapis.com,updates.push.services.mozilla.com,web.push.apple.com,*.notify.windows.com}
     ports:
       # Origin-only: nginx on this host proxies 127.0.0.1:8080. Publishing on
       # 0.0.0.0 let anyone skip Cloudflare (no WAF, no TLS, no rate limit) by

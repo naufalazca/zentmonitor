@@ -64,6 +64,10 @@ type Config struct {
 	VAPIDPublicKey  string
 	VAPIDPrivateKey string
 	VAPIDSubject    string
+	// PushAllowedHosts is the allowlist of push-service endpoint hosts the
+	// server may POST to. Supports exact hostnames and "*.suffix" wildcards.
+	// Defaults to the major browser push services when unset.
+	PushAllowedHosts []string
 }
 
 func Load() (Config, error) {
@@ -94,6 +98,7 @@ func Load() (Config, error) {
 		VAPIDPrivateKey:        env("VAPID_PRIVATE_KEY", ""),
 		VAPIDSubject:           env("VAPID_SUBJECT", ""),
 	}
+	c.PushAllowedHosts = ParsePushAllowedHosts(env("PUSH_ALLOWED_HOSTS", DefaultPushAllowedHosts))
 	prefixes, err := parsePrefixes(env("NETFLOW_LOCAL_PREFIXES", ""))
 	if err != nil {
 		return c, err
@@ -121,7 +126,25 @@ func Load() (Config, error) {
 	if (c.VAPIDPublicKey == "") != (c.VAPIDPrivateKey == "") {
 		return c, fmt.Errorf("VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY must be set together")
 	}
+	if len(c.PushAllowedHosts) == 0 {
+		return c, fmt.Errorf("PUSH_ALLOWED_HOSTS must contain at least one host")
+	}
 	return c, nil
+}
+
+const DefaultPushAllowedHosts = "fcm.googleapis.com,updates.push.services.mozilla.com,web.push.apple.com,*.notify.windows.com"
+
+// ParsePushAllowedHosts parses a comma-separated hostname allowlist.
+// Hostnames are lowercased; a leading "*." matches any subdomain.
+func ParsePushAllowedHosts(csv string) []string {
+	var out []string
+	for _, h := range strings.Split(csv, ",") {
+		h = strings.ToLower(strings.TrimSpace(h))
+		if h != "" {
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 // IsProduction reports whether the server runs in a production environment.

@@ -3,6 +3,7 @@ package controllers
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -146,9 +147,17 @@ func writeServiceError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusNotFound, "not found")
 	case errors.Is(err, models.ErrInvalidTargetID):
 		writeError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, models.ErrPushEndpointOwned):
+		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, models.ErrPushSubscriptionLimit):
+		writeError(w, http.StatusConflict, err.Error())
+	case errors.Is(err, services.ErrPushRateLimited):
+		writeError(w, http.StatusTooManyRequests, err.Error())
 	case errors.As(err, &ve):
 		writeError(w, http.StatusBadRequest, ve.Error())
 	default:
-		writeError(w, http.StatusInternalServerError, err.Error())
+		// Internal errors (DB, network, upstream) must not leak details to clients.
+		slog.Error("request failed", "err", err)
+		writeError(w, http.StatusInternalServerError, "terjadi kesalahan pada server")
 	}
 }
