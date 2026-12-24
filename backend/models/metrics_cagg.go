@@ -311,7 +311,7 @@ func buildCaggStatsQueryOn(table string, f MetricFilter) (string, []any, error) 
 				AND metric NOT IN ('ifInErrors','ifOutErrors')
 			GROUP BY metric, series_id
 			UNION ALL
-			SELECT metric, series_id,
+			SELECT metric, %[4]s AS series_id,
 				min(value) AS mn, max(value) AS mx,
 				sum(value) AS sm, count(*)::float8 AS n
 			FROM metrics

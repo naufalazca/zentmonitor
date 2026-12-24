@@ -127,6 +127,8 @@ func TestCaggStatsSplitsCountersFromCagg(t *testing.T) {
 		t.Fatalf("cagg stats must roll up n/sum_v/min_v/max_v over every sample:\n%s", q)
 	} else if strings.Contains(q, "last_v") {
 		t.Fatalf("cagg stats must not describe the drawn line:\n%s", q)
+	} else if !strings.Contains(q, "labels ? 'ifIndex'") {
+		t.Fatalf("raw tail must derive series_id; metrics has no series_id column:\n%s", q)
 	}
 	if q, _, err := buildStatsQuery(*counters); err != nil {
 		t.Fatal(err)
