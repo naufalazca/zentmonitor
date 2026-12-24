@@ -15,6 +15,7 @@ export const viewport: Viewport = {
 
 export const metadata: Metadata = {
   title: "Zentmonitor",
+  manifest: "/manifest.webmanifest",
   // Tab icon reuses the uploaded company logo (served unauthenticated).
   // No logo uploaded -> 404 -> browser shows no icon rather than branding.
   icons: { icon: companyLogoUrl() },

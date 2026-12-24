@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 
 import { AuthGuard } from "@/components/layout/auth-guard"
 import { PageHeader, PageLayout } from "@/components/layout/page-layout"
+import { PushCard } from "@/components/features/settings/push-card"
 import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { LoadingText } from "@/components/ui/spinner"
@@ -24,6 +25,8 @@ function SettingsContent() {
   const [error, setError] = useState("")
   const session = useSession()
   const isSuperadmin = session?.role === "superadmin"
+  const canReceivePush =
+    session?.role === "superadmin" || session?.role === "manager"
   const fileInput = useRef<HTMLInputElement>(null)
 
   const load = useCallback(async () => {
@@ -120,6 +123,12 @@ function SettingsContent() {
           </div>
         ) : null}
       </div>
+
+      {canReceivePush ? (
+        <div className="mt-6">
+          <PushCard />
+        </div>
+      ) : null}
     </PageLayout>
   )
 }

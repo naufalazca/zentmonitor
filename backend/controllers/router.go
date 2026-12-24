@@ -28,6 +28,7 @@ type Server struct {
 	Auth        *services.AuthService
 	Users       *services.UserService
 	Problems    *services.ProblemService
+	Push        *services.PushService
 	Flows       *services.FlowService
 	// Storage holds incident action photos; nil or unconfigured degrades to
 	// photo endpoints returning a validation error instead of a panic.
@@ -153,6 +154,16 @@ func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 				r.Route("/problems", func(r chi.Router) {
 					r.Use(RequireRole(models.RoleSuperadmin, models.RoleManager))
 					r.Get("/", s.listProblems)
+				})
+
+				// Web Push subscriptions for device-down notifications, same
+				// manager/superadmin audience as the problem log.
+				r.Route("/push", func(r chi.Router) {
+					r.Use(RequireRole(models.RoleSuperadmin, models.RoleManager))
+					r.Get("/key", s.pushKey)
+					r.Post("/subscriptions", s.subscribePush)
+					r.Delete("/subscriptions", s.unsubscribePush)
+					r.Post("/test", s.testPush)
 				})
 
 				r.Route("/settings", func(r chi.Router) {

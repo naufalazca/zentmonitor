@@ -1,4 +1,5 @@
 import { Header } from "@/components/layout/header"
+import { PushAlert } from "@/components/layout/push-alert"
 import { Sidebar } from "@/components/layout/sidebar"
 import { cn } from "@/lib/utils"
 
@@ -8,6 +9,7 @@ import { cn } from "@/lib/utils"
 export function PageLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-svh">
+      <PushAlert />
       <Header />
       <div className="flex">
         <Sidebar />

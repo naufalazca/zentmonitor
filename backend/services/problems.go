@@ -19,24 +19,39 @@ type ProblemService struct {
 	// retention is how long a resolved row is kept before it is purged.
 	// Zero means never: keeping the history is the point of the log.
 	retention time.Duration
+	// push notifies subscribed browsers when a problem opens; nil disables.
+	push *PushService
 }
 
 // NewProblemService builds the service. retentionDays <= 0 disables purging
 // entirely, which is the default: an operator reviewing an incident months
 // later must still find it.
-func NewProblemService(db *models.DB, retentionDays int) *ProblemService {
-	s := &ProblemService{db: db}
+func NewProblemService(db *models.DB, retentionDays int, push *PushService) *ProblemService {
+	s := &ProblemService{db: db, push: push}
 	if retentionDays > 0 {
 		s.retention = time.Duration(retentionDays) * 24 * time.Hour
 	}
 	return s
 }
 
-// Record writes a problem. Callers that cannot surface the error (poller,
-// middleware) log and continue; the problem log must never break the request or
-// poll that produced it.
+// Record writes a problem. Callers that cannot surface the error (middleware)
+// log and continue; the problem log must never break the request or poll that
+// produced it. A newly opened row also sends a Web Push notification.
 func (s *ProblemService) Record(ctx context.Context, in models.ProblemInput) error {
-	return s.db.RecordProblem(ctx, in)
+	_, _, err := s.RecordProblem(ctx, in)
+	return err
+}
+
+// RecordProblem is Record plus the created/name result. It matches
+// poller.ProblemRecorder, so the poller can write through the service and
+// trigger pushes for device-down alarms.
+func (s *ProblemService) RecordProblem(ctx context.Context, in models.ProblemInput) (bool, string, error) {
+	created, targetName, err := s.db.RecordProblem(ctx, in)
+	if err != nil {
+		return false, "", err
+	}
+	s.push.NotifyProblem(ctx, in, targetName, created)
+	return created, targetName, nil
 }
 
 func (s *ProblemService) ResolveTarget(ctx context.Context, targetID string) error {

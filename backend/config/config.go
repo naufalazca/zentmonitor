@@ -57,6 +57,13 @@ type Config struct {
 	R2Bucket          string
 	R2AccessKeyID     string
 	R2SecretAccessKey string
+
+	// Web Push (VAPID). All optional: unset keys disable notifications.
+	// VAPIDPublicKey/VAPIDPrivateKey must be set together; VAPIDSubject is the
+	// contact URI (https://... or mailto:...), defaulting to an https URL.
+	VAPIDPublicKey  string
+	VAPIDPrivateKey string
+	VAPIDSubject    string
 }
 
 func Load() (Config, error) {
@@ -83,6 +90,9 @@ func Load() (Config, error) {
 		R2Bucket:               env("R2_BUCKET", ""),
 		R2AccessKeyID:          env("R2_ACCESS_KEY_ID", ""),
 		R2SecretAccessKey:      env("R2_SECRET_ACCESS_KEY", ""),
+		VAPIDPublicKey:         env("VAPID_PUBLIC_KEY", ""),
+		VAPIDPrivateKey:        env("VAPID_PRIVATE_KEY", ""),
+		VAPIDSubject:           env("VAPID_SUBJECT", ""),
 	}
 	prefixes, err := parsePrefixes(env("NETFLOW_LOCAL_PREFIXES", ""))
 	if err != nil {
@@ -104,6 +114,12 @@ func Load() (Config, error) {
 	}
 	if r2Set != 0 && r2Set != 4 {
 		return c, fmt.Errorf("R2_ACCOUNT_ID, R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY must be set together")
+	}
+	// Partial VAPID config fails only at first push; reject it at startup.
+	c.VAPIDPublicKey = strings.TrimSpace(c.VAPIDPublicKey)
+	c.VAPIDPrivateKey = strings.TrimSpace(c.VAPIDPrivateKey)
+	if (c.VAPIDPublicKey == "") != (c.VAPIDPrivateKey == "") {
+		return c, fmt.Errorf("VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY must be set together")
 	}
 	return c, nil
 }

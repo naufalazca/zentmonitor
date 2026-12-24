@@ -66,8 +66,10 @@ const problemCols = `p.id, p.source, p.kind, p.severity, p.fingerprint,
 // RecordProblem inserts or bumps the open row for a fingerprint. The partial
 // index on (fingerprint) WHERE resolved_at IS NULL is the conflict target; a
 // resolved row does not block a fresh insert for the next disturbance.
-func (s *DB) RecordProblem(ctx context.Context, in ProblemInput) error {
-	_, err := s.pool.Exec(ctx, `
+// created is true only for a fresh open row (occurrences back at 1), which is
+// the one moment a push notification should fire.
+func (s *DB) RecordProblem(ctx context.Context, in ProblemInput) (created bool, targetName string, err error) {
+	err = s.pool.QueryRow(ctx, `
 		INSERT INTO problems (source, kind, severity, fingerprint, target_id, target_name, message, detail)
 		VALUES ($1, $2, $3, $4, $5,
 		        COALESCE((SELECT name FROM targets WHERE id = $5::uuid), ''), $6, $7)
@@ -77,9 +79,11 @@ func (s *DB) RecordProblem(ctx context.Context, in ProblemInput) error {
 		              message     = EXCLUDED.message,
 		              detail      = EXCLUDED.detail,
 		              severity    = EXCLUDED.severity,
-		              target_name = COALESCE(NULLIF(EXCLUDED.target_name, ''), problems.target_name)`,
-		in.Source, in.Kind, in.Severity, in.Fingerprint, in.TargetID, in.Message, in.Detail)
-	return err
+		              target_name = COALESCE(NULLIF(EXCLUDED.target_name, ''), problems.target_name)
+		RETURNING occurrences = 1, COALESCE(target_name, '')`,
+		in.Source, in.Kind, in.Severity, in.Fingerprint, in.TargetID, in.Message, in.Detail).
+		Scan(&created, &targetName)
+	return created, targetName, err
 }
 
 // ResolveTargetProblems closes every open poller problem of one target. It is

@@ -125,6 +125,10 @@ services:
       R2_BUCKET: ${R2_BUCKET:-}
       R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
       R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      # Web Push notifikasi perangkat down. Kosong = nonaktif.
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-}
     ports:
       # Origin-only: nginx on this host proxies 127.0.0.1:8080. Publishing on
       # 0.0.0.0 let anyone skip Cloudflare (no WAF, no TLS, no rate limit) by

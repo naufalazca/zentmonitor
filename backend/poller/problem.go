@@ -12,7 +12,7 @@ import (
 // ProblemRecorder is the slice of the problem log the poller writes to. It is
 // optional: a nil recorder (tests, tooling) turns every call into a no-op.
 type ProblemRecorder interface {
-	RecordProblem(ctx context.Context, in models.ProblemInput) error
+	RecordProblem(ctx context.Context, in models.ProblemInput) (bool, string, error)
 	ResolveTargetProblems(ctx context.Context, targetID string) error
 }
 
@@ -65,7 +65,7 @@ func (r *problemReporter) report(ctx context.Context, kind, severity, message, d
 	// the write must still land.
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	err := r.rec.RecordProblem(wctx, models.ProblemInput{
+	_, _, err := r.rec.RecordProblem(wctx, models.ProblemInput{
 		Source:      "poller",
 		Kind:        kind,
 		Severity:    severity,

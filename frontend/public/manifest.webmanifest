@@ -1,0 +1,9 @@
+{
+  "name": "Zentmonitor",
+  "short_name": "Zentmonitor",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#171614",
+  "theme_color": "#171614"
+}

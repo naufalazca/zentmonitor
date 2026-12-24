@@ -73,6 +73,8 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
   const canManageUsers = session?.role === "superadmin"
   const canManageIncidents =
     session?.role === "superadmin" || session?.role === "manager"
+  // Manager needs Pengaturan too: push opt-in lives there.
+  const canSeeSettings = canManageUsers || canManageIncidents
 
   return (
     <nav aria-label="Navigasi utama" className="flex h-full flex-col p-6">
@@ -238,7 +240,7 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
       </div>
 
       <div className="mt-auto border-t-2 border-border pt-4">
-        {canManageUsers ? (
+        {canSeeSettings ? (
           <Link
             aria-current={pathname === "/settings" ? "page" : undefined}
             className={itemBase}

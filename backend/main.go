@@ -80,7 +80,15 @@ func run() error {
 		}
 	}
 
-	p := poller.New(st, cfg.PollerWorkers)
+	push := services.NewPushService(st, cfg.VAPIDPublicKey, cfg.VAPIDPrivateKey, cfg.VAPIDSubject)
+	if push.Enabled() {
+		slog.Info("web push enabled")
+	}
+	problems := services.NewProblemService(st, cfg.ProblemRetentionDays, push)
+
+	// pollerStore routes problem writes through ProblemService so device-down
+	// problems trigger Web Push; everything else delegates to *models.DB.
+	p := poller.New(pollerStore{DB: st, problems: problems}, cfg.PollerWorkers)
 	pollerDone := make(chan struct{})
 	go func() {
 		defer close(pollerDone)
@@ -112,7 +120,6 @@ func run() error {
 		close(netflowDone)
 	}
 
-	problems := services.NewProblemService(st, cfg.ProblemRetentionDays)
 	// Hourly, not daily: an idle app problem should turn "Pulih" within an hour
 	// of its 24h idle mark, not up to a day later.
 	go problems.StartRetention(ctx, time.Hour)
@@ -131,6 +138,7 @@ func run() error {
 			Auth:            services.NewAuthService(st, jwtSecret),
 			Users:           users,
 			Problems:        problems,
+			Push:            push,
 			Flows:           services.NewFlowService(st),
 			Storage:         services.NewR2Storage(cfg.R2AccountID, cfg.R2Bucket, cfg.R2AccessKeyID, cfg.R2SecretAccessKey),
 			DBHealth:        st.Health,
@@ -162,6 +170,22 @@ func run() error {
 	<-pollerDone
 	<-netflowDone
 	return nil
+}
+
+// pollerStore embeds *models.DB and overrides problem writes so device-down
+// problems go through ProblemService (and trigger Web Push). Recovery stays a
+// plain DB update.
+type pollerStore struct {
+	*models.DB
+	problems *services.ProblemService
+}
+
+func (s pollerStore) RecordProblem(ctx context.Context, in models.ProblemInput) (bool, string, error) {
+	return s.problems.RecordProblem(ctx, in)
+}
+
+func (s pollerStore) ResolveTargetProblems(ctx context.Context, targetID string) error {
+	return s.problems.ResolveTarget(ctx, targetID)
 }
 
 // jwtSecret prefers the configured secret and otherwise generates a random one

@@ -16,9 +16,9 @@ type problemStore struct {
 	resolved []string
 }
 
-func (f *problemStore) RecordProblem(_ context.Context, in models.ProblemInput) error {
+func (f *problemStore) RecordProblem(_ context.Context, in models.ProblemInput) (bool, string, error) {
 	f.recorded = append(f.recorded, in)
-	return nil
+	return true, "", nil
 }
 
 func (f *problemStore) ResolveTargetProblems(_ context.Context, targetID string) error {
