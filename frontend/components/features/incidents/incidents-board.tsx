@@ -3,6 +3,7 @@
 import { RefreshCw, Search, ShieldCheck, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
+import { IncidentDateRangePicker } from "@/components/features/incidents/incident-date-range-picker"
 import { IncidentDrawer } from "@/components/features/incidents/incident-drawer"
 import { IncidentKpiStrip } from "@/components/features/incidents/incident-kpi-strip"
 import { IncidentLedgerRow } from "@/components/features/incidents/incident-ledger-row"
@@ -189,10 +190,15 @@ export function IncidentsBoard() {
     setEditing(null)
   }
 
-  const applyPreset = (daysAgo: number) => {
+  const applyRange = (nextStart: string, nextEnd: string) => {
+    if (nextStart === startDate && nextEnd === endDate) return
     setLoading(true)
-    setStartDate(offsetLocalDate(daysAgo))
-    setEndDate(todayLocalInput())
+    setStartDate(nextStart)
+    setEndDate(nextEnd)
+  }
+
+  const applyPreset = (daysAgo: number) => {
+    applyRange(offsetLocalDate(daysAgo), todayLocalInput())
   }
 
   const groups = useMemo(() => groupIncidents(rows), [rows])
@@ -296,28 +302,13 @@ export function IncidentsBoard() {
                 )
               })}
             </div>
-            <Input
-              aria-label="Tanggal awal"
-              className="h-9 w-[144px]"
-              max={endDate}
-              type="date"
-              value={startDate}
-              onChange={(event) => {
-                setLoading(true)
-                setStartDate(event.target.value)
-              }}
-            />
-            <Input
-              aria-label="Tanggal akhir"
-              className="h-9 w-[144px]"
-              min={startDate}
-              max={todayLocalInput()}
-              type="date"
-              value={endDate}
-              onChange={(event) => {
-                setLoading(true)
-                setEndDate(event.target.value)
-              }}
+            <IncidentDateRangePicker
+              disabled={loading}
+              endDate={endDate}
+              startDate={startDate}
+              onChange={({ startDate: nextStart, endDate: nextEnd }) =>
+                applyRange(nextStart, nextEnd)
+              }
             />
             <Button
               variant="outline"

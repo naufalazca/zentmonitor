@@ -3,23 +3,63 @@ export type DatePreset = "today" | "7d" | "30d" | "custom"
 export type IncidentStatusFilter = "all" | "ongoing" | "no-rfo" | "recovered"
 
 const LOOKBACK_DAYS = 14
-const MAX_REQUEST_DAYS = 31
+export const MAX_REQUEST_DAYS = 31
+
+function toLocalYmd(date: Date): string {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, "0")
+  const day = String(date.getDate()).padStart(2, "0")
+  return `${year}-${month}-${day}`
+}
+
+export function parseLocalDate(date: string): Date {
+  const [year, month, day] = date.split("-").map(Number)
+  return new Date(year, month - 1, day)
+}
 
 export function todayLocalInput(): string {
-  const now = new Date()
-  const offset = now.getTimezoneOffset() * 60000
-  return new Date(now.getTime() - offset).toISOString().slice(0, 10)
+  return toLocalYmd(new Date())
 }
 
 export function offsetLocalDate(daysAgo: number): string {
   const now = new Date()
-  const target = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate() - daysAgo
+  return toLocalYmd(
+    new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysAgo)
   )
-  const offset = target.getTimezoneOffset() * 60000
-  return new Date(target.getTime() - offset).toISOString().slice(0, 10)
+}
+
+export function rangeDayCount(startDate: string, endDate: string): number {
+  const [y1, m1, d1] = startDate.split("-").map(Number)
+  const [y2, m2, d2] = endDate.split("-").map(Number)
+  return (
+    Math.round(
+      (Date.UTC(y2, m2 - 1, d2) - Date.UTC(y1, m1 - 1, d1)) / 86_400_000
+    ) + 1
+  )
+}
+
+export function formatDateShort(date: string, withYear = true): string {
+  return parseLocalDate(date).toLocaleDateString("id-ID", {
+    day: "numeric",
+    month: "short",
+    ...(withYear ? { year: "numeric" as const } : {}),
+  })
+}
+
+export function formatDateRangeLabel(
+  startDate: string,
+  endDate: string
+): string {
+  if (startDate === endDate) return formatDateShort(startDate, true)
+  const sameYear = startDate.slice(0, 4) === endDate.slice(0, 4)
+  return `${formatDateShort(startDate, !sameYear)} – ${formatDateShort(endDate, true)}`
+}
+
+export function formatMonthHeading(year: number, monthIndex: number): string {
+  return new Date(year, monthIndex, 1).toLocaleDateString("id-ID", {
+    month: "long",
+    year: "numeric",
+  })
 }
 
 export function matchDatePreset(
