@@ -141,6 +141,7 @@ func run() error {
 			Problems:        problems,
 			Push:            push,
 			Flows:           services.NewFlowService(st),
+			Settings:        services.NewSettingsService(st),
 			Storage:         services.NewR2Storage(cfg.R2AccountID, cfg.R2Bucket, cfg.R2AccessKeyID, cfg.R2SecretAccessKey),
 			DBHealth:        st.Health,
 			PollerHealth:    p.Health,

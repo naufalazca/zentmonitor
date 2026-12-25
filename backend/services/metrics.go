@@ -52,7 +52,12 @@ func (s *MetricService) Availability(ctx context.Context, corporateID string, fr
 	if err != nil {
 		return report, err
 	}
+	policy, err := s.db.GetSLASettings(ctx)
+	if err != nil {
+		return report, err
+	}
 	annotateSegments(report.Devices, incidents)
+	models.ApplySLAPolicy(&report, policy, loc)
 	return report, nil
 }
 
@@ -88,6 +93,9 @@ func annotateSegments(devices []models.TargetAvailability, incidents []models.In
 			id := best.ID
 			seg.IncidentID = &id
 			seg.RFO = best.RFO
+			if best.SoF != nil {
+				seg.SoF = *best.SoF
+			}
 		}
 	}
 }

@@ -29,8 +29,9 @@ func TestAnnotateSegments(t *testing.T) {
 		StartedAt: t0, EndedAt: ptrTime(t0.Add(30 * time.Minute)),
 		UpdatedAt: t0,
 	}
+	pelanggan := "pelanggan"
 	newer := models.Incident{
-		ID: "new", TargetID: "t1", RFO: "newer",
+		ID: "new", TargetID: "t1", RFO: "newer", SoF: &pelanggan,
 		StartedAt: t0.Add(10 * time.Minute), EndedAt: ptrTime(t0.Add(50 * time.Minute)),
 		UpdatedAt: t0.Add(time.Minute),
 	}
@@ -47,11 +48,11 @@ func TestAnnotateSegments(t *testing.T) {
 	annotateSegments(devices, []models.Incident{older, newer, other, ongoing})
 
 	got := devices[0].Segments
-	if got[0].RFO != "newer" || got[0].IncidentID == nil || *got[0].IncidentID != "new" {
-		t.Fatalf("segment 0 = %+v, want newest overlapping RFO", got[0])
+	if got[0].RFO != "newer" || got[0].IncidentID == nil || *got[0].IncidentID != "new" || got[0].SoF != "pelanggan" {
+		t.Fatalf("segment 0 = %+v, want newest overlapping RFO with sof=pelanggan", got[0])
 	}
-	if got[1].RFO != "still down" || got[1].IncidentID == nil || *got[1].IncidentID != "open" {
-		t.Fatalf("ongoing incident must match: %+v", got[1])
+	if got[1].RFO != "still down" || got[1].IncidentID == nil || *got[1].IncidentID != "open" || got[1].SoF != "" {
+		t.Fatalf("ongoing incident must match with empty sof: %+v", got[1])
 	}
 }
 

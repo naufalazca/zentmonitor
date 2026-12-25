@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { AuthGuard } from "@/components/layout/auth-guard"
 import { PageHeader, PageLayout } from "@/components/layout/page-layout"
 import { PushCard } from "@/components/features/settings/push-card"
+import { SlaCard } from "@/components/features/settings/sla-card"
 import { Alert } from "@/components/ui/alert"
 import { Button } from "@/components/ui/button"
 import { LoadingText } from "@/components/ui/spinner"
@@ -68,7 +69,7 @@ function SettingsContent() {
             Muat ulang
           </Button>
         }
-        description="Identitas penerbit yang tampil di kop laporan RFO."
+        description="Identitas penerbit laporan RFO, aturan perhitungan SLA, dan notifikasi."
         title="Pengaturan"
       />
 
@@ -122,6 +123,10 @@ function SettingsContent() {
             </p>
           </div>
         ) : null}
+      </div>
+
+      <div className="mt-6">
+        <SlaCard editable={isSuperadmin} />
       </div>
 
       {canReceivePush ? (

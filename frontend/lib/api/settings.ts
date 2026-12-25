@@ -1,4 +1,23 @@
-import { ApiError, authHeader, baseUrl, clearAuth, get } from "./client"
+import { ApiError, authHeader, baseUrl, clearAuth, get, send } from "./client"
+
+// SLASettings controls which Segment of Fault (SoF) categories count as SLA
+// downtime in availability calculations.
+export type SLASettings = {
+  count_kita: boolean
+  count_vendor: boolean
+  count_pelanggan: boolean
+  count_unclassified: boolean
+}
+
+export async function fetchSLASettings(): Promise<SLASettings> {
+  return get<SLASettings>("/api/settings/sla")
+}
+
+export async function updateSLASettings(
+  settings: SLASettings
+): Promise<SLASettings> {
+  return send<SLASettings>("PUT", "/api/settings/sla", settings)
+}
 
 // CompanySettings is the publisher identity printed on RFO reports. It is
 // deployment config, not a per-customer record.

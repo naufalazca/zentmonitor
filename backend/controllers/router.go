@@ -30,6 +30,7 @@ type Server struct {
 	Problems    *services.ProblemService
 	Push        *services.PushService
 	Flows       *services.FlowService
+	Settings    *services.SettingsService
 	// Storage holds incident action photos; nil or unconfigured degrades to
 	// photo endpoints returning a validation error instead of a panic.
 	Storage *services.R2Storage
@@ -173,6 +174,8 @@ func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 				r.Route("/settings", func(r chi.Router) {
 					r.Get("/company", s.getCompanySettings)
 					r.With(RequireRole(models.RoleSuperadmin)).Post("/logo", s.uploadCompanyLogo)
+					r.Get("/sla", s.getSLASettings)
+					r.With(RequireRole(models.RoleSuperadmin)).Put("/sla", s.updateSLASettings)
 				})
 
 				r.Route("/page-layouts/{page}", func(r chi.Router) {

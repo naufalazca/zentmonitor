@@ -13,7 +13,10 @@ export function Hero({ row }: { row: TargetAvailability }) {
     {
       label: "Durasi down",
       value: formatDuration(row.down_seconds),
-      hint: "Total dalam periode laporan",
+      hint:
+        row.excluded_down_seconds > 0
+          ? `${formatDuration(row.excluded_down_seconds)} dikecualikan dari SLA`
+          : "Total dalam periode laporan",
       icon: TrendingDown,
       tone: "bg-tone-coral text-tone-ink",
     },

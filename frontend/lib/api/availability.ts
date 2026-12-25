@@ -1,4 +1,5 @@
 import { get } from "./client"
+import { type SLASettings } from "./settings"
 import { type TargetKind } from "./targets"
 
 // AvailabilitySummary is device-time: durations add across devices, so the
@@ -6,6 +7,7 @@ import { type TargetKind } from "./targets"
 export type AvailabilitySummary = {
   up_seconds: number
   down_seconds: number
+  excluded_down_seconds: number
   observed_seconds: number
   coverage_pct: number
   // Null when nothing was observed (no samples to judge downtime).
@@ -25,6 +27,10 @@ export type AvailabilitySegment = {
   // The operator RFO recorded over this span, if any. Joined server-side.
   incident_id: string | null
   rfo: string
+  // Segment of Fault from the overlapping incident, if recorded.
+  sof?: string
+  // Whether this segment counts toward SLA downtime under the active policy.
+  sla_counted: boolean
   // The span is still open at the report's end bound.
   ongoing: boolean
 }
@@ -34,6 +40,7 @@ export type AvailabilityDay = {
   date: string
   up_seconds: number
   down_seconds: number
+  excluded_down_seconds: number
   // Null when coverage is below the "observed" threshold.
   uptime_pct: number | null
   coverage_pct: number
@@ -66,6 +73,7 @@ export type AvailabilityReport = {
   days: string[]
   devices: TargetAvailability[]
   total: AvailabilitySummary
+  sla_policy?: SLASettings
 }
 
 export type AvailabilityParams = {

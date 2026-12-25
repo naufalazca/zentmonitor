@@ -87,6 +87,11 @@ export function DailyTable({ row }: { row: TargetAvailability }) {
                 </td>
                 <td className="px-2 py-3 text-right font-mono break-words tabular-nums">
                   {formatDuration(day.down_seconds)}
+                  {day.excluded_down_seconds > 0 ? (
+                    <span className="block text-[10px] text-muted-foreground">
+                      +{formatDuration(day.excluded_down_seconds)} non-SLA
+                    </span>
+                  ) : null}
                 </td>
                 <td className="px-2 py-3 text-right font-mono tabular-nums">
                   {day.down_events}

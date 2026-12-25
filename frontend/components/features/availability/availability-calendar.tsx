@@ -25,6 +25,7 @@ import {
   formatDuration,
   overlapSeconds,
 } from "./availability-utils"
+import { sofLabel } from "./availability-format"
 
 function formatPct(value: number | null) {
   return value === null ? "—" : `${value.toFixed(2)}%`
@@ -98,6 +99,9 @@ function dayLabel(day: AvailabilityDay) {
     `${formatDateLong(day.date)}: uptime ${formatPct(day.uptime_pct)}`,
     `cakupan ${day.coverage_pct.toFixed(1)}%`,
     `down ${formatDuration(day.down_seconds)}`,
+    ...(day.excluded_down_seconds > 0
+      ? [`non-SLA ${formatDuration(day.excluded_down_seconds)}`]
+      : []),
     `${day.down_events} kejadian. Buka detail hari.`,
   ].join(", ")
 }
@@ -118,15 +122,23 @@ export function SegmentRow({
   index: number
 }) {
   const recorded = Boolean(segment.incident_id)
+  const sof = sofLabel(segment.sof)
+  const excluded = !segment.sla_counted
   return (
     <li className="grid grid-cols-[2rem_minmax(0,1fr)] gap-3 sm:grid-cols-[2.5rem_minmax(0,1fr)] sm:gap-4">
       <span
         aria-hidden="true"
-        className="flex size-8 items-center justify-center border-2 border-border bg-tone-coral font-mono text-xs font-bold text-tone-ink shadow-brutal-sm sm:size-10"
+        className={`flex size-8 items-center justify-center border-2 border-border font-mono text-xs font-bold shadow-brutal-sm sm:size-10 ${
+          excluded ? "bg-muted text-foreground" : "bg-tone-coral text-tone-ink"
+        }`}
       >
         {String(index + 1).padStart(2, "0")}
       </span>
-      <div className="min-w-0 border-l-2 border-destructive pb-1 pl-3 sm:pl-4">
+      <div
+        className={`min-w-0 border-l-2 pb-1 pl-3 sm:pl-4 ${
+          excluded ? "border-muted-foreground/60" : "border-destructive"
+        }`}
+      >
         <div className="flex flex-wrap items-center gap-2">
           <time
             className="font-heading text-sm tracking-tight uppercase"
@@ -136,6 +148,10 @@ export function SegmentRow({
           </time>
           {segment.ongoing ? (
             <Badge variant="warning">Berlangsung</Badge>
+          ) : null}
+          {sof ? <Badge variant="outline">SoF: {sof}</Badge> : null}
+          {excluded ? (
+            <Badge variant="muted">Tidak dihitung SLA</Badge>
           ) : null}
           <Badge
             className={recorded ? "border-success text-foreground" : ""}
@@ -182,8 +198,11 @@ function DayDetails({
     ["Uptime", formatPct(day.uptime_pct)],
     ["Cakupan", `${day.coverage_pct.toFixed(1)}%`],
     ["Up", formatDuration(day.up_seconds)],
-    ["Down", formatDuration(day.down_seconds)],
+    ["Down SLA", formatDuration(day.down_seconds)],
   ]
+  if (day.excluded_down_seconds > 0) {
+    stats.push(["Dikecualikan SLA", formatDuration(day.excluded_down_seconds)])
+  }
   return (
     <>
       <dl className="grid grid-cols-2 gap-2">
@@ -270,7 +289,7 @@ export function AvailabilityCalendar({
               <p className="mt-1 font-mono text-[11px] text-muted-foreground tabular-nums">
                 {inspected.uptime_pct === null
                   ? `Uptime belum tersedia · coverage ${inspected.coverage_pct.toFixed(1)}%`
-                  : `${formatPct(inspected.uptime_pct)} · coverage ${inspected.coverage_pct.toFixed(1)}% · down ${formatDuration(inspected.down_seconds)} · ${inspected.down_events} kejadian`}
+                  : `${formatPct(inspected.uptime_pct)} · coverage ${inspected.coverage_pct.toFixed(1)}% · down ${formatDuration(inspected.down_seconds)}${inspected.excluded_down_seconds > 0 ? ` · non-SLA ${formatDuration(inspected.excluded_down_seconds)}` : ""} · ${inspected.down_events} kejadian`}
               </p>
             </>
           ) : (

@@ -4,6 +4,7 @@ import { FileClock, ShieldCheck } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { SegmentRow } from "./availability-calendar"
+import { excludedSoFLabels } from "./availability-format"
 import type { AvailabilityReport, AvailabilitySegment, TargetAvailability } from "@/lib/api"
 
 export function IncidentJournal({
@@ -20,6 +21,8 @@ export function IncidentJournal({
   const start = new Date(report.from)
   const end = new Date(report.to)
   const down = row.segments.filter((segment) => segment.status === "down")
+  const excludedCount = down.filter((segment) => !segment.sla_counted).length
+  const excludedSoF = excludedSoFLabels(report.sla_policy)
   return (
     <section
       aria-labelledby="incident-journal-title"
@@ -40,12 +43,17 @@ export function IncidentJournal({
             </p>
           </div>
         </div>
-        <Badge
-          className={down.length === 0 ? "border-success" : ""}
-          variant={down.length ? "destructive" : "outline"}
-        >
-          {down.length} kejadian
-        </Badge>
+        <div className="flex flex-wrap items-center gap-2">
+          {excludedCount > 0 ? (
+            <Badge variant="muted">{excludedCount} non-SLA</Badge>
+          ) : null}
+          <Badge
+            className={down.length === 0 ? "border-success" : ""}
+            variant={down.length ? "destructive" : "outline"}
+          >
+            {down.length} kejadian
+          </Badge>
+        </div>
       </div>
       <div className="p-4 sm:p-5">
         {down.length === 0 ? (
@@ -74,9 +82,13 @@ export function IncidentJournal({
             ))}
           </ol>
         )}
-        {down.length > 0 ? (
+        {down.length > 0 || excludedSoF.length > 0 ? (
           <p className="mt-6 border-t-2 border-border/30 pt-3 font-mono text-[11px] text-muted-foreground">
-            Durasi dibatasi rentang laporan yang dipilih.
+            {down.length > 0 ? "Durasi dibatasi rentang laporan yang dipilih." : ""}
+            {down.length > 0 && excludedSoF.length > 0 ? " " : ""}
+            {excludedSoF.length > 0
+              ? `SLA tidak menghitung SoF: ${excludedSoF.join(", ")}.`
+              : ""}
           </p>
         ) : null}
       </div>

@@ -244,8 +244,9 @@ const minOutageDuration = 5 * time.Minute
 // AvailabilitySummary is device-time: durations add up across devices, so the
 // aggregate is "seconds of one device being up/down", not an average of percents.
 type AvailabilitySummary struct {
-	UpSeconds   int64 `json:"up_seconds"`
-	DownSeconds int64 `json:"down_seconds"`
+	UpSeconds           int64 `json:"up_seconds"`
+	DownSeconds         int64 `json:"down_seconds"`
+	ExcludedDownSeconds int64 `json:"excluded_down_seconds"`
 	// UnknownSeconds is internal-only (the incident PDF's "Tidak Teramati");
 	// the API carries just up/down so the UI never prints a data gap.
 	UnknownSeconds  int64    `json:"-"`
@@ -273,6 +274,8 @@ type AvailabilitySegment struct {
 	DurationSeconds int64     `json:"duration_seconds"`
 	IncidentID      *string   `json:"incident_id"`
 	RFO             string    `json:"rfo"`
+	SoF             string    `json:"sof,omitempty"`
+	SLACounted      bool      `json:"sla_counted"`
 	Ongoing         bool      `json:"ongoing"`
 }
 
@@ -281,9 +284,10 @@ type AvailabilitySegment struct {
 // "unknown" (nothing observed), "up" (no down), "degraded" (some down, <= 5%),
 // or "down". The UI renders it as a cell without recomputing anything.
 type AvailabilityDay struct {
-	Date        string `json:"date"`
-	UpSeconds   int64  `json:"up_seconds"`
-	DownSeconds int64  `json:"down_seconds"`
+	Date                string `json:"date"`
+	UpSeconds           int64  `json:"up_seconds"`
+	DownSeconds         int64  `json:"down_seconds"`
+	ExcludedDownSeconds int64  `json:"excluded_down_seconds"`
 	// UnknownSeconds never leaves the server; a gap reads as null uptime_pct.
 	UnknownSeconds int64    `json:"-"`
 	CoveragePct    float64  `json:"coverage_pct"`
@@ -321,6 +325,7 @@ type AvailabilityReport struct {
 	Days         []string             `json:"days"`
 	Devices      []TargetAvailability `json:"devices"`
 	Total        AvailabilitySummary  `json:"total"`
+	SLAPolicy    *SLASettings         `json:"sla_policy,omitempty"`
 }
 
 type upSample struct {
@@ -632,6 +637,93 @@ func uptimePercent(upSec, downSec int64) *float64 {
 	}
 	uptime := 100 - *downtime
 	return &uptime
+}
+
+// ApplySLAPolicy adjusts each device's summary, day buckets, and the report
+// total using policy and each down segment's annotated SoF. Excluded downtime
+// remains inside ObservedSeconds so non-SLA faults do not shrink the
+// denominator or penalize uptime.
+func ApplySLAPolicy(report *AvailabilityReport, policy SLASettings, loc *time.Location) {
+	if loc == nil {
+		loc = time.UTC
+	}
+	p := policy
+	report.SLAPolicy = &p
+	report.Total = AvailabilitySummary{}
+
+	for i := range report.Devices {
+		dev := &report.Devices[i]
+		excludedByDay := make(map[string]time.Duration)
+		var excludedTotal int64
+
+		for j := range dev.Segments {
+			seg := &dev.Segments[j]
+			if seg.Status != "down" {
+				continue
+			}
+			seg.SLACounted = policy.CountsSoF(seg.SoF)
+			if seg.SLACounted {
+				continue
+			}
+			excludedTotal += seg.DurationSeconds
+			cursor := seg.Start
+			for cursor.Before(seg.End) {
+				nextDay := startOfLocalDay(cursor, loc).AddDate(0, 0, 1)
+				chunkEnd := seg.End
+				if nextDay.Before(chunkEnd) {
+					chunkEnd = nextDay
+				}
+				k := cursor.In(loc).Format("2006-01-02")
+				excludedByDay[k] += chunkEnd.Sub(cursor)
+				cursor = chunkEnd
+			}
+		}
+
+		if excludedTotal > 0 {
+			move := excludedTotal
+			if move > dev.DownSeconds {
+				move = dev.DownSeconds
+			}
+			dev.DownSeconds -= move
+			dev.ExcludedDownSeconds += move
+			dev.DowntimePct = downtimePercent(dev.ObservedSeconds-dev.DownSeconds, dev.DownSeconds)
+			dev.UptimePct = uptimePercent(dev.ObservedSeconds-dev.DownSeconds, dev.DownSeconds)
+
+			for d := range dev.Days {
+				day := &dev.Days[d]
+				dur := excludedByDay[day.Date]
+				if dur <= 0 {
+					continue
+				}
+				dayMove := int64(dur / time.Second)
+				if dayMove > day.DownSeconds {
+					dayMove = day.DownSeconds
+				}
+				if dayMove <= 0 {
+					continue
+				}
+				origDown := day.DownSeconds
+				day.DownSeconds -= dayMove
+				day.ExcludedDownSeconds += dayMove
+				dayLen := day.UpSeconds + origDown + day.UnknownSeconds
+				day.Status = dayStatus(day.UpSeconds+day.ExcludedDownSeconds, day.DownSeconds, day.UnknownSeconds, dayLen)
+				if day.CoveragePct >= minDayCoverage {
+					day.UptimePct = uptimePercent(day.UpSeconds+day.ExcludedDownSeconds, day.DownSeconds)
+				}
+			}
+		}
+
+		report.Total.UpSeconds += dev.UpSeconds
+		report.Total.DownSeconds += dev.DownSeconds
+		report.Total.ExcludedDownSeconds += dev.ExcludedDownSeconds
+		report.Total.UnknownSeconds += dev.UnknownSeconds
+		report.Total.ObservedSeconds += dev.ObservedSeconds
+	}
+
+	devTotal := report.RangeSeconds * int64(len(report.Devices))
+	report.Total.CoveragePct = percent(report.Total.ObservedSeconds, devTotal)
+	report.Total.DowntimePct = downtimePercent(report.Total.ObservedSeconds-report.Total.DownSeconds, report.Total.DownSeconds)
+	report.Total.UptimePct = uptimePercent(report.Total.ObservedSeconds-report.Total.DownSeconds, report.Total.DownSeconds)
 }
 
 func max64(a, b int64) int64 {

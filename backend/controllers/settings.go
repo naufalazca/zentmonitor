@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"zentmonitor/models"
 )
 
 // maxLogoBytes caps the uploaded file so a bogus client cannot fill the volume.
@@ -87,6 +89,28 @@ func (s *Server) uploadCompanyLogo(w http.ResponseWriter, r *http.Request) {
 		LogoURL: "/api/settings/logo",
 		HasLogo: true,
 	})
+}
+
+func (s *Server) getSLASettings(w http.ResponseWriter, r *http.Request) {
+	cfg, err := s.Settings.SLA(r.Context())
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, cfg)
+}
+
+func (s *Server) updateSLASettings(w http.ResponseWriter, r *http.Request) {
+	var req models.SLASettings
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	saved, err := s.Settings.UpdateSLA(r.Context(), req, callerID(r))
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
 }
 
 // writeFileAtomic writes to a sibling temp file and renames it into place so a
