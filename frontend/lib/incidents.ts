@@ -21,14 +21,26 @@ export type DetectedIncident = {
 // detectIncidents flattens the backend's down segments into one row per outage.
 // Unknown segments are excluded (a gap is not an outage), and a manual RFO with
 // no detected down span never appears, so a healthy range reads as "no downtime".
+//
+// The backend clips every span to the requested [from,to), so an outage that
+// began before the filter would show the filter's midnight as its start. Callers
+// fetch a wider lookback and pass the visible `window` here: a span is kept when
+// it overlaps the window, and keeps its real (unclipped) start.
 export function detectIncidents(
-  availability: AvailabilityReport
+  availability: AvailabilityReport,
+  window?: { from: string; to: string }
 ): DetectedIncident[] {
   const rows: DetectedIncident[] = []
+  const winFrom = window ? new Date(window.from).getTime() : -Infinity
+  const winTo = window ? new Date(window.to).getTime() : Infinity
 
   for (const device of availability.devices) {
     const down = device.segments.filter(
-      (segment: AvailabilitySegment) => segment.status === "down"
+      (segment: AvailabilitySegment) =>
+        segment.status === "down" &&
+        (segment.ongoing ||
+          (new Date(segment.end).getTime() > winFrom &&
+            new Date(segment.start).getTime() < winTo))
     )
     for (const segment of down) {
       rows.push({

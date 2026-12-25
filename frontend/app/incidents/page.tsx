@@ -50,6 +50,23 @@ function localDayBoundary(date: string, days: number): string {
   return new Date(year, month - 1, day + days, 0, 0, 0, 0).toISOString()
 }
 
+// The availability API clips spans to the requested range, so an outage that
+// began before the selected start would read as starting at its midnight. Ask
+// for extra days before the range so the real start survives; the backend caps
+// a request at 32 days, so the lookback shrinks as the selected range grows.
+const LOOKBACK_DAYS = 14
+const MAX_REQUEST_DAYS = 31
+
+function lookbackDays(startDate: string, endDate: string): number {
+  const span =
+    Math.round(
+      (new Date(localDayBoundary(endDate, 1)).getTime() -
+        new Date(localDayBoundary(startDate, 0)).getTime()) /
+        86_400_000
+    )
+  return Math.max(0, Math.min(LOOKBACK_DAYS, MAX_REQUEST_DAYS - span))
+}
+
 function formatWindow(value: string): string {
   return new Date(value).toLocaleString("id-ID", {
     day: "numeric",
@@ -100,16 +117,20 @@ function IncidentsContent() {
       from: localDayBoundary(startDate, 0),
       to: localDayBoundary(endDate, 1),
     }
+    const wide = {
+      from: localDayBoundary(startDate, -lookbackDays(startDate, endDate)),
+      to: range.to,
+    }
     try {
       const [avail, inc, dev] = await Promise.allSettled([
-        fetchAvailability({ ...range, tz: browserTimeZone() }),
-        fetchIncidents(range),
+        fetchAvailability({ ...wide, tz: browserTimeZone() }),
+        fetchIncidents(wide),
         fetchDevices(),
       ])
       if (dev.status === "fulfilled") setDevices(dev.value)
       if (avail.status === "fulfilled" && inc.status === "fulfilled") {
         // RFO already joined onto each down span by the backend.
-        setRows(detectIncidents(avail.value))
+        setRows(detectIncidents(avail.value, range))
         setIncidentById(new Map(inc.value.map((item) => [item.id, item])))
       } else {
         const failed = [avail, inc].find((r) => r.status === "rejected")

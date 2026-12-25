@@ -152,3 +152,18 @@ function report(devices: AvailabilityReport["devices"]): AvailabilityReport {
 }
 
 console.log("detectIncidents self-check: ok")
+
+// window keeps real start of an outage that began before the window, drops ones fully outside
+{
+  const rows = detectIncidents(
+    report([
+      device("1", [
+        segment({ start: iso(-30 * HOUR), end: iso(-10 * HOUR) }),
+        segment({ start: iso(-90 * HOUR), end: iso(-80 * HOUR) }),
+      ]),
+    ]),
+    { from: iso(-24 * HOUR), to: iso(0) }
+  )
+  assert.equal(rows.length, 1)
+  assert.equal(rows[0].startedAt, iso(-30 * HOUR))
+}
