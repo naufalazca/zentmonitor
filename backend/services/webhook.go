@@ -14,13 +14,11 @@ import (
 )
 
 // webhookDownKinds are the poller problem kinds that mean the device itself is
-// not answering. Our own failures (store_failed) and config mistakes
-// (no_collector) stay out: they are not the vendor's problem.
+// not answering ICMP. Sensor/SNMP failures (enrich_failed, poll_failed) are
+// sensor problems, not a dead device, so they never page the vendor.
 var webhookDownKinds = map[string]bool{
-	"unreachable":   true,
-	"icmp_failed":   true,
-	"poll_failed":   true,
-	"enrich_failed": true,
+	"unreachable": true,
+	"icmp_failed": true,
 }
 
 // webhookPayload is the whole contract with n8n, by design: device name,
