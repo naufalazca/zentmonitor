@@ -1,9 +1,17 @@
 "use client"
 
-import { Trash2 } from "lucide-react"
+import { ImagePlus, Trash2 } from "lucide-react"
 import { useCallback, useEffect, useRef, useState } from "react"
 
+import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import {
   createIncidentAction,
@@ -41,6 +49,12 @@ export function ActionList({
   const [photos, setPhotos] = useState<Record<string, string>>({})
   const [text, setText] = useState("")
   const [busy, setBusy] = useState(false)
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
+  const [lightbox, setLightbox] = useState<{
+    src: string
+    caption: string
+  } | null>(null)
+  const fileInputsRef = useRef<Record<string, HTMLInputElement | null>>({})
   const photoUrls = useRef<string[]>([])
   // Monotonic load generation: a slow fetch that resolves after a newer load
   // started must not overwrite newer state, and its URL must still be revoked.
@@ -55,13 +69,17 @@ export function ActionList({
         if (!item.photo_key) continue
         const url = await fetchActionPhoto(incidentId, item.id)
         newUrls.push(url)
-        if (gen !== loadGen.current) return
+        if (gen !== loadGen.current) {
+          for (const stale of newUrls) URL.revokeObjectURL(stale)
+          return
+        }
       }
       // This load is still current: swap the URL set and state atomically.
       for (const url of photoUrls.current) URL.revokeObjectURL(url)
       photoUrls.current = newUrls
       const next: Record<string, string> = {}
       for (const item of items) {
+        if (!item.photo_key) continue
         const url = newUrls.shift()
         if (url) next[item.id] = url
       }
@@ -75,7 +93,7 @@ export function ActionList({
   }, [incidentId, onError])
 
   useEffect(() => {
-    // Deferred like the incidents page: keeps setState out of the effect body.
+    // Deferred like the incidents board: keeps setState out of the effect body.
     const timer = window.setTimeout(() => void load(), 0)
     return () => {
       window.clearTimeout(timer)
@@ -113,91 +131,172 @@ export function ActionList({
     void mutate(() => uploadActionPhoto(incidentId, item.id, file))
   }
 
-  const remove = (item: IncidentAction) => {
-    if (!window.confirm("Hapus tindakan ini?")) return
+  const confirmRemove = (item: IncidentAction) => {
+    setConfirmDeleteId(null)
     void mutate(() => deleteIncidentAction(incidentId, item.id))
   }
 
   return (
-    <div className="space-y-2">
-      <p className="text-[11px] text-muted-foreground">Tindakan Tim</p>
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <p className="font-mono text-[10px] font-bold tracking-wider text-muted-foreground uppercase">
+          Tindakan Tim
+        </p>
+        {actions.length > 0 ? (
+          <Badge variant="muted">{actions.length}</Badge>
+        ) : null}
+      </div>
+
       {actions.length === 0 ? (
-        <p className="text-xs text-muted-foreground">Belum ada tindakan.</p>
+        <div className="border-2 border-dashed border-border/60 bg-background px-3 py-3 text-xs text-muted-foreground">
+          Belum ada tindakan tim.
+        </div>
       ) : (
-        <ul className="space-y-2">
-          {actions.map((item) => (
-            <li
-              className="rounded-none border-2 border-border bg-card p-2"
-              key={item.id}
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-sm break-words">{item.action}</p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">
-                    — {item.done_by_name ?? "—"}, {formatStamp(item.created_at)}
-                  </p>
+        <ol className="ml-1.5 space-y-3 border-l-2 border-border pl-4">
+          {actions.map((item) => {
+            const isConfirming = confirmDeleteId === item.id
+            const photoUrl = photos[item.id]
+            return (
+              <li className="relative space-y-1.5" key={item.id}>
+                <span
+                  aria-hidden="true"
+                  className="absolute top-1.5 -left-[21px] size-2.5 rounded-none border border-border bg-success"
+                />
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm break-words">{item.action}</p>
+                    <p className="mt-0.5 font-mono text-[11px] text-muted-foreground tabular-nums">
+                      {item.done_by_name ?? "—"} · {formatStamp(item.created_at)}
+                    </p>
+                  </div>
+                  {isConfirming ? (
+                    <div className="flex shrink-0 items-center gap-1">
+                      <Button
+                        disabled={busy}
+                        size="xs"
+                        variant="destructive"
+                        onClick={() => confirmRemove(item)}
+                      >
+                        Yakin?
+                      </Button>
+                      <Button
+                        disabled={busy}
+                        size="xs"
+                        variant="ghost"
+                        onClick={() => setConfirmDeleteId(null)}
+                      >
+                        Batal
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button
+                      aria-label="Hapus tindakan"
+                      className="text-muted-foreground hover:text-destructive"
+                      disabled={busy}
+                      size="icon-xs"
+                      variant="ghost"
+                      onClick={() => setConfirmDeleteId(item.id)}
+                    >
+                      <Trash2 aria-hidden="true" className="size-3.5" />
+                    </Button>
+                  )}
                 </div>
-                <Button
-                  aria-label="Hapus tindakan"
-                  disabled={busy}
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => remove(item)}
-                >
-                  <Trash2 className="size-4" />
-                </Button>
-              </div>
-              {photos[item.id] ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  alt="Foto tindakan"
-                  className="mt-1 h-16 w-16 rounded object-cover"
-                  src={photos[item.id]}
-                />
-              ) : null}
-              <div className="mt-1 flex items-center gap-2">
-                <input
-                  accept="image/png,image/jpeg"
-                  className="hidden"
-                  id={`action-photo-${item.id}`}
-                  onChange={(event) => {
-                    const file = event.target.files?.[0]
-                    if (file) uploadPhoto(item, file)
-                    event.target.value = ""
-                  }}
-                  type="file"
-                />
-                <Button
-                  disabled={busy}
-                  onClick={() =>
-                    document
-                      .getElementById(`action-photo-${item.id}`)
-                      ?.click()
-                  }
-                  size="sm"
-                  variant="ghost"
-                >
-                  Unggah Foto
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
+
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  {photoUrl ? (
+                    <button
+                      aria-label="Perbesar foto tindakan"
+                      className="inline-flex cursor-pointer items-center gap-2 border-2 border-border bg-muted p-1 pr-2.5 text-left shadow-brutal-sm transition-colors hover:bg-card focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                      onClick={() =>
+                        setLightbox({ src: photoUrl, caption: item.action })
+                      }
+                      type="button"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        alt="Foto tindakan"
+                        className="h-10 w-14 border border-border object-cover"
+                        src={photoUrl}
+                      />
+                      <span className="font-mono text-[10px] font-bold tracking-wide uppercase">
+                        Lihat foto
+                      </span>
+                    </button>
+                  ) : null}
+
+                  <input
+                    accept="image/png,image/jpeg"
+                    className="hidden"
+                    ref={(node) => {
+                      fileInputsRef.current[item.id] = node
+                    }}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0]
+                      if (file) uploadPhoto(item, file)
+                      event.target.value = ""
+                    }}
+                    type="file"
+                  />
+                  <Button
+                    disabled={busy}
+                    size="xs"
+                    variant="outline"
+                    onClick={() => fileInputsRef.current[item.id]?.click()}
+                  >
+                    <ImagePlus aria-hidden="true" className="size-3" />
+                    {photoUrl ? "Ganti foto" : "Unggah foto"}
+                  </Button>
+                </div>
+              </li>
+            )
+          })}
+        </ol>
       )}
-      <div className="flex gap-2">
+
+      <div className="flex gap-2 pt-1">
         <Input
-          className="h-8 min-w-0 flex-1"
+          aria-label="Tindakan baru"
+          className="h-9 min-w-0 flex-1"
           placeholder="Tulis tindakan…"
           value={text}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === "Enter") add()
+            if (event.key === "Enter") {
+              event.preventDefault()
+              add()
+            }
           }}
         />
-        <Button disabled={busy || !text.trim()} onClick={add} size="sm">
+        <Button disabled={busy || !text.trim()} onClick={add} size="default">
           Tambah
         </Button>
       </div>
+
+      <Dialog
+        open={lightbox !== null}
+        onOpenChange={(next) => {
+          if (!next) setLightbox(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Foto Tindakan</DialogTitle>
+            <DialogDescription className="break-words">
+              {lightbox?.caption}
+            </DialogDescription>
+          </DialogHeader>
+          {lightbox ? (
+            <div className="overflow-hidden border-2 border-border bg-muted">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                alt={lightbox.caption}
+                className="max-h-[70vh] w-full object-contain"
+                src={lightbox.src}
+              />
+            </div>
+          ) : null}
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

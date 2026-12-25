@@ -12,12 +12,17 @@ import { companyLogoUrl, logout } from "@/lib/api"
 const PAGE_TITLES: Record<string, string> = {
   dashboard: "Dashboard",
   devices: "Device",
+  availability: "Ketersediaan",
+  incidents: "Insiden",
   sensor: "Sensor",
+  flows: "NetFlow",
   monitoring: "Monitoring",
   problems: "Log Masalah",
   credentials: "Kredensial",
   users: "Pengguna",
   corporates: "Korporat",
+  vendors: "Vendor",
+  settings: "Pengaturan",
 }
 
 export function Header() {
