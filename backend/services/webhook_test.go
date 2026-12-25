@@ -45,13 +45,13 @@ func TestWebhookDisabledAndKindFilter(t *testing.T) {
 	w.NotifyProblem(context.Background(), in, "RENO-KALBAR", true)
 
 	// Our own failures are not device-down events.
-	for _, kind := range []string{"store_failed", "no_collector"} {
-		if webhookDownKinds[kind] {
+	for _, kind := range []string{"store_failed", "no_collector", "enrich_failed", "poll_failed"} {
+		if downKinds[kind] {
 			t.Errorf("kind %q must not be sent", kind)
 		}
 	}
 	for _, kind := range []string{"unreachable", "icmp_failed"} {
-		if !webhookDownKinds[kind] {
+		if !downKinds[kind] {
 			t.Errorf("kind %q must be sent", kind)
 		}
 	}

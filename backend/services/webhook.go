@@ -13,10 +13,10 @@ import (
 	"zentmonitor/models"
 )
 
-// webhookDownKinds are the poller problem kinds that mean the device itself is
-// not answering ICMP. Sensor/SNMP failures (enrich_failed, poll_failed) are
-// sensor problems, not a dead device, so they never page the vendor.
-var webhookDownKinds = map[string]bool{
+// downKinds are the poller problem kinds that mean the device itself is not
+// answering ICMP. Sensor/SNMP failures (enrich_failed, poll_failed) are sensor
+// problems, not a dead host, so they never alert anyone.
+var downKinds = map[string]bool{
 	"unreachable": true,
 	"icmp_failed": true,
 }
@@ -59,7 +59,7 @@ func (w *WebhookNotifier) Enabled() bool { return w != nil && w.url != "" }
 // created=false (repeat occurrence) is ignored, which is what keeps one
 // outage to one message.
 func (w *WebhookNotifier) NotifyProblem(ctx context.Context, in models.ProblemInput, targetName string, created bool) {
-	if !w.Enabled() || !created || in.Source != "poller" || in.TargetID == nil || !webhookDownKinds[in.Kind] {
+	if !w.Enabled() || !created || in.Source != "poller" || in.TargetID == nil || !downKinds[in.Kind] {
 		return
 	}
 	go w.send(context.WithoutCancel(ctx), in, targetName)

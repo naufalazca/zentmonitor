@@ -192,7 +192,7 @@ type pushPayload struct {
 // so a slow push service never blocks the poller. created=false (repeat
 // occurrence) is ignored.
 func (s *PushService) NotifyProblem(ctx context.Context, in models.ProblemInput, targetName string, created bool) {
-	if !s.Enabled() || !created || in.Source != "poller" {
+	if !s.Enabled() || !created || in.Source != "poller" || !downKinds[in.Kind] {
 		return
 	}
 	go s.send(context.WithoutCancel(ctx), in, targetName)
