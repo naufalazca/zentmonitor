@@ -21,12 +21,20 @@ export type EdgeSlotMeta = {
   inSlotTotal: number
 }
 
+export type EndpointTraffic = {
+  rxBps?: number | null
+  txBps?: number | null
+  speedBps?: number | null
+}
+
 export type L2TransitInfo = {
   hopIds: string[]
   hopNames: string[]
   hopHosts: string[]
   hopCount: number
   protocol: string
+  sourceTraffic?: EndpointTraffic
+  targetTraffic?: EndpointTraffic
 }
 
 export type ContractedTopologyResult = {
@@ -46,6 +54,18 @@ function edgeSideFor(edge: TopologyEdge, nodeId: string) {
     ifAlias: isSrc ? edge.source_if_alias : edge.target_if_alias,
     operStatus: isSrc ? edge.source_oper_status : edge.target_oper_status,
   }
+}
+
+function edgeSideTraffic(
+  edge: TopologyEdge,
+  nodeId: string
+): EndpointTraffic | undefined {
+  const isSrc = edge.source_node_id === nodeId
+  const rxBps = isSrc ? edge.rx_bps : edge.tx_bps
+  const txBps = isSrc ? edge.tx_bps : edge.rx_bps
+  const speedBps = edge.speed_bps
+  if (rxBps == null && txBps == null && speedBps == null) return undefined
+  return { rxBps, txBps, speedBps }
 }
 
 /**
@@ -293,6 +313,8 @@ export function contractUnmanagedBridges(
         }),
         hopCount: hopIds.length,
         protocol: proto,
+        sourceTraffic: edgeSideTraffic(firstEdge, hub),
+        targetTraffic: edgeSideTraffic(lastEdge, targetId),
       })
       emittedPairs.add(pk)
     }
@@ -302,6 +324,36 @@ export function contractUnmanagedBridges(
     edges: [...directEdges, ...syntheticEdges],
     transitMap,
   }
+}
+
+export function hasEdgeTraffic(
+  rxBps?: number | null,
+  txBps?: number | null
+): boolean {
+  return rxBps != null || txBps != null
+}
+
+export function formatTrafficSummary(
+  rxBps?: number | null,
+  txBps?: number | null,
+  withUnit = false
+): string {
+  const suffix = withUnit ? "bps" : ""
+  const parts: string[] = []
+  if (rxBps != null) parts.push(`↓${formatBps(rxBps)}${suffix}`)
+  if (txBps != null) parts.push(`↑${formatBps(txBps)}${suffix}`)
+  return parts.join(withUnit ? " · " : " ")
+}
+
+export function computeUtilization(
+  rxBps?: number | null,
+  txBps?: number | null,
+  speedBps?: number | null
+): number | null {
+  if (!speedBps || speedBps <= 0) return null
+  if (rxBps == null && txBps == null) return null
+  const peak = Math.max(rxBps ?? 0, txBps ?? 0)
+  return Math.min(100, Math.round((peak / speedBps) * 1000) / 10)
 }
 
 export function formatBps(bps?: number | null): string {

@@ -12,11 +12,13 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import type { TopologyEdge, TopologyNode } from "@/lib/api"
 import { cn } from "@/lib/utils"
+import { EdgeTrafficChart } from "./edge-traffic-chart"
 import {
   edgeStatusKind,
-  formatBps,
   formatRelativeTime,
   formatSpeed,
+  formatTrafficSummary,
+  hasEdgeTraffic,
   type L2TransitInfo,
 } from "./topology-utils"
 
@@ -104,7 +106,12 @@ export function TopologyInspector({
   return (
     <aside
       aria-label="Detail inspektor topologi"
-      className="pointer-events-auto absolute top-3 right-3 z-30 flex max-h-[calc(100%-64px)] w-[min(300px,calc(100%-24px))] flex-col border-2 border-border bg-card shadow-brutal-lg"
+      className={cn(
+        "pointer-events-auto absolute top-3 right-3 z-30 flex max-h-[calc(100%-64px)] flex-col border-2 border-border bg-card shadow-brutal-lg",
+        selectedEdge
+          ? "w-[min(360px,calc(100%-24px))]"
+          : "w-[min(300px,calc(100%-24px))]"
+      )}
     >
       {selectedEdge ? (
         <EdgeInspectorContent
@@ -336,9 +343,24 @@ function NodeInspectorContent({
                     <div className="mt-0.5 flex items-center justify-between text-[9.5px] text-muted-foreground">
                       <span>[{peerIf || "?"}] · {edge.protocol.toUpperCase()}</span>
                       <span>
-                        {edge.rx_bps != null && edge.tx_bps != null
-                          ? `↓${formatBps(edge.rx_bps)} ↑${formatBps(edge.tx_bps)}`
-                          : formatSpeed(edge.speed_bps)}
+                        {transit
+                          ? (() => {
+                              const sideTraffic = isSrc
+                                ? transit.sourceTraffic
+                                : transit.targetTraffic
+                              return hasEdgeTraffic(
+                                sideTraffic?.rxBps,
+                                sideTraffic?.txBps
+                              )
+                                ? formatTrafficSummary(
+                                    sideTraffic?.rxBps,
+                                    sideTraffic?.txBps
+                                  )
+                                : formatSpeed(sideTraffic?.speedBps)
+                            })()
+                          : hasEdgeTraffic(edge.rx_bps, edge.tx_bps)
+                            ? formatTrafficSummary(edge.rx_bps, edge.tx_bps)
+                            : formatSpeed(edge.speed_bps)}
                       </span>
                     </div>
                   </button>
@@ -452,15 +474,53 @@ function EdgeInspectorContent({
           <dd>{formatSpeed(edge.speed_bps)}</dd>
           <dt className="font-bold uppercase text-muted-foreground">Traffic</dt>
           <dd>
-            {edge.rx_bps != null && edge.tx_bps != null
-              ? `↓${formatBps(edge.rx_bps)}bps · ↑${formatBps(edge.tx_bps)}bps`
-              : "—"}
+            {transit ? (
+              <div className="space-y-0.5 tabular-nums">
+                <div>
+                  <span className="text-muted-foreground">SRC:</span>{" "}
+                  {hasEdgeTraffic(
+                    transit.sourceTraffic?.rxBps,
+                    transit.sourceTraffic?.txBps
+                  )
+                    ? formatTrafficSummary(
+                        transit.sourceTraffic?.rxBps,
+                        transit.sourceTraffic?.txBps,
+                        true
+                      )
+                    : "—"}
+                </div>
+                <div>
+                  <span className="text-muted-foreground">DST:</span>{" "}
+                  {hasEdgeTraffic(
+                    transit.targetTraffic?.rxBps,
+                    transit.targetTraffic?.txBps
+                  )
+                    ? formatTrafficSummary(
+                        transit.targetTraffic?.rxBps,
+                        transit.targetTraffic?.txBps,
+                        true
+                      )
+                    : "—"}
+                </div>
+              </div>
+            ) : hasEdgeTraffic(edge.rx_bps, edge.tx_bps) ? (
+              formatTrafficSummary(edge.rx_bps, edge.tx_bps, true)
+            ) : (
+              "—"
+            )}
           </dd>
           <dt className="font-bold uppercase text-muted-foreground">
             Terakhir
           </dt>
           <dd>{formatRelativeTime(edge.last_seen_at)}</dd>
         </dl>
+
+        <EdgeTrafficChart
+          dstNode={dstNode}
+          edge={edge}
+          srcNode={srcNode}
+          transit={transit}
+        />
 
         {transit ? (
           <div className="space-y-2 border-2 border-dashed border-warning bg-warning/10 p-2.5 font-mono text-[10px]">

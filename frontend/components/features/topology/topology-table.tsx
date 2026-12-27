@@ -6,8 +6,9 @@ import { Button } from "@/components/ui/button"
 import type { TopologyEdge, TopologyNode } from "@/lib/api"
 import {
   edgeStatusKind,
-  formatBps,
   formatSpeed,
+  formatTrafficSummary,
+  hasEdgeTraffic,
   type L2TransitInfo,
 } from "./topology-utils"
 
@@ -135,15 +136,40 @@ export function TopologyTable({
                   </Badge>
                 </td>
                 <td className="px-4 py-3 font-mono whitespace-nowrap">
-                  {edge.rx_bps != null && edge.tx_bps != null ? (
-                    <span>
-                      ↓{formatBps(edge.rx_bps)} ↑{formatBps(edge.tx_bps)}
-                    </span>
-                  ) : (
-                    <span className="text-muted-foreground">
-                      {formatSpeed(edge.speed_bps)}
-                    </span>
-                  )}
+                  {(() => {
+                    if (transit) {
+                      const pick = hasEdgeTraffic(
+                        transit.targetTraffic?.rxBps,
+                        transit.targetTraffic?.txBps
+                      )
+                        ? transit.targetTraffic
+                        : transit.sourceTraffic
+                      if (pick && hasEdgeTraffic(pick.rxBps, pick.txBps)) {
+                        return (
+                          <span title="Traffic port endpoint (transit L2 tidak digabungkan)">
+                            {formatTrafficSummary(pick.rxBps, pick.txBps)}
+                          </span>
+                        )
+                      }
+                      return (
+                        <span className="text-muted-foreground">
+                          {formatSpeed(pick?.speedBps ?? edge.speed_bps)}
+                        </span>
+                      )
+                    }
+                    if (hasEdgeTraffic(edge.rx_bps, edge.tx_bps)) {
+                      return (
+                        <span>
+                          {formatTrafficSummary(edge.rx_bps, edge.tx_bps)}
+                        </span>
+                      )
+                    }
+                    return (
+                      <span className="text-muted-foreground">
+                        {formatSpeed(edge.speed_bps)}
+                      </span>
+                    )
+                  })()}
                 </td>
                 <td className="px-4 py-3 text-right">
                   {dst?.kind === "unmanaged" ? (

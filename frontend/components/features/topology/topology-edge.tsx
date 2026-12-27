@@ -7,7 +7,7 @@ import {
   type Edge,
   type EdgeProps,
 } from "@xyflow/react"
-import { memo } from "react"
+import { memo, useState } from "react"
 import type { TopologyEdge } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import {
@@ -18,9 +18,12 @@ import {
   type LayoutDirection,
 } from "./topology-layout"
 import {
+  computeUtilization,
   edgeStatusKind,
-  formatBps,
   formatEdgeLinkLabel,
+  formatSpeed,
+  formatTrafficSummary,
+  hasEdgeTraffic,
   type L2TransitInfo,
 } from "./topology-utils"
 
@@ -265,6 +268,7 @@ function TopologyEdgeInner({
   target,
   data,
 }: EdgeProps<TopologyFlowEdge>) {
+  const [hovered, setHovered] = useState(false)
   const srcNode = useInternalNode(source)
   const dstNode = useInternalNode(target)
   if (!data || !srcNode || !dstNode) return null
@@ -319,9 +323,11 @@ function TopologyEdgeInner({
   const isDanger =
     statusKind === "down" || statusKind === "crit" || statusKind === "stale"
 
+  const isActiveHighlight = selected || highlighted || hovered
+
   const stroke = selected
     ? "var(--primary)"
-    : highlighted
+    : highlighted || hovered
       ? isDanger
         ? "var(--destructive)"
         : statusKind === "warn" || isTransit
@@ -344,29 +350,42 @@ function TopologyEdgeInner({
 
   const strokeWidth = selected
     ? 3.5
-    : highlighted
+    : highlighted || hovered
       ? 3
       : statusKind === "warn" || statusKind === "crit" || isTransit
         ? 2.4
         : 2
 
-  const hasTraffic =
-    edge.rx_bps !== null &&
-    edge.rx_bps !== undefined &&
-    edge.tx_bps !== null &&
-    edge.tx_bps !== undefined
+  const transitPreview = transit?.targetTraffic &&
+    hasEdgeTraffic(transit.targetTraffic.rxBps, transit.targetTraffic.txBps)
+    ? { side: "dst" as const, data: transit.targetTraffic }
+    : transit?.sourceTraffic &&
+        hasEdgeTraffic(transit.sourceTraffic.rxBps, transit.sourceTraffic.txBps)
+      ? { side: "src" as const, data: transit.sourceTraffic }
+      : null
 
-  const util = edge.utilization_pct ?? 0
+  const previewRx = isTransit ? transitPreview?.data.rxBps : edge.rx_bps
+  const previewTx = isTransit ? transitPreview?.data.txBps : edge.tx_bps
+  const previewSpeed = isTransit ? transitPreview?.data.speedBps : edge.speed_bps
+  const hasTraffic = hasEdgeTraffic(previewRx, previewTx)
+  const util = isTransit
+    ? (computeUtilization(previewRx, previewTx, previewSpeed) ?? 0)
+    : (edge.utilization_pct ?? 0)
+  const hasUtil = isTransit
+    ? computeUtilization(previewRx, previewTx, previewSpeed) != null
+    : edge.utilization_pct != null
+
+  const trafficCompact = hasTraffic
+    ? formatTrafficSummary(previewRx, previewTx, false)
+    : ""
   const trafficLabel =
     statusKind === "down"
       ? "DOWN"
       : statusKind === "stale"
         ? "STALE"
-        : isTransit
-          ? ""
-          : hasTraffic
-            ? `↓${formatBps(edge.rx_bps)} ↑${formatBps(edge.tx_bps)}${util >= 70 ? ` ${util.toFixed(0)}%` : ""}`
-            : ""
+        : trafficCompact
+          ? `${trafficCompact}${util >= 70 ? ` ${util.toFixed(0)}%` : ""}`
+          : ""
 
   const firstIsSource = geom.firstName === srcName
   const srcSide = { name: edge.source_if_name, alias: edge.source_if_alias }
@@ -379,10 +398,17 @@ function TopologyEdgeInner({
         edge.protocol,
         geom.isComb ? 10 : 13
       )
-  const fullTitle = isTransit && transit
-    ? `${geom.firstName} (${geom.firstPort || "?"}) ⇄ ${geom.secondName} (${geom.secondPort || "?"}) · via ${transit.hopNames.join(" → ")}`
-    : `${geom.firstName} (${geom.firstPort || "?"}) ${edge.bidirectional ? "⇄" : "→"} ${geom.secondName} (${geom.secondPort || "?"})`
-  const showPill = showLabels || selected || highlighted
+  const trafficTooltipText = hasTraffic
+    ? formatTrafficSummary(previewRx, previewTx, true)
+    : ""
+  const fullTitle =
+    isTransit && transit
+      ? `${geom.firstName} (${geom.firstPort || "?"}) ⇄ ${geom.secondName} (${geom.secondPort || "?"}) · via ${transit.hopNames.join(" → ")}${trafficTooltipText ? ` · ${trafficTooltipText}` : ""}`
+      : `${geom.firstName} (${geom.firstPort || "?"}) ${edge.bidirectional ? "⇄" : "→"} ${geom.secondName} (${geom.secondPort || "?"})${trafficTooltipText ? ` · ${trafficTooltipText}` : ""}`
+  const showTrafficLine = showTraffic && Boolean(trafficLabel)
+  const showPortLine = showLabels || selected || isActiveHighlight || !showTrafficLine
+  const showPill = showLabels || showTrafficLine || selected || isActiveHighlight
+  const showHoverCard = hovered && !selected
 
   return (
     <>
@@ -425,7 +451,11 @@ function TopologyEdgeInner({
           ev.stopPropagation()
           data.onSelect(edge.id)
         }}
-      />
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+      >
+        <title>{fullTitle}</title>
+      </path>
       {showPill ? (
         <EdgeLabelRenderer>
           <button
@@ -434,40 +464,143 @@ function TopologyEdgeInner({
               "nodrag nopan pointer-events-auto absolute rounded-none border-2 border-border bg-card px-1.5 py-0.5 text-center font-mono text-[9.5px] font-bold leading-tight text-foreground shadow-brutal-sm transition-opacity duration-150 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
               selected &&
                 "bg-primary text-primary-foreground hover:bg-primary",
-              highlighted && !selected && "border-primary",
+              (highlighted || hovered) && !selected && "border-primary",
               !selected &&
                 !highlighted &&
+                !hovered &&
                 (statusKind === "down" || statusKind === "stale") &&
                 "border-destructive text-destructive",
               !selected &&
                 !highlighted &&
+                !hovered &&
                 isTransit &&
                 !isDanger &&
                 "border-dashed border-warning text-warning",
-              !selected && !highlighted && statusKind === "warn" && "border-warning",
-              !selected && !highlighted && statusKind === "crit" && "border-destructive",
-              dimmed && "opacity-15"
+              !selected &&
+                !highlighted &&
+                !hovered &&
+                statusKind === "warn" &&
+                "border-warning",
+              !selected &&
+                !highlighted &&
+                !hovered &&
+                statusKind === "crit" &&
+                "border-destructive",
+              dimmed && !hovered && "opacity-15"
             )}
             onClick={(ev) => {
               ev.stopPropagation()
               data.onSelect(edge.id)
             }}
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
             style={{
               left: 0,
               top: 0,
               transform: `translate(-50%, -50%) translate(${geom.labelX}px, ${geom.labelY}px)`,
-              zIndex: selected ? 30 : highlighted ? 20 : 10,
+              zIndex: selected ? 35 : hovered ? 40 : highlighted ? 20 : 10,
             }}
             title={fullTitle}
             type="button"
           >
-            <span className="whitespace-nowrap">{portLabel}</span>
-            {showTraffic && trafficLabel ? (
+            {showPortLine ? (
+              <span className="whitespace-nowrap">{portLabel}</span>
+            ) : null}
+            {showTrafficLine ? (
               <span className="block whitespace-nowrap text-[8.5px] font-extrabold opacity-90">
                 {trafficLabel}
               </span>
             ) : null}
           </button>
+        </EdgeLabelRenderer>
+      ) : null}
+      {showHoverCard ? (
+        <EdgeLabelRenderer>
+          <div
+            className="pointer-events-none absolute w-[220px] rounded-none border-2 border-border bg-card p-2 font-mono text-[9.5px] text-foreground shadow-brutal"
+            style={{
+              left: 0,
+              top: 0,
+              transform: `translate(-50%, calc(-100% - 20px)) translate(${geom.labelX}px, ${geom.labelY}px)`,
+              zIndex: 50,
+            }}
+          >
+            <div className="truncate font-black">
+              {geom.firstName} ⇄ {geom.secondName}
+            </div>
+            <div className="mt-0.5 truncate text-[9px] text-muted-foreground">
+              {geom.firstPort || "?"} ⇄ {geom.secondPort || "?"}
+            </div>
+            {isTransit && transit ? (
+              <div className="mt-1.5 space-y-1 border-t border-border/50 pt-1.5 text-[9px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-muted-foreground">
+                    SRC {edge.source_if_name || "?"}
+                  </span>
+                  <span className="shrink-0 font-bold tabular-nums">
+                    {hasEdgeTraffic(
+                      transit.sourceTraffic?.rxBps,
+                      transit.sourceTraffic?.txBps
+                    )
+                      ? formatTrafficSummary(
+                          transit.sourceTraffic?.rxBps,
+                          transit.sourceTraffic?.txBps,
+                          false
+                        )
+                      : "—"}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-muted-foreground">
+                    DST {edge.target_if_name || "?"}
+                  </span>
+                  <span className="shrink-0 font-bold tabular-nums">
+                    {hasEdgeTraffic(
+                      transit.targetTraffic?.rxBps,
+                      transit.targetTraffic?.txBps
+                    )
+                      ? formatTrafficSummary(
+                          transit.targetTraffic?.rxBps,
+                          transit.targetTraffic?.txBps,
+                          false
+                        )
+                      : "—"}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-1.5 border-t border-border/50 pt-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-bold tabular-nums">
+                    {hasTraffic ? trafficTooltipText : "Traffic belum tersedia"}
+                  </span>
+                  {previewSpeed ? (
+                    <span className="shrink-0 text-[9px] text-muted-foreground">
+                      {formatSpeed(previewSpeed)}
+                    </span>
+                  ) : null}
+                </div>
+                {hasUtil ? (
+                  <div className="mt-1 h-1.5 w-full overflow-hidden border border-border bg-background">
+                    <div
+                      className={cn(
+                        "h-full",
+                        util >= 90
+                          ? "bg-destructive"
+                          : util >= 70
+                            ? "bg-warning"
+                            : "bg-success"
+                      )}
+                      style={{ width: `${Math.min(100, util)}%` }}
+                    />
+                  </div>
+                ) : null}
+              </div>
+            )}
+            <div className="mt-1 text-[8.5px] font-bold uppercase tracking-wider text-muted-foreground">
+              Klik untuk grafik traffic
+            </div>
+          </div>
         </EdgeLabelRenderer>
       ) : null}
     </>
