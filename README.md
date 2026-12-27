@@ -1,279 +1,328 @@
 # ZentMonitor
 
-Data-monitoring poller + REST backend + web UI. One Go binary runs an
-in-process poller (ICMP / SNMP / Python-script collectors) and serves both the
-HTTP API and the statically exported Next.js frontend from a single origin.
-Auth is per-user JWT with three roles (`superadmin`, `manager`, `client`);
-`client` users only see devices in their own corporate.
+Platform monitoring jaringan dan perangkat (poller + REST backend + web UI) dalam **satu binary Go**. Proses tunggal ini menjalankan engine polling (`ICMP`, `SNMP`, script `Python`), collector **NetFlow/IPFIX**, **auto-discovery topologi**, menyajikan REST API (`/api`), sekaligus melayani antarmuka web **Next.js** (static export) dari satu origin yang sama.
 
-## Layout
+Autentikasi menggunakan **JWT per pengguna** dengan tiga role RBAC:
+- **`superadmin`** — akses penuh (kelola user, corporate, konfigurasi SLA/logo, layout dashboard, monitoring server, hapus data).
+- **`manager`** — operasional (tambah/ubah perangkat, kredensial OLT, vendor, insiden/RFO, lihat log masalah, topologi, dan kelola notifikasi; tanpa hapus permanen).
+- **`client`** — read-only dan dibatasi hanya pada perangkat milik `corporate_id` masing-masing.
 
-Monorepo. Each app is self-contained (its own manifest/env); the repo root only
-groups them.
+---
 
-```
-go.mod / go.sum / .env        -> live inside backend/ (not root)
-backend/
-  go.mod  go.sum  .env(.example)
-  main.go                entrypoint (API + poller in one process)
-  config/                env config loader only
-  models/                table structs + DB access (pool, migrations, queries)
-  services/              business logic between controllers and models
-  controllers/           chi router + HTTP handlers (the "brain")
-  poller/                scheduler + worker pool + collectors (icmp/snmp/script)
-  snmpoid/               per-vendor SNMP OID profiles (mikrotik/, ...)
-  migrations/            goose SQL (embedded)
-  scripts/               example Python collector + olt_cdata/
-  tools/snmpdump/        SNMP walk/debug helper
-frontend/                Next.js app (static export, served by the Go binary)
-deployments/             docker-compose + Dockerfile
-notes/backend/           operational notes (TimescaleDB, GeoIP, ...)
-```
+## Fitur Utama
 
-Layering (explicit MVC, no view since this is a JSON backend):
+- **Polling Multi-Protokol**: `ICMP` (latency, jitter, packet loss, status up/down), `SNMP` v1/v2c (profile per vendor seperti MikroTik, auto-discovery interface & OID), dan collector **`script` Python** (termasuk scraper **OLT C-Data**).
+- **NetFlow / IPFIX Collector (UDP)**: menerima flow v5/v9/IPFIX, mengelompokkan trafik per AS dan IP dengan lookup negara/ASN lokal, serta kebijakan retensi otomatis 14 hari pada TimescaleDB.
+- **Auto-Discovery Topologi Jaringan**: memindai tabel tetangga SNMP (`LLDP-MIB`, `MikroTik mtxrNeighborTable`, `Cisco CDP-MIB`), mengkorelasikan link L2/L3 (termasuk penyederhanaan unmanaged bridge), overlay trafik/status live, dan posisi node yang dapat disimpan.
+- **Availability, SLA & Insiden (RFO PDF)**: perhitungan uptime harian & bulanan berbasis kebijakan SLA yang dapat dikonfigurasi, pencatatan insiden manual + catatan tindakan (+ foto opsional di Cloudflare R2), ekspor laporan **RFO PDF** dan **Traffic Usage PDF**.
+- **Log Masalah & Notifikasi**: pencatatan kegagalan poller dan error aplikasi (`5xx`/panic), notifikasi browser via **Web Push (VAPID)**, serta **Webhook** (mis. ke n8n) saat perangkat down.
+- **GeoIP & ASN Enrichment**: lookup lokal IPinfo Lite MMDB (`country_asn.mmdb`) dengan auto-update berkala.
+- **Dashboard Kustom**: papan widget per user (`stats`, `devices`, `health`, `graph`, `card`) yang diatur oleh `superadmin`.
+- **Self-Monitoring**: endpoint `/api/monitoring` (halaman `/monitoring`) untuk memantau metrik HTTP, kesehatan database/TimescaleDB, jumlah baris NetFlow, dan kesegaran poller.
 
-```
-request → controllers → services → models → Postgres
-poller (background) → models → Postgres
+---
+
+## Arsitektur & Struktur Proyek
+
+Monorepo dengan manifest dan `.env` terpisah di masing-masing aplikasi (`go.mod` / `go.sum` / `.env` ada di dalam `backend/`, bukan di root).
+
+```text
+request  → controllers → services → models → PostgreSQL / TimescaleDB
+poller   → (background worker pool)  → models → PostgreSQL / TimescaleDB
+netflow  → (UDP listener :2055)      → models → PostgreSQL / TimescaleDB
+topology → (SNMP neighbor runner)    → models → PostgreSQL / TimescaleDB
 ```
 
-- `config` only loads env vars.
-- `models` maps tables to structs and owns all SQL (pool init + goose migrations live here too).
-- `services` holds business logic (validation, defaults, poller-reload trigger).
-- `controllers` parse HTTP, call services, write JSON.
-- `view` is omitted: responses are rendered inline by controllers.
-
-## Run locally
-
-```bash
-cd backend
-cp .env.example .env            # edit DATABASE_* vars
-go build ./...
-go run .
+```text
+zentmonitor/
+├── backend/
+│   ├── main.go             # Entrypoint: API + poller + NetFlow + topology + retention
+│   ├── config/             # Loader env var (config.go) & pembentuk DSN PostgreSQL
+│   ├── controllers/        # Router chi, handler HTTP, JWT/RBAC, login throttle, PDF
+│   ├── services/           # Logika bisnis (+ services/pdf/ untuk render RFO & traffic PDF)
+│   ├── models/             # Struct tabel, pool pgx, migration runner, query & cagg
+│   ├── migrations/         # SQL goose (embedded, 00001..00038)
+│   ├── poller/             # Scheduler, worker pool, collector (icmp/snmp/script), discovery
+│   ├── netflow/            # Listener UDP NetFlow v5/v9/IPFIX + agregasi
+│   ├── topology/           # Collector LLDP/CDP/MikroTik, correlator, scheduler
+│   ├── snmpoid/            # Profil OID per vendor (mikrotik/, oids.json)
+│   ├── scripts/            # Helper script Python (example_metric.py, olt_cdata/)
+│   └── tools/snmpdump/     # Utilitas walk/debug SNMP
+├── frontend/               # Next.js App Router (output: "export"), disajikan Go
+│   ├── app/                # Route tipis (15 halaman)
+│   ├── components/         # ui/, layout/, features/<domain>/
+│   ├── hooks/              # Hook bersama (use-session.ts, dll.)
+│   └── lib/                # Client API per domain (lib/api/) & utilitas
+├── deployments/            # Dockerfile, docker-compose.yaml, override NetBird, .env.example
+├── docs/                   # API.md & BACKEND.md
+├── notes/backend/          # Catatan operasional (TimescaleDB, GeoIP, grafik, dll.)
+└── ARCHITECTURE.md         # Konvensi struktur & layer proyek
 ```
 
-Requires Go 1.26+ (goose v3 pulls a newer toolchain; Go fetches it automatically).
-Migrations run on start when `MIGRATE_ON_START=true`. Run from `backend/` so the
-module and `.env` resolve there.
+---
 
-## Config
+## Persiapan Sebelum Menyalakan Aplikasi
 
-The DSN is assembled from individual vars (no hand-written URL needed):
+Gunakan checklist ini sebelum menjalankan aplikasi pertama kali agar tidak gagal saat startup atau kehilangan fitur penting.
 
-| Var | Default | Notes |
-|-----|---------|-------|
-| `DATABASE_HOST` | `127.0.0.1` | |
-| `DATABASE_PORT` | `5432` | |
-| `DATABASE_USERNAME` | — | |
-| `DATABASE_PASSWORD` | — | |
-| `DATABASE_NAME` | — | |
-| `DATABASE_SSL_MODE` | `false` | `true` → `sslmode=require` |
-| `HTTP_ADDR` | `:8080` | |
-| `POLLER_WORKERS` | `8` | |
-| `MIGRATE_ON_START` | `true` | |
-| `WEB_DIR` | — | dir of exported UI to serve; empty disables static serving |
-| `APP_ENV` | — | set to `production` to require `JWT_SECRET`; dev may leave it empty |
-| `JWT_SECRET` | — | signs login tokens; required when `APP_ENV=production` (dev falls back to a random secret that resets sessions on restart) |
-| `AUTH_USERNAME` | `admin` | username of the first superadmin, seeded only when the users table is empty |
-| `AUTH_PASSWORD` | — | password of the seeded superadmin; change after first login |
-| `PYTHON_BIN` | OS default | interpreter for `script` collectors (`python3` in the image) |
-| `GEOIP_DB_PATH` | — | local IPinfo Lite MMDB; empty disables ASN/country lookup on targets |
-| `GEOIP_AUTO_UPDATE` | `true` | download a fresh MMDB every `GEOIP_UPDATE_INTERVAL` hours (needs `IPINFO_TOKEN`) |
-| `GEOIP_UPDATE_INTERVAL` | `24` | hours between MMDB refreshes |
-| `IPINFO_TOKEN` | — | free IPinfo token; without it auto-update is off |
-| `COMPANY_NAME` | `PT. Mampang Daya Saba` | publisher name on RFO PDFs |
-| `COMPANY_LOGO` | `/data/logo/company.png` | logo path for RFO PDFs; uploaded via `POST /api/settings/logo` |
+### 1. Kebutuhan Wajib
 
-## Docker
+| Kebutuhan | Keterangan |
+|-----------|------------|
+| **Runtime** | **Docker & Docker Compose** (direkomendasikan). Jika menjalankan lokal tanpa Docker: **Go 1.26+**, **Node.js 22+ & npm**, dan **Python 3** (untuk target berjenis `script`, misalnya OLT C-Data). |
+| **Database** | **PostgreSQL 16**. Sangat disarankan memakai **TimescaleDB** (`timescale/timescaledb:*-pg16`) untuk *hypertable*, *compression*, *continuous aggregate*, dan *retention* NetFlow. Aplikasi tetap berjalan di PostgreSQL biasa sebagai fallback, tetapi tanpa optimasi time-series. |
+| **File Environment** | Salin `deployments/.env.example` → `deployments/.env` (Docker) atau `backend/.env.example` → `backend/.env` (lokal). Jangan commit file `.env`. |
+| **Kredensial DB & Admin** | Wajib isi **`DB_PASSWORD`**, **`AUTH_USERNAME`**, dan **`AUTH_PASSWORD`** (di Docker Compose ketiganya *fail-fast* jika kosong). `AUTH_*` hanya dipakai **sekali** saat tabel `users` masih kosong untuk membuat `superadmin` pertama. |
+| **`JWT_SECRET`** | **Wajib** saat `APP_ENV=production` (Compose default mengatur `APP_ENV=production`). Buat string acak panjang dengan `openssl rand -hex 32`. Jika kosong di mode dev, server membuat secret acak baru tiap restart sehingga semua sesi login ikut batal. |
+| **Port & Jaringan** | Pastikan port **TCP `8080`** (HTTP UI/API), **TCP `5433`** (host psql di Compose, bind `127.0.0.1`), dan **UDP `2055`** (NetFlow, jika digunakan) tidak bentrok. Pastikan mesin/container punya akses outbound **ICMP**, **UDP `161`** (SNMP), dan **HTTPS** ke target OLT/device yang dipantau. |
+| **Izin Tulis Direktori Logo** | Server membuat direktori induk dari `COMPANY_LOGO` saat startup (default `/data/logo/company.png`). Di Docker Compose ini sudah ditangani named volume `logo` (atau set `LOGO_PATH` ke folder host yang writable). Di lokal non-Docker, pastikan path ini dapat ditulis user aplikasi atau arahkan ke folder lokal (mis. `./data/logo/company.png`). |
 
-One image ships the backend and the exported frontend. The Go binary serves the
-UI at `/`, the API at `/api`, and the healthcheck at `/healthz` on the same port.
+### 2. Reverse Proxy & HTTPS (Wajib untuk Production)
 
-Compose reads `deployments/.env` from the current directory, so run from
-`deployments/`:
+- Di `deployments/docker-compose.yaml`, port HTTP aplikasi hanya di-bind ke **`127.0.0.1:${HTTP_PORT:-8080}:8080`** (sengaja tidak dibuka ke `0.0.0.0`). Siapkan reverse proxy (mis. Nginx / aaPanel / Caddy / Cloudflare) di depan server untuk TLS/HTTPS dan routing ke `http://127.0.0.1:8080`.
+- HTTPS di production juga **wajib** jika mengaktifkan **Web Push (VAPID)** di browser.
+- Jika memakai proxy/Cloudflare, header IP klien asli hanya dipercaya dari peer tepercaya (loopback Nginx atau edge Cloudflare) untuk mencegah bypass *rate limit* login.
+
+### 3. Persiapan Opsional (Sesuai Fitur yang Diaktifkan)
+
+Semua fitur di bawah mati dengan aman jika dibiarkan kosong.
+
+| Fitur | Yang Harus Disiapkan | Env Terkait |
+|-------|----------------------|-------------|
+| **GeoIP & ASN (IPinfo Lite)** | Daftar token gratis di [ipinfo.io/signup](https://ipinfo.io/signup) agar server dapat mengunduh `country_asn.mmdb` otomatis. Tanpa token, auto-update mati dan Anda harus menaruh file MMDB manual di volume. | `GEOIP_DB_PATH`, `IPINFO_TOKEN`, `GEOIP_AUTO_UPDATE`, `GEOIP_UPDATE_INTERVAL`, `GEOIP_PATH` |
+| **Foto Tindakan Insiden (Cloudflare R2)** | Buat bucket R2 **private** dan API token dengan izin *Object Read & Write*. **Keempat variabel harus diisi semua atau dikosongkan semua** (server menolak startup jika hanya sebagian yang diisi). | `R2_ACCOUNT_ID`, `R2_BUCKET`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` |
+| **Web Push Notifikasi Browser (VAPID)** | Buat pasangan key sekali menggunakan `webpush.GenerateVAPIDKeys()` (dari `github.com/SherClockHolmes/webpush-go`). **Public & private key wajib diisi berpasangan.** Isi `VAPID_SUBJECT` dengan `https://...` atau `mailto:...`. Memerlukan HTTPS. | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `PUSH_ALLOWED_HOSTS` |
+| **Webhook Device Down (mis. n8n)** | Siapkan endpoint HTTP/HTTPS penerima JSON POST (`{"event","device","vendor","cid","kind","at"}`, tanpa kredensial/IP/SNMP community). Atur secret opsional yang dikirim via header `X-Zentmonitor-Secret`. | `NOTIFY_WEBHOOK_URL`, `NOTIFY_WEBHOOK_SECRET` |
+| **NetFlow / IPFIX dari Router Remote** | Default Compose bind ke `127.0.0.1:2055/udp`. Untuk menerima dari router LAN/remote, ubah `NETFLOW_BIND` ke IP LAN/VPS (atau `0.0.0.0`) dan **batasi firewall host hanya ke IP router** karena UDP NetFlow tidak terautentikasi. Tambahkan subnet publik sisi lokal di `NETFLOW_LOCAL_PREFIXES`. | `NETFLOW_BIND`, `NETFLOW_PORT`, `NETFLOW_LISTEN`, `NETFLOW_LOCAL_PREFIXES` |
+| **NetBird VPN Routing Peer** | **Linux host saja** dengan `/dev/net/tun` aktif (di Proxmox LXC, expose dulu via konfigurasi LXC). Siapkan *single-use Setup Key* dari dashboard NetBird serta network/policy ke subnet target (izinkan port SNMP/HTTPS dan aturan ICMP terpisah). | `NETBIRD`, `COMPOSE_PROFILES`, `COMPOSE_FILE`, `NETBIRD_SETUP_KEY`, `NETBIRD_MANAGEMENT_URL`, `NETBIRD_HOSTNAME`, `NETBIRD_IMAGE` |
+| **Bind Mount Host untuk Backup (aaPanel)** | Opsional jika tidak ingin memakai Docker named volume. Siapkan folder absolut di host sebelum `docker compose up`. | `PGDATA_PATH`, `GEOIP_PATH`, `LOGO_PATH` |
+| **OLT C-Data (Script Collector)** | Pastikan perangkat OLT dapat dijangkau via HTTPS dari server. Kredensial login OLT nanti dimasukkan lewat UI `/credentials` (bukan lewat `.env`). | `PYTHON_BIN` (sudah `python3` di image Docker) |
+
+> [!TIP]
+> Generate `JWT_SECRET` cepat di Linux/macOS/WSL: `openssl rand -hex 32`
+> atau di PowerShell: `[Convert]::ToHexString((1..32 | ForEach-Object { Get-Random -Max 256 })).ToLower()`
+
+---
+
+## Cara Menyalakan Aplikasi
+
+### Opsi A — Docker Compose (Direkomendasikan)
+
+Image tunggal berisi backend Go + hasil static export frontend Next.js + Python 3. Compose otomatis membaca `deployments/.env` dari direktori kerja `deployments/`.
 
 ```bash
 cd deployments
-cp .env.example .env   # edit DB_PASSWORD, AUTH_*, JWT_SECRET dll
+cp .env.example .env
+# Edit .env: WAJIB ganti DB_PASSWORD, AUTH_USERNAME, AUTH_PASSWORD, JWT_SECRET
+# Sesuaikan juga TSDB_IMAGE (pin versi stabil di production, mis. timescale/timescaledb:2.17.2-pg16)
+
 docker compose up -d --build
-curl localhost:8080/healthz
+curl http://127.0.0.1:8080/healthz
 ```
 
-Build cache: the Dockerfile uses BuildKit cache mounts (Go build/mod cache,
-Next `.next/cache`, npm cache), so `docker compose up -d` after a backend-only
-change rebuilds in ~5 s, a frontend change re-runs `next build` (~15-25 s), and
-the very first build on a fresh host takes ~50 s. No cleanup needed;
-`docker builder prune` is safe at any time.
+Respon sukses healthcheck: `{"status":"ok"}`.
 
-Compose fails to start when `DB_PASSWORD`, `AUTH_USERNAME` or `AUTH_PASSWORD` is
-unset (fail-fast `:?` interpolation). The bundled compose sets `APP_ENV=production`,
-so the server also refuses to start without `JWT_SECRET`. The `AUTH_*` pair only
-seeds the first superadmin; manage further users via `/api/users`.
+- **Build cache**: Dockerfile memakai BuildKit cache mount (Go cache, npm cache, `.next/cache`), sehingga rebuild setelah perubahan backend jauh lebih cepat.
+- **Production dari GHCR**: set `SERVER_IMAGE=ghcr.io/<USER>/zentmonitor:<TAG>` di `deployments/.env`, sesuaikan/hapus `pull_policy: build` pada `deployments/docker-compose.yaml` agar `docker compose pull` mengambil image registry, lalu jalankan `docker compose pull && docker compose up -d`.
+- **Migrasi otomatis**: `MIGRATE_ON_START=true` aktif di Compose, sehingga skema database (dan ekstensi/hypertable TimescaleDB bila tersedia) otomatis dipasang saat server start.
+- **Resource DB**: container `timescaledb` dibatasi 2 GB RAM dengan `TS_TUNE_MEMORY=2048MB` dan override `-c` (`shared_buffers=512MB`, dll.) agar tidak ter-tune mengikuti RAM host.
 
-Compose-only knobs (all optional) live in the same `.env`: `SERVER_IMAGE`,
-`TSDB_IMAGE`, `DB_USER`, `DB_NAME`, `DB_HOST_PORT` (host port for psql, bound to
-`127.0.0.1` only), `HTTP_PORT`, `PGDATA_PATH` (host path → bind mount for
-`pgdata`; empty = named volume), `GEOIP_*` / `IPINFO_TOKEN` / `GEOIP_PATH`,
-`COMPANY_NAME` / `COMPANY_LOGO` / `LOGO_PATH`, and the NetBird pair below. The
-`timescaledb` container is tuned via `TS_TUNE_MEMORY`/`TS_TUNE_NUM_CPUS` plus
-`-c` overrides, so it stays sized for the 2 GB container limit rather than the
-host's RAM.
+#### Mengaktifkan NetBird (Opsional)
 
-Production: set `SERVER_IMAGE` to the GHCR image, then `docker compose pull &&
-docker compose up -d` (still inside `deployments/`).
-
-### NetBird (opt-in)
-
-Default mode uses the Compose `backend` network. To let the poller's outbound
-traffic reach a remote subnet through a NetBird routing peer, add the optional
-override. Both settings live in `deployments/.env`:
+Tambahkan pada `deployments/.env`:
 
 ```dotenv
 NETBIRD=true
 COMPOSE_PROFILES=netbird
 COMPOSE_FILE=docker-compose.yaml:docker-compose.netbird.yaml
-NETBIRD_SETUP_KEY=<setup key from NetBird dashboard>
-# NETBIRD_MANAGEMENT_URL=https://api.example.com:443   # empty = NetBird Cloud
+NETBIRD_SETUP_KEY=<setup-key-dari-dashboard-netbird>
+# NETBIRD_MANAGEMENT_URL=https://api.example.com:443   # kosong = NetBird Cloud
 ```
 
-Then the usual `docker compose up -d`. `NETBIRD` is a human-facing marker only;
-Compose actually reads `COMPOSE_PROFILES` and `COMPOSE_FILE`. Revert all three
-to `false` / empty to go back.
+Lalu jalankan `docker compose up -d` dari `deployments/`. Container `zentmonitor-netbird` berjalan di `network_mode: host` untuk memasang route NetBird di host; `server` dan `timescaledb` tetap di bridge network. Jangan hapus volume `netbird-client` tanpa membuat setup key baru karena key bersifat *single-use*. Untuk kembali ke mode normal, kembalikan ketiga variabel ke `false` / kosong.
 
-In this mode only an extra `zentmonitor-netbird` container is added, running on
-the host network so it installs the NetBird routes on the host. The app is
-unchanged: `server` and `timescaledb` stay on the bridge network, so the UI/API
-is still published on `${HTTP_PORT}` and Postgres on `127.0.0.1:${DB_HOST_PORT}`.
-Outbound traffic from `server` goes bridge → host → NetBird route; this relies on
-the host forwarding packets (normally on because Docker enables `ip_forward`).
+### Opsi B — Lokal (Development)
 
-Notes: requires a working `/dev/net/tun` on the host (inside Proxmox LXC, expose
-it via the LXC config first), Linux host only (Docker Desktop on macOS/Windows is
-not equivalent), and the NetBird peer itself does inbound/routing only if you add
-dashboard policy. The setup key is single-use; the enrolled identity persists in
-the `netbird-client` volume — do not delete it without generating a new key. In
-the NetBird dashboard add a network for the target subnet and a policy allowing
-this peer to the ports the poller uses; ICMP needs its own allow rule, so a failed
-`ping` does not mean the route is down.
+#### 1. Jalankan PostgreSQL / TimescaleDB
 
-The frontend calls the API same-origin by default. `NEXT_PUBLIC_API_BASE_URL` is
-a build-time value baked into the image: empty (default) means relative `/api`,
-so changing it requires rebuilding the image. (Dev without the env var falls
-back to `http://localhost:8080`.)
+TimescaleDB tidak tersedia native di Windows; jalankan lewat Docker (Linux/macOS/WSL):
 
-DB tidak diekspos publik; untuk admin/psql akses lewat `127.0.0.1:5433`
-(SSH tunnel). Detail production (aaPanel, retention, backup) lihat
-`notes/backend/timescaledb-not-installed-in-development.md`.
+```bash
+docker run -d --name zentmonitor-tsdb \
+  --restart unless-stopped \
+  -e POSTGRES_USER=zentmonitor \
+  -e POSTGRES_PASSWORD=zentmonitor \
+  -e POSTGRES_DB=zentmonitor \
+  -p 5433:5432 \
+  -v zentmonitor_pgdata:/var/lib/postgresql/data \
+  timescale/timescaledb:latest-pg16
+```
 
-## API
+*(Alternatif: pakai PostgreSQL biasa — kode otomatis memakai tabel fallback jika ekstensi TimescaleDB tidak ditemukan. Detail lihat [notes/backend/timescaledb-not-installed-in-development.md](notes/backend/timescaledb-not-installed-in-development.md).)*
 
-Full endpoint reference, auth rules, and request examples live in
-[`docs/API.md`](docs/API.md). Summary: JWT bearer auth on every `/api` route
-except `/api/login` and `/api/settings/logo`; roles `superadmin` / `manager` /
-`client` (client is read-only and scoped to its corporate). Failed logins are
-rate-limited per client IP: 3 failures → 5 min ban, then 15 min, then 60 min,
-then permanent (cleared by a restart).
+#### 2. Jalankan Backend
 
-## Collectors
+Pastikan dijalankan dari folder `backend/` agar `go.mod` dan `.env` terbaca:
 
-- **icmp** — `config: {host, count?, size?, privileged?, ipv6?, source?, ttl?}` →
-  `icmp.rtt_avg_ms`, `icmp.rtt_min_ms`, `icmp.rtt_max_ms`, `icmp.rtt_stddev_ms`,
-  `icmp.jitter_ms`, `icmp.loss_pct`, `icmp.up`. Runs in pro-bing unprivileged
-  (UDP) mode so it does not need `CAP_NET_RAW`/admin; on Windows it falls back
-  to a raw socket automatically. A round with 100% loss is retried once with 2
-  packets before `icmp.up=0` is recorded, so one blip does not become an outage.
-  `icmp.up` is the source of the availability report.
-- **snmp** — `config: {host, port, version, community, profile?, oids?, groups?, interfaces?, interface_labels?}`.
-  v1/v2c supported; v3 not yet. Either give explicit `oids:[{name,oid}]`, or set
-  `profile` (e.g. `"mikrotik"`) to use a per-vendor OID set from
-  `backend/snmpoid/<vendor>/profile.json` (plus generic OIDs from
-  `snmpoid/oids.json`). `groups` narrows to system/cpu/memory/interfaces/health
-  (empty = all); `interfaces` is an ifIndex allowlist (empty = none polled) and
-  `interface_labels` gives them friendly names. Profile entries with
-  `walk:true` emit one metric per interface index (label `ifIndex`). Each
-  vendor's `.mib` is kept next to its profile for reference; the poller does
-  not parse raw ASN.1. `POST /api/discover` probes a host and returns vendor,
-  groups and interface list, so the UI can fill this config.
-- **script** — `config: {path, args:[], env:{}, credential_id?}`. Runs
-  `python <path> ...` (override interpreter with `PYTHON_BIN`). Must print
-  `{"metrics":[{"metric":..,"value":..,"labels":{..}}]}` to stdout.
+```bash
+cd backend
+cp .env.example .env
+# Edit DATABASE_HOST, DATABASE_PORT (5433 jika memakai Docker di atas),
+# DATABASE_USERNAME, DATABASE_PASSWORD, DATABASE_NAME, dan AUTH_PASSWORD.
+# Pada Windows/dev, arahkan COMPANY_LOGO ke path yang writable jika perlu (mis. ./data/logo/company.png).
+# Kosongkan NETFLOW_LISTEN bila port UDP 2055 tidak dibutuhkan saat dev.
 
-### OLT C-DATA
+go build ./...
+go run .
+```
 
-`scripts/olt_cdata/cdata.py` scrapes a C-DATA OLT. Host/login live in the
-`olt_credentials` table (managed on the `/credentials` page or the
-`/api/olt-credentials` API). A script target points at one record via
-`config.credential_id`; the poller reads it each poll and injects it into the
-subprocess as env (`OLT_HOST`, `OLT_PORT`, `OLT_USER`, `OLT_PASS`), overriding
-any `config.env` with the same keys. `OLT_TIMEOUT` (default 10s) bounds a single
-HTTP call and must stay below the target's `timeout_seconds`.
+#### 3. Jalankan Frontend (Mode Dev)
 
-Credentials also carry a `kind` (default `cdata`) so the same table can drive
-other vendors' scripts later. Create a credential, then a target pointing at it
-via `config.credential_id` (see `docs/API.md` for the curl examples).
+Di terminal terpisah:
 
-Use `timeout_seconds` well above `OLT_TIMEOUT`: the ONU/optical lists paginate
-(50 rows per page) so a large OLT needs many calls. Emitted metrics:
-`olt_cdata_total_onu`, `olt_cdata_registered_onu`, `olt_cdata_online_onu`,
-`olt_cdata_active_onu`, `olt_cdata_onu_alarm`, `olt_cdata_alarms_active`,
-`olt_cdata_cpu_pct`, `olt_cdata_ram_pct`, `olt_cdata_temp_c`,
-`olt_cdata_uptime_s`, `olt_cdata_pon_online` / `olt_cdata_pon_total` (label
-`pon_id`), `olt_cdata_onu_rx_power_dbm` (labels `pon_id`, `onu_id`, `onu_name`).
+```bash
+cd frontend
+cp .env.local.example .env.local   # default NEXT_PUBLIC_API_BASE_URL=http://localhost:8080
+npm ci
+npm run dev
+```
 
-Passwords are stored as plaintext (same trust model as the SNMP community
-string) and are never returned by the API. The Python client connects directly
-to the OLT, not to the database. The poller also passes `OLT_KIND` from the
-credential.
+*(Catatan: `NEXT_PUBLIC_API_BASE_URL` di-inline saat `next build`. Pada build Docker, nilainya kosong sehingga frontend memanggil API same-origin `/api`. Mengubah nilai ini pada image production mengharuskan rebuild image.)*
 
-## Incidents (RFO)
+---
 
-Operator-recorded outages live in `incidents` and are independent of the
-polling-derived availability segments: the operator owns the times and the
-free-text reason (`rfo`). `ended_at` stays `NULL` while the outage is ongoing.
-List/create/update are superadmin/manager only; the list takes the same
-`from`/`to` (RFC3339, max 32 days) as the availability endpoint and returns any
-incident overlapping the window. The availability response annotates each down
-segment with the overlapping incident, so the UI merges outages and RFOs into
-one row. `GET /api/incidents/{id}/pdf?tz=` renders a one-page report (company
-header + uploaded logo, status, metadata, impact stats, RFO note); an ongoing
-incident is labelled as such and measured to `now`.
+## Langkah Pertama Setelah Aplikasi Menyala
 
-## GeoIP
+1. Buka UI melalui reverse proxy (production) atau `http://localhost:3000` (dev frontend) / `http://127.0.0.1:8080` (Docker tunggal).
+2. Login menggunakan `AUTH_USERNAME` dan `AUTH_PASSWORD`.
+3. **Amankan akun**: buat akun `superadmin` pribadi melalui halaman `/users`, lalu hapus akun seed awal atau ganti dengan kredensial kuat (belum ada endpoint ganti password).
+4. Atur **Identitas & Logo Perusahaan** (untuk kop laporan RFO PDF) serta **Kebijakan SLA** di halaman `/settings`.
+5. Tambahkan **Corporate** (jika memisahkan akses role `client`) di `/corporates` dan **Vendor** di `/vendors`.
+6. (Opsional) Jika memantau OLT C-Data, tambahkan kredensial di halaman `/credentials`.
+7. Tambahkan perangkat di halaman `/devices` (gunakan fitur SNMP Discover untuk memilih grup dan interface otomatis).
+8. (Opsional) Jika Web Push diaktifkan, izinkan notifikasi browser agar peringatan *device down* terkirim.
+9. Cek kesehatan sistem di halaman `/monitoring` (`superadmin` saja).
 
-On create/update the backend looks up the target's IP in a local IPinfo Lite
-MMDB and stores ASN and country (`ip_asn`, `as_name`, `as_domain`,
-`country_code`, `country`); hostnames are skipped. With `IPINFO_TOKEN` set, the
-server downloads a fresh MMDB every `GEOIP_UPDATE_INTERVAL` hours and swaps it
-atomically, so a bad download never disables lookups.
+---
 
-## Frontend
+## Referensi Environment Variables
 
-Static Next.js export (`output: "export"`) served by the Go binary. Pages:
-`/login`, `/dashboard` (widget board), `/devices`, `/sensor`, `/availability`,
-`/incidents`, `/credentials`, `/users`, `/corporates`, `/monitoring`,
-`/settings`. The dashboard is a per-user widget board (stats, devices, health,
-graph, card) saved via `/api/page-layouts/dashboard`; only a superadmin can
-edit or arrange another user's layout. Auth-gating in the UI is client-side
-only (`AuthGuard` + `sessionStorage`); the API is the security boundary.
+### Backend / Aplikasi (`backend/.env` atau `environment` Compose)
 
-## Notes / TODO
+| Variabel | Default | Keterangan |
+|----------|---------|------------|
+| `DATABASE_HOST` | `127.0.0.1` | Host PostgreSQL (`timescaledb` di Compose) |
+| `DATABASE_PORT` | `5432` | Port PostgreSQL |
+| `DATABASE_USERNAME` | — | Username DB |
+| `DATABASE_PASSWORD` | — | Password DB |
+| `DATABASE_NAME` | — | Nama database |
+| `DATABASE_SSL_MODE` | `false` | `true` → `sslmode=require` |
+| `HTTP_ADDR` | `:8080` | Alamat listen HTTP server |
+| `POLLER_WORKERS` | `8` | Jumlah worker poller (`>= 1`) |
+| `MIGRATE_ON_START` | `true` | Jalankan migrasi SQL & guard TimescaleDB saat start |
+| `WEB_DIR` | — | Folder hasil static export Next.js (`/app/web` di Docker); kosong menonaktifkan static serving |
+| `APP_ENV` | — | Set `production` untuk mewajibkan `JWT_SECRET` dan mematikan CORS wildcard dev |
+| `JWT_SECRET` | — | Secret penandatangan token JWT (**wajib** saat `APP_ENV=production`) |
+| `AUTH_USERNAME` | `admin` | Username `superadmin` awal (hanya saat tabel `users` kosong) |
+| `AUTH_PASSWORD` | — | Password `superadmin` awal |
+| `PYTHON_BIN` | OS default | Interpreter untuk collector `script` (`python` di Windows, `python3` di Linux/Docker) |
+| `PROBLEM_RETENTION_DAYS` | `0` | Batas hari simpan baris masalah yang sudah pulih (`0` = simpan selamanya) |
+| `NETFLOW_LISTEN` | `:2055` | Alamat UDP listener NetFlow v5/v9/IPFIX; kosongkan untuk mematikan |
+| `NETFLOW_LOCAL_PREFIXES` | — | Daftar CIDR publik sisi lokal (pisah koma) untuk klasifikasi arah flow |
+| `TOPOLOGY_ENABLED` | `true` | Aktifkan penjadwal auto-discovery topologi SNMP |
+| `TOPOLOGY_SCAN_INTERVAL` | `30` | Interval scan topologi dalam menit (`>= 1`) |
+| `TOPOLOGY_WORKERS` | `4` | Jumlah worker scan topologi (`>= 1`) |
+| `TOPOLOGY_STALE_MISSES` | `3` | Jumlah scan gagal berturut-turut sebelum link ditandai stale (`>= 1`) |
+| `TOPOLOGY_PRUNE_DAYS` | `7` | Hari sebelum link stale otomatis dihapus (`>= 1`) |
+| `GEOIP_DB_PATH` | — | Path MMDB IPinfo Lite lokal (`/data/geoip/country_asn.mmdb` di Compose); kosong = nonaktif |
+| `GEOIP_AUTO_UPDATE` | `true` | Auto-download MMDB berkala (butuh `IPINFO_TOKEN`) |
+| `GEOIP_UPDATE_INTERVAL` | `24` | Interval refresh MMDB dalam jam |
+| `IPINFO_TOKEN` | — | Token gratis IPinfo; tanpa token auto-update tidak jalan |
+| `COMPANY_NAME` | PT. Sejahtera Bersama | Nama penerbit di kop PDF laporan |
+| `COMPANY_LOGO` | `/data/logo/company.png` | Path file logo PNG/JPEG (maks. 5 MiB, diunggah via `POST /api/settings/logo`) |
+| `R2_ACCOUNT_ID` | — | Cloudflare Account ID (foto tindakan insiden, maks. 10 MiB) |
+| `R2_BUCKET` | — | Nama bucket R2 private (dibaca via proxy API ter-autentikasi) |
+| `R2_ACCESS_KEY_ID` | — | Access Key ID token R2 |
+| `R2_SECRET_ACCESS_KEY` | — | Secret Access Key token R2 |
+| `VAPID_PUBLIC_KEY` | — | Public key VAPID untuk Web Push |
+| `VAPID_PRIVATE_KEY` | — | Private key VAPID untuk Web Push |
+| `VAPID_SUBJECT` | — | URI kontak VAPID (`https://...` atau `mailto:...`) |
+| `PUSH_ALLOWED_HOSTS` | `fcm.googleapis.com,updates.push.services.mozilla.com,web.push.apple.com,*.notify.windows.com` | Allowlist host push service tujuan (mendukung wildcard `*.suffix`) |
+| `NOTIFY_WEBHOOK_URL` | — | URL HTTP/HTTPS webhook saat device down |
+| `NOTIFY_WEBHOOK_SECRET` | — | Secret header `X-Zentmonitor-Secret` untuk webhook |
+| `METRICS_CAGG_MIN_SPAN` | — | Opsional (mis. `720h`): alihkan query grafik rentang panjang ke continuous aggregate `metrics_5m` (kosong = raw) |
+| `METRICS_CAGG_HOURLY_MIN_SPAN` | — | Opsional: aktifkan layer `metrics_1h` untuk rentang sangat panjang (kosong = nonaktif) |
 
-- There is no retention policy: `metrics` is never trimmed, and alerting is
-  deferred too. Compression runs after 2 days on 1-day chunks (~3 raw days,
-  then columnar). Storage sizing detail in
-  `notes/backend/timescaledb-not-installed-in-development.md`.
-- Auth is per-user JWT (24h) with three RBAC roles; there is no
-  password-change endpoint yet (rotate a user by deleting and re-creating it).
-- The frontend is a static export; switching to SSR/server actions means a
-  different runtime (e.g. a separate standalone server) instead of this binary.
-- `metrics` becomes a TimescaleDB hypertable when the extension is available;
-  otherwise it stays a plain Postgres table (same migration works on both).
-  Compression/chunk settings are no-ops on plain Postgres.
-- `/api/monitoring` (UI at `/monitoring`) reports HTTP/runtime load, request and
-  error rates, database health and poller freshness. Metrics are in-memory and
-  reset on restart. It always answers 200 with `status: "ok" | "degraded"`; the
-  poller is degraded until it has completed a poll and whenever no target has
-  polled within `max(2×interval, 2m)`. Superadmin only.
-- Migration files use a sequential prefix (`00001_...`); add new ones with
-  `goose create <name> sql` if the goose CLI is installed, or follow the same
-  numbering.
+### Tambahan Khusus Docker Compose (`deployments/.env`)
+
+| Variabel | Default | Keterangan |
+|----------|---------|------------|
+| `SERVER_IMAGE` | `zentmonitor:local` | Image server (isi image GHCR untuk deploy tanpa build) |
+| `TSDB_IMAGE` | `timescale/timescaledb:latest-pg16` | Image DB (disarankan pin versi stabil di production) |
+| `DB_USER` / `DB_PASSWORD` / `DB_NAME` | `zentmonitor` / *(wajib)* / `zentmonitor` | Kredensial Postgres di Compose |
+| `DB_HOST_PORT` | `5433` | Port Postgres di host (hanya `127.0.0.1`) |
+| `HTTP_PORT` | `8080` | Port HTTP server di host (hanya `127.0.0.1`) |
+| `NETFLOW_BIND` / `NETFLOW_PORT` | `127.0.0.1` / `2055` | IP bind & port UDP NetFlow di host |
+| `PGDATA_PATH` / `GEOIP_PATH` / `LOGO_PATH` | *(named volume)* | Path absolut host bila ingin bind mount |
+| `NETBIRD`, `COMPOSE_PROFILES`, `COMPOSE_FILE`, `NETBIRD_*` | `false` / *(kosong)* | Mengaktifkan container override NetBird |
+
+### Frontend (`frontend/.env.local`)
+
+| Variabel | Default | Keterangan |
+|----------|---------|------------|
+| `NEXT_PUBLIC_API_BASE_URL` | `""` (build Docker) / `http://localhost:8080` (`.env.local.example`) | Base URL API saat build time; kosong berarti same-origin `/api` |
+
+---
+
+## Ringkasan Collector & Halaman UI
+
+### Collector
+
+- **`icmp`** — `config: {host, count?, size?, privileged?, ipv6?, source?, ttl?}` → metrik `icmp.rtt_avg_ms`, `icmp.rtt_min_ms`, `icmp.rtt_max_ms`, `icmp.rtt_stddev_ms`, `icmp.jitter_ms`, `icmp.loss_pct`, `icmp.up`. Berjalan unprivileged (UDP) di Linux dan fallback raw socket di Windows.
+- **`snmp`** — `config: {host, port, version, community, profile?, oids?, groups?, interfaces?, interface_labels?}`. Mendukung **v1/v2c** (v3 belum didukung). Profil tersedia di `backend/snmpoid/` (saat ini `mikrotik` + generic `oids.json`). Gunakan `POST /api/discover` untuk memindai vendor, grup, dan interface perangkat.
+- **`script`** — `config: {path, args:[], env:{}, credential_id?}`. Menjalankan script Python yang mencetak JSON `{"metrics":[{"metric":..,"value":..,"labels":{..}}]}` ke stdout. Untuk **OLT C-Data** (`backend/scripts/olt_cdata/cdata.py`), kredensial disimpan di tabel `olt_credentials` dan diinjeksi sebagai `OLT_KIND`, `OLT_HOST`, `OLT_PORT`, `OLT_USER`, `OLT_PASS` (atur `timeout_seconds` jauh di atas `OLT_TIMEOUT` default 10s karena paginasi ONU/optikal 50 baris per halaman).
+
+### Halaman Frontend
+
+`/login`, `/dashboard`, `/devices`, `/sensor`, `/availability`, `/incidents`, `/problems`, `/flows`, `/topology`, `/credentials`, `/vendors`, `/corporates`, `/users`, `/monitoring`, `/settings`.
+
+### API & Rate Limit
+
+Referensi lengkap seluruh endpoint dan contoh `curl` ada di [docs/API.md](docs/API.md). Semua route `/api/*` memerlukan `Authorization: Bearer <token>` kecuali `POST /api/login` dan `GET /api/settings/logo`. Gagal login di-rate-limit per IP: **3 gagal → ban 5 menit**, lalu **15 menit**, **60 menit**, lalu **permanen** (direset saat restart proses).
+
+---
+
+## Verifikasi & Pengembangan
+
+```bash
+# Backend (dari backend/)
+go build ./... && go vet ./... && go test ./...
+
+# Frontend (dari frontend/)
+npm run typecheck && npm run lint && npm run build
+```
+
+Migrasi baru di `backend/migrations/` memakai penomoran berurutan (`00039_...`) dan dapat dibuat dengan `goose create <name> sql`.
+
+---
+
+## Catatan Operasional & Batasan
+
+- **Cadence polling**: `interval_seconds` diseragamkan **300 detik (5 menit)** untuk semua jenis target; `timeout_seconds` default **20 detik**.
+- **Retensi data**: tabel `flow_ip_aggregates` dan `flow_as_aggregates` memiliki retensi otomatis **14 hari** (pada TimescaleDB). Tabel `metrics` belum memiliki kebijakan retensi (kompresi berjalan setelah 2 hari pada chunk 1 hari).
+- **Ganti password user**: belum tersedia endpoint/UI ganti password; rotasi user dilakukan dengan menghapus dan membuat ulang user tersebut.
+- **Statis**: frontend di-build sebagai static export; auth-guard di UI hanya sisi klien (`sessionStorage`), keamanan sebenarnya berada di API Go.
+- **`/api/monitoring`**: menyimpan metrik HTTP secara in-memory (reset saat restart) dan selalu mengembalikan HTTP 200 dengan `status: "ok" | "degraded"`.
+- **Backup DB**: database tidak diekspos publik; untuk akses admin/psql gunakan `127.0.0.1:5433` (via SSH tunnel).
+
+---
+
+## Dokumentasi Terkait
+
+- [docs/API.md](docs/API.md) — Referensi endpoint REST API, auth, dan contoh request.
+- [docs/BACKEND.md](docs/BACKEND.md) — Detail internal backend, poller, dan penyimpanan.
+- [ARCHITECTURE.md](ARCHITECTURE.md) — Konvensi arsitektur monorepo & layer.
+- [notes/backend/timescaledb-not-installed-in-development.md](notes/backend/timescaledb-not-installed-in-development.md) — Panduan TimescaleDB dev & production (aaPanel).
+- [notes/backend/geoip-asn-lookup.md](notes/backend/geoip-asn-lookup.md) — Catatan GeoIP/ASN IPinfo Lite.
+- [notes/backend/graph-range-and-bucket.md](notes/backend/graph-range-and-bucket.md) — Catatan rentang grafik, bucket, dan continuous aggregates.
+- [graphify-out/GRAPH_REPORT.md](graphify-out/GRAPH_REPORT.md) — Peta knowledge graph codebase (dibangun dari commit `fad4c285`).
