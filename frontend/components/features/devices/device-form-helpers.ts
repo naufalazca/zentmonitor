@@ -11,10 +11,30 @@ export type DeviceFormProps = {
   open: boolean
   onOpenChange: (open: boolean) => void
   device: Device | null
+  prefill?: Partial<FormState> | null
   onSaved: () => void
 }
 
-export function initialForm(device: Device | null): FormState {
+export function initialForm(
+  device: Device | null,
+  prefill?: Partial<FormState> | null
+): FormState {
+  if (!device && prefill) {
+    return {
+      name: prefill.name ?? "",
+      kind: prefill.kind ?? "icmp",
+      config: {
+        ...(prefill.config ?? {}),
+        version: prefill.config?.version ?? "2c",
+      },
+      interval_seconds: prefill.interval_seconds ?? 300,
+      timeout_seconds: prefill.timeout_seconds ?? 25,
+      enabled: prefill.enabled ?? true,
+      corporate_id: prefill.corporate_id ?? "",
+      vendor_id: prefill.vendor_id ?? "",
+      circuit_id: prefill.circuit_id ?? "",
+    }
+  }
   return {
     name: device?.name ?? "",
     kind: device?.kind ?? "icmp",

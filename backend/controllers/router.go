@@ -31,6 +31,7 @@ type Server struct {
 	Push        *services.PushService
 	Flows       *services.FlowService
 	Settings    *services.SettingsService
+	Topology    *services.TopologyService
 	// Storage holds incident action photos; nil or unconfigured degrades to
 	// photo endpoints returning a validation error instead of a panic.
 	Storage *services.R2Storage
@@ -181,6 +182,18 @@ func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 				r.Route("/page-layouts/{page}", func(r chi.Router) {
 					r.Get("/", s.getPageLayout)
 					r.With(RequireRole(models.RoleSuperadmin)).Put("/", s.savePageLayout)
+				})
+
+				// Auto-detected network topology: operational detail limited to
+				// superadmin and manager.
+				r.Route("/topology", func(r chi.Router) {
+					r.Use(RequireRole(models.RoleSuperadmin, models.RoleManager))
+					r.Get("/", s.getTopology)
+					r.Post("/scan", s.scanTopology)
+					r.Get("/scan/status", s.topologyScanStatus)
+					r.Get("/targets/{id}/neighbors", s.targetNeighbors)
+					r.Put("/layout", s.saveTopologyLayout)
+					r.Delete("/layout", s.resetTopologyLayout)
 				})
 
 				r.With(RequireRole(models.RoleSuperadmin, models.RoleManager)).Post("/discover", s.discover)

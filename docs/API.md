@@ -48,6 +48,12 @@ are rate-limited per client IP: 3 failures → 5 min ban, then 15 min, then
 | POST | `/api/settings/logo` | upload PNG/JPEG logo, max 5 MB (superadmin) |
 | GET/PUT | `/api/page-layouts/{page}` | per-user widget layout for `dashboard` (superadmin may pass `?user_id=`; save is superadmin only) |
 | POST | `/api/discover` | one-shot SNMP discovery (superadmin, manager); always 200, `ok:false` on failure |
+| GET | `/api/topology` | auto-detected network topology graph (`nodes`, `edges`, `stats`, `scan_status`, `layout_updated_at`) with live metrics overlay (superadmin, manager) |
+| POST | `/api/topology/scan` | trigger background SNMP neighbor scan; empty body or `{}` scans all enabled SNMP targets, `{"target_id":"<uuid>"}` scans one (202 started / 200 already running; superadmin, manager) |
+| GET | `/api/topology/scan/status` | current topology scan progress and per-target errors (superadmin, manager) |
+| GET | `/api/topology/targets/{id}/neighbors` | fingerprint, interface inventory, and raw neighbor observations for one target (superadmin, manager) |
+| PUT | `/api/topology/layout` | save operator-pinned node positions `{"positions":{"<nodeId>":{"x":0,"y":0}}}` (superadmin, manager) |
+| DELETE | `/api/topology/layout` | reset saved topology node positions (204; superadmin, manager) |
 | GET/POST/DELETE | `/api/users` | user management (superadmin only) |
 | GET/POST/PUT/DELETE | `/api/corporates` | corporate management (list: manager; writes: superadmin) |
 

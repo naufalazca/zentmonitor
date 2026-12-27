@@ -23,6 +23,7 @@ import (
 	"zentmonitor/netflow"
 	"zentmonitor/poller"
 	"zentmonitor/services"
+	"zentmonitor/topology"
 )
 
 func main() {
@@ -121,6 +122,28 @@ func run() error {
 		close(netflowDone)
 	}
 
+	// Topology discovery runs outside the main metric poller so slow SNMP
+	// neighbor walks never impact SLA availability polling.
+	topoRunner := topology.NewRunner(
+		st,
+		topology.SNMPCollector{},
+		cfg.TopologyWorkers,
+		time.Duration(cfg.TopologyScanInterval)*time.Minute,
+		cfg.TopologyStaleMisses,
+		time.Duration(cfg.TopologyPruneDays)*24*time.Hour,
+	)
+	topoDone := make(chan struct{})
+	if cfg.TopologyEnabled {
+		go func() {
+			defer close(topoDone)
+			if err := topoRunner.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+				slog.Error("topology runner stopped", "err", err)
+			}
+		}()
+	} else {
+		close(topoDone)
+	}
+
 	// Hourly, not daily: an idle app problem should turn "Pulih" within an hour
 	// of its 24h idle mark, not up to a day later.
 	go problems.StartRetention(ctx, time.Hour)
@@ -142,6 +165,7 @@ func run() error {
 			Push:            push,
 			Flows:           services.NewFlowService(st),
 			Settings:        services.NewSettingsService(st),
+			Topology:        services.NewTopologyService(st, topoRunner),
 			Storage:         services.NewR2Storage(cfg.R2AccountID, cfg.R2Bucket, cfg.R2AccessKeyID, cfg.R2SecretAccessKey),
 			DBHealth:        st.Health,
 			PollerHealth:    p.Health,
@@ -172,6 +196,7 @@ func run() error {
 	_ = srv.Shutdown(shutdownCtx)
 	<-pollerDone
 	<-netflowDone
+	<-topoDone
 	return nil
 }
 

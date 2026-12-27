@@ -14,6 +14,7 @@ import {
   TriangleAlert,
   Truck,
   Users,
+  Waypoints,
   X,
 } from "lucide-react"
 import Link from "next/link"
@@ -204,6 +205,18 @@ function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
           <Network aria-hidden="true" className="size-4" />
           NetFlow
         </Link>
+
+        {canManageIncidents ? (
+          <Link
+            aria-current={pathname.startsWith("/topology") ? "page" : undefined}
+            className={itemBase}
+            href="/topology"
+            onClick={onNavigate}
+          >
+            <Waypoints aria-hidden="true" className="size-4" />
+            Topologi
+          </Link>
+        ) : null}
 
         <div className="my-4 border-t-2 border-border" />
         <SectionLabel>Pemantauan</SectionLabel>

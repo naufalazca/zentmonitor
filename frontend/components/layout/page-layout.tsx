@@ -6,15 +6,33 @@ import { cn } from "@/lib/utils"
 // PageLayout is the shell every authed page shares: header, sidebar, and the
 // one padded content column. Keeping it here means page width and gutters only
 // live in one place.
-export function PageLayout({ children }: { children: React.ReactNode }) {
+export function PageLayout({
+  children,
+  mainClassName,
+  contentClassName,
+}: {
+  children: React.ReactNode
+  mainClassName?: string
+  contentClassName?: string
+}) {
   return (
     <div className="min-h-svh">
       <PushAlert />
       <Header />
       <div className="flex">
         <Sidebar />
-        <main className="min-w-0 flex-1 px-4 py-8 sm:px-8 lg:px-10">
-          <div className="mx-auto w-full max-w-[1600px] space-y-8">
+        <main
+          className={cn(
+            "min-w-0 flex-1 px-4 py-8 sm:px-8 lg:px-10",
+            mainClassName
+          )}
+        >
+          <div
+            className={cn(
+              "mx-auto w-full max-w-[1600px] space-y-8",
+              contentClassName
+            )}
+          >
             {children}
           </div>
         </main>

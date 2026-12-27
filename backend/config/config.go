@@ -52,6 +52,13 @@ type Config struct {
 	// the flow collector (for upstream/transit routers), from NETFLOW_LOCAL_PREFIXES.
 	NetflowLocalPrefixes []netip.Prefix
 
+	// Topology auto-discovery scheduler settings.
+	TopologyEnabled      bool
+	TopologyScanInterval int // minutes
+	TopologyWorkers      int
+	TopologyStaleMisses  int
+	TopologyPruneDays    int
+
 	// R2 photo storage for incident action photos; all four set enables uploads.
 	R2AccountID       string
 	R2Bucket          string
@@ -96,6 +103,11 @@ func Load() (Config, error) {
 		CompanyLogoPath:        env("COMPANY_LOGO", "/data/logo/company.png"),
 		ProblemRetentionDays:   envInt("PROBLEM_RETENTION_DAYS", 0),
 		NetflowListen:          env("NETFLOW_LISTEN", ":2055"),
+		TopologyEnabled:        envBool("TOPOLOGY_ENABLED", true),
+		TopologyScanInterval:   envInt("TOPOLOGY_SCAN_INTERVAL", 30),
+		TopologyWorkers:        envInt("TOPOLOGY_WORKERS", 4),
+		TopologyStaleMisses:    envInt("TOPOLOGY_STALE_MISSES", 3),
+		TopologyPruneDays:      envInt("TOPOLOGY_PRUNE_DAYS", 7),
 		R2AccountID:            env("R2_ACCOUNT_ID", ""),
 		R2Bucket:               env("R2_BUCKET", ""),
 		R2AccessKeyID:          env("R2_ACCESS_KEY_ID", ""),
@@ -114,6 +126,18 @@ func Load() (Config, error) {
 	c.NetflowLocalPrefixes = prefixes
 	if c.PollerWorkers < 1 {
 		return c, fmt.Errorf("POLLER_WORKERS must be >= 1")
+	}
+	if c.TopologyEnabled && c.TopologyScanInterval < 1 {
+		return c, fmt.Errorf("TOPOLOGY_SCAN_INTERVAL must be >= 1")
+	}
+	if c.TopologyWorkers < 1 {
+		return c, fmt.Errorf("TOPOLOGY_WORKERS must be >= 1")
+	}
+	if c.TopologyStaleMisses < 1 {
+		return c, fmt.Errorf("TOPOLOGY_STALE_MISSES must be >= 1")
+	}
+	if c.TopologyPruneDays < 1 {
+		return c, fmt.Errorf("TOPOLOGY_PRUNE_DAYS must be >= 1")
 	}
 	if c.IsProduction() && c.JWTSecret == "" {
 		return c, fmt.Errorf("JWT_SECRET must be set when APP_ENV=production")

@@ -37,9 +37,10 @@ export function DeviceFormDialog({
   open,
   onOpenChange,
   device,
+  prefill,
   onSaved,
 }: DeviceFormProps) {
-  const [form, setForm] = useState<FormState>(() => initialForm(device))
+  const [form, setForm] = useState<FormState>(() => initialForm(device, prefill))
   const [error, setError] = useState("")
   const [saving, setSaving] = useState(false)
   const [discovering, setDiscovering] = useState(false)
@@ -59,7 +60,7 @@ export function DeviceFormDialog({
   useEffect(() => {
     if (!open) return
     const timer = window.setTimeout(() => {
-      const next = initialForm(device)
+      const next = initialForm(device, prefill)
       setForm(next)
       setDiscoveredInterfaces(interfaceRows(next.config ?? {}))
       setError("")
@@ -68,7 +69,7 @@ export function DeviceFormDialog({
       setPendingRemoval(null)
     }, 0)
     return () => window.clearTimeout(timer)
-  }, [device, open])
+  }, [device, prefill, open])
 
   useEffect(() => {
     if (!open) return
