@@ -32,7 +32,12 @@ import { cn } from "@/lib/utils"
 import { TopologyCanvas } from "./topology-canvas"
 import { computeTreeLayout, type LayoutDirection } from "./topology-layout"
 import { TopologyTable } from "./topology-table"
-import { dedupeVisualEdges, unmanagedPrefill } from "./topology-utils"
+import {
+  contractUnmanagedBridges,
+  dedupeVisualEdges,
+  unmanagedPrefill,
+  type L2TransitInfo,
+} from "./topology-utils"
 
 const protocolItems = {
   all: "Protokol: Semua",
@@ -79,7 +84,10 @@ export function TopologyPageContent() {
   const [error, setError] = useState("")
   const [search, setSearch] = useState("")
   const [protocol, setProtocol] = useState("all")
-  const [showUnmanaged, setShowUnmanaged] = useState(true)
+  const [showUnmanaged, setShowUnmanaged] = useState(false)
+  const [highlightedTransitIds, setHighlightedTransitIds] = useState<Set<string>>(
+    () => new Set()
+  )
   const [showStale, setShowStale] = useState(true)
   const [showTraffic, setShowTraffic] = useState(true)
   const [showLabels, setShowLabels] = useState(true)
@@ -319,17 +327,37 @@ export function TopologyPageContent() {
     })
   }, [allEdges, allNodes, search, showUnmanaged])
 
-  const filteredEdges = useMemo(() => {
+  const candidateEdges = useMemo(
+    () =>
+      allEdges.filter((edge) => {
+        if (!showStale && edge.state === "stale") return false
+        if (protocol !== "all" && edge.protocol !== protocol) return false
+        return true
+      }),
+    [allEdges, protocol, showStale]
+  )
+
+  const { filteredEdges, transitMap } = useMemo(() => {
     const vis = new Set(filteredNodes.map((n) => n.id))
-    return allEdges.filter((edge) => {
-      if (!vis.has(edge.source_node_id) || !vis.has(edge.target_node_id)) {
-        return false
+    if (showUnmanaged) {
+      return {
+        filteredEdges: candidateEdges.filter(
+          (edge) => vis.has(edge.source_node_id) && vis.has(edge.target_node_id)
+        ),
+        transitMap: new Map<string, L2TransitInfo>(),
       }
-      if (!showStale && edge.state === "stale") return false
-      if (protocol !== "all" && edge.protocol !== protocol) return false
-      return true
-    })
-  }, [allEdges, filteredNodes, protocol, showStale])
+    }
+    const contracted = contractUnmanagedBridges(allNodes, candidateEdges, vis)
+    return {
+      filteredEdges: contracted.edges,
+      transitMap: contracted.transitMap,
+    }
+  }, [allNodes, candidateEdges, filteredNodes, showUnmanaged])
+
+  const inspectorEdges = useMemo(
+    () => (showUnmanaged ? allEdges : filteredEdges),
+    [allEdges, filteredEdges, showUnmanaged]
+  )
 
   const canvasBaseEdges = useMemo(
     () => dedupeVisualEdges(filteredEdges),
@@ -502,6 +530,37 @@ export function TopologyPageContent() {
     [collapsedParents, direction, graph, layoutFor, persistPositions]
   )
 
+  const handleToggleUnmanaged = useCallback(
+    (checked: boolean) => {
+      setShowUnmanaged(checked)
+      if (!checked) {
+        setHighlightedTransitIds(new Set())
+      } else if (
+        selectedType === "edge" &&
+        selectedId?.startsWith("l2-transit:")
+      ) {
+        setSelectedType(null)
+        setSelectedId(null)
+      }
+      setFitNonce((n) => n + 1)
+    },
+    [selectedId, selectedType]
+  )
+
+  const handleRevealTransit = useCallback(
+    (hopIds: string[]) => {
+      setShowUnmanaged(true)
+      setHighlightedTransitIds(new Set(hopIds))
+      if (hopIds[0]) {
+        setSelectedType("node")
+        setSelectedId(hopIds[0])
+        setPendingFocusId(hopIds[0])
+      }
+      setFitNonce((n) => n + 1)
+    },
+    []
+  )
+
   const handleAutoLayout = useCallback(() => {
     if (!graph) return
     const fresh = computeTreeLayout(visibleNodes, visibleEdges, direction)
@@ -557,11 +616,14 @@ export function TopologyPageContent() {
               <span className="text-destructive">
                 {stats?.down_nodes ?? 0} down
               </span>{" "}
-              ·{" "}
-              <span className="text-info">
-                {stats?.unmanaged_nodes ?? 0} baru
-              </span>{" "}
-              · {stats?.total_links ?? 0} link
+              · {filteredEdges.length} link
+              {(stats?.unmanaged_nodes ?? 0) > 0 ? (
+                <span className="font-normal text-muted-foreground">
+                  {" "}
+                  ({stats?.unmanaged_nodes} unmanaged
+                  {showUnmanaged ? "" : " disembunyikan"})
+                </span>
+              ) : null}
             </span>
 
             <div className="relative min-w-[165px] flex-1 max-w-[230px]">
@@ -601,7 +663,7 @@ export function TopologyPageContent() {
               <input
                 checked={showUnmanaged}
                 className="accent-primary"
-                onChange={(ev) => setShowUnmanaged(ev.target.checked)}
+                onChange={(ev) => handleToggleUnmanaged(ev.target.checked)}
                 type="checkbox"
               />
               Unmanaged
@@ -708,7 +770,7 @@ export function TopologyPageContent() {
             </div>
           ) : view === "map" ? (
             <TopologyCanvas
-              allEdges={allEdges}
+              allEdges={inspectorEdges}
               allNodesById={allNodesById}
               collapsedParents={collapsedParents}
               direction={direction}
@@ -716,6 +778,7 @@ export function TopologyPageContent() {
               edges={visibleEdges}
               fitNonce={fitNonce}
               focusNodeId={focusNodeId}
+              highlightedTransitIds={highlightedTransitIds}
               layoutSavedMsg={layoutSavedMsg}
               leafChildrenByParent={baseLayout.leafChildrenByParent}
               nodes={visibleNodes}
@@ -726,15 +789,18 @@ export function TopologyPageContent() {
               onClearSelection={() => {
                 setSelectedType(null)
                 setSelectedId(null)
+                setHighlightedTransitIds(new Set())
               }}
               onNodeDragStart={handleNodeDragStart}
               onNodeDragStop={handleNodeDragStop}
               onResetLayout={() => void handleResetLayout()}
+              onRevealTransit={handleRevealTransit}
               onScanAll={() => void handleScan()}
               onScanTarget={(tid) => void handleScan(tid)}
               onSelectEdge={(edgeId) => {
                 setSelectedType("edge")
                 setSelectedId(edgeId)
+                setHighlightedTransitIds(new Set())
               }}
               onSelectNode={(nodeId) => {
                 setSelectedType("node")
@@ -752,6 +818,7 @@ export function TopologyPageContent() {
               selectedType={selectedType}
               showLabels={showLabels}
               showTraffic={showTraffic}
+              transitMap={transitMap}
             />
           ) : (
             <TopologyTable
@@ -761,10 +828,11 @@ export function TopologyPageContent() {
               onSelectEdge={(edgeId) => {
                 setSelectedType("edge")
                 setSelectedId(edgeId)
-                const edge = allEdges.find((e) => e.id === edgeId)
+                const edge = inspectorEdges.find((e) => e.id === edgeId)
                 if (edge) setPendingFocusId(edge.source_node_id)
                 setView("map")
               }}
+              transitMap={transitMap}
             />
           )}
         </div>

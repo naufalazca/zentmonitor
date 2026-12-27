@@ -21,6 +21,7 @@ import {
   edgeStatusKind,
   formatBps,
   formatEdgeLinkLabel,
+  type L2TransitInfo,
 } from "./topology-utils"
 
 export type TopologyEdgeData = {
@@ -38,6 +39,7 @@ export type TopologyEdgeData = {
   dimmed: boolean
   srcName: string
   dstName: string
+  transit?: L2TransitInfo
   onSelect: (edgeId: string) => void
 }
 
@@ -282,6 +284,7 @@ function TopologyEdgeInner({
     dimmed,
     srcName,
     dstName,
+    transit,
   } = data
 
   const srcRect: NodeRect = {
@@ -312,6 +315,7 @@ function TopologyEdgeInner({
   )
 
   const statusKind = edgeStatusKind(edge)
+  const isTransit = Boolean(transit)
   const isDanger =
     statusKind === "down" || statusKind === "crit" || statusKind === "stale"
 
@@ -320,12 +324,12 @@ function TopologyEdgeInner({
     : highlighted
       ? isDanger
         ? "var(--destructive)"
-        : statusKind === "warn"
+        : statusKind === "warn" || isTransit
           ? "var(--warning)"
           : "var(--primary)"
       : isDanger
         ? "var(--destructive)"
-        : statusKind === "warn"
+        : statusKind === "warn" || isTransit
           ? "var(--warning)"
           : statusKind === "unidirectional"
             ? "var(--info)"
@@ -334,7 +338,7 @@ function TopologyEdgeInner({
   const strokeDasharray =
     statusKind === "down" || statusKind === "stale"
       ? "3 5"
-      : statusKind === "unidirectional"
+      : isTransit || statusKind === "unidirectional"
         ? "6 4"
         : undefined
 
@@ -342,8 +346,8 @@ function TopologyEdgeInner({
     ? 3.5
     : highlighted
       ? 3
-      : statusKind === "warn" || statusKind === "crit"
-        ? 2.8
+      : statusKind === "warn" || statusKind === "crit" || isTransit
+        ? 2.4
         : 2
 
   const hasTraffic =
@@ -358,20 +362,26 @@ function TopologyEdgeInner({
       ? "DOWN"
       : statusKind === "stale"
         ? "STALE"
-        : hasTraffic
-          ? `↓${formatBps(edge.rx_bps)} ↑${formatBps(edge.tx_bps)}${util >= 70 ? ` ${util.toFixed(0)}%` : ""}`
-          : ""
+        : isTransit
+          ? ""
+          : hasTraffic
+            ? `↓${formatBps(edge.rx_bps)} ↑${formatBps(edge.tx_bps)}${util >= 70 ? ` ${util.toFixed(0)}%` : ""}`
+            : ""
 
   const firstIsSource = geom.firstName === srcName
   const srcSide = { name: edge.source_if_name, alias: edge.source_if_alias }
   const dstSide = { name: edge.target_if_name, alias: edge.target_if_alias }
-  const portLabel = formatEdgeLinkLabel(
-    firstIsSource ? srcSide : dstSide,
-    firstIsSource ? dstSide : srcSide,
-    edge.protocol,
-    geom.isComb ? 10 : 13
-  )
-  const fullTitle = `${geom.firstName} (${geom.firstPort || "?"}) ${edge.bidirectional ? "⇄" : "→"} ${geom.secondName} (${geom.secondPort || "?"})`
+  const portLabel = isTransit
+    ? "L2"
+    : formatEdgeLinkLabel(
+        firstIsSource ? srcSide : dstSide,
+        firstIsSource ? dstSide : srcSide,
+        edge.protocol,
+        geom.isComb ? 10 : 13
+      )
+  const fullTitle = isTransit && transit
+    ? `${geom.firstName} (${geom.firstPort || "?"}) ⇄ ${geom.secondName} (${geom.secondPort || "?"}) · via ${transit.hopNames.join(" → ")}`
+    : `${geom.firstName} (${geom.firstPort || "?"}) ${edge.bidirectional ? "⇄" : "→"} ${geom.secondName} (${geom.secondPort || "?"})`
   const showPill = showLabels || selected || highlighted
 
   return (
@@ -429,6 +439,11 @@ function TopologyEdgeInner({
                 !highlighted &&
                 (statusKind === "down" || statusKind === "stale") &&
                 "border-destructive text-destructive",
+              !selected &&
+                !highlighted &&
+                isTransit &&
+                !isDanger &&
+                "border-dashed border-warning text-warning",
               !selected && !highlighted && statusKind === "warn" && "border-warning",
               !selected && !highlighted && statusKind === "crit" && "border-destructive",
               dimmed && "opacity-15"

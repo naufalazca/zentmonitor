@@ -39,7 +39,11 @@ import {
   type EdgeRouteHint,
   type LayoutDirection,
 } from "./topology-layout"
-import { buildEdgeSlotMeta, buildParallelMeta } from "./topology-utils"
+import {
+  buildEdgeSlotMeta,
+  buildParallelMeta,
+  type L2TransitInfo,
+} from "./topology-utils"
 
 const nodeTypes: NodeTypes = {
   device: DeviceNode,
@@ -54,6 +58,8 @@ type Props = {
   edges: TopologyEdge[]
   allNodesById: Map<string, TopologyNode>
   allEdges: TopologyEdge[]
+  transitMap?: Map<string, L2TransitInfo>
+  highlightedTransitIds?: Set<string>
   positions: Record<string, TopologyNodePosition>
   edgeHints: Record<string, EdgeRouteHint>
   leafChildrenByParent: Record<string, string[]>
@@ -79,6 +85,7 @@ type Props = {
   onScanTarget: (targetId: string) => void
   onScanAll: () => void
   onAddMonitor: (node: TopologyNode) => void
+  onRevealTransit?: (hopIds: string[]) => void
   onNodeDragStart: () => void
   onNodeDragStop: (nodeId: string, pos: TopologyNodePosition) => void
   onAutoLayout: () => void
@@ -90,6 +97,8 @@ function TopologyCanvasInner({
   edges,
   allNodesById,
   allEdges,
+  transitMap,
+  highlightedTransitIds,
   positions,
   edgeHints,
   leafChildrenByParent,
@@ -115,6 +124,7 @@ function TopologyCanvasInner({
   onScanTarget,
   onScanAll,
   onAddMonitor,
+  onRevealTransit,
   onNodeDragStart,
   onNodeDragStop,
   onAutoLayout,
@@ -184,6 +194,7 @@ function TopologyCanvasInner({
           node,
           selected: selectedType === "node" && selectedId === node.id,
           highlighted: selectedAdjacentNodes.has(node.id),
+          transitHighlighted: highlightedTransitIds?.has(node.id) ?? false,
           dimmed: focusNeighbors !== null && !focusNeighbors.has(node.id),
           direction,
           leafCount: leafChildrenByParent[node.id]?.length ?? 0,
@@ -196,6 +207,7 @@ function TopologyCanvasInner({
       collapsedParents,
       direction,
       focusNeighbors,
+      highlightedTransitIds,
       leafChildrenByParent,
       linkCountByNode,
       nodes,
@@ -248,6 +260,7 @@ function TopologyCanvasInner({
             dimmed,
             srcName: allNodesById.get(edge.source_node_id)?.name ?? edge.source_node_id,
             dstName: allNodesById.get(edge.target_node_id)?.name ?? edge.target_node_id,
+            transit: transitMap?.get(edge.id),
             onSelect: onSelectEdge,
           },
         }
@@ -265,6 +278,7 @@ function TopologyCanvasInner({
       showLabels,
       showTraffic,
       slotMeta,
+      transitMap,
     ]
   )
 
@@ -403,6 +417,7 @@ function TopologyCanvasInner({
         nodesById={allNodesById}
         onAddMonitor={onAddMonitor}
         onClose={onClearSelection}
+        onRevealTransit={onRevealTransit}
         onScanTarget={onScanTarget}
         onSelectEdge={onSelectEdge}
         onSelectNode={onSelectNode}
@@ -410,6 +425,7 @@ function TopologyCanvasInner({
         scanning={scanning}
         selectedEdge={selectedEdge}
         selectedNode={selectedNode}
+        transitMap={transitMap}
       />
 
       <div className="pointer-events-auto absolute bottom-3 left-3 z-20 flex flex-wrap items-center gap-1.5">
@@ -501,7 +517,7 @@ function TopologyCanvasInner({
       </div>
 
       <div className="pointer-events-none absolute right-3 bottom-3 z-20 hidden border-2 border-border bg-card px-2 py-1 font-mono text-[10px] font-bold text-muted-foreground sm:block">
-        — 2-arah · ╌ 1-arah · ··· Down/Stale · klik untuk detail
+        — 2-arah · ╌ L2/1-arah · ··· Down/Stale · klik untuk detail
       </div>
     </div>
   )

@@ -4,11 +4,17 @@ import { Plus } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import type { TopologyEdge, TopologyNode } from "@/lib/api"
-import { edgeStatusKind, formatBps, formatSpeed } from "./topology-utils"
+import {
+  edgeStatusKind,
+  formatBps,
+  formatSpeed,
+  type L2TransitInfo,
+} from "./topology-utils"
 
 type Props = {
   edges: TopologyEdge[]
   nodesById: Map<string, TopologyNode>
+  transitMap?: Map<string, L2TransitInfo>
   onSelectEdge: (edgeId: string) => void
   onAddMonitor: (node: TopologyNode) => void
 }
@@ -16,6 +22,7 @@ type Props = {
 export function TopologyTable({
   edges,
   nodesById,
+  transitMap,
   onSelectEdge,
   onAddMonitor,
 }: Props) {
@@ -50,11 +57,12 @@ export function TopologyTable({
           {edges.map((edge) => {
             const src = nodesById.get(edge.source_node_id)
             const dst = nodesById.get(edge.target_node_id)
+            const transit = transitMap?.get(edge.id)
             const kind = edgeStatusKind(edge)
             const badgeVariant =
               kind === "down" || kind === "stale" || kind === "crit"
                 ? "destructive"
-                : kind === "warn"
+                : kind === "warn" || transit
                   ? "warning"
                   : edge.bidirectional
                     ? "success"
@@ -64,11 +72,13 @@ export function TopologyTable({
                 ? "DOWN"
                 : kind === "stale"
                   ? "STALE"
-                  : kind === "crit" || kind === "warn"
-                    ? `${(edge.utilization_pct ?? 0).toFixed(0)}%`
-                    : edge.bidirectional
-                      ? "BIDI"
-                      : "1-ARAH"
+                  : transit
+                    ? `L2 · ${transit.hopCount}H`
+                    : kind === "crit" || kind === "warn"
+                      ? `${(edge.utilization_pct ?? 0).toFixed(0)}%`
+                      : edge.bidirectional
+                        ? "BIDI"
+                        : "1-ARAH"
 
             return (
               <tr
@@ -109,7 +119,15 @@ export function TopologyTable({
                   </div>
                 </td>
                 <td className="px-4 py-3 font-mono uppercase">
-                  {edge.protocol}
+                  <div>{transit ? "L2" : edge.protocol}</div>
+                  {transit ? (
+                    <div
+                      className="max-w-[140px] truncate text-[9.5px] normal-case text-muted-foreground"
+                      title={`via ${transit.hopNames.join(" → ")}`}
+                    >
+                      via {transit.hopNames.join(" → ")}
+                    </div>
+                  ) : null}
                 </td>
                 <td className="px-4 py-3">
                   <Badge className="px-1.5 py-0 text-[9px]" variant={badgeVariant}>

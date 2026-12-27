@@ -17,6 +17,7 @@ import {
   formatBps,
   formatRelativeTime,
   formatSpeed,
+  type L2TransitInfo,
 } from "./topology-utils"
 
 type Props = {
@@ -24,6 +25,7 @@ type Props = {
   selectedEdge: TopologyEdge | null
   nodesById: Map<string, TopologyNode>
   edges: TopologyEdge[]
+  transitMap?: Map<string, L2TransitInfo>
   focusNodeId: string | null
   scanning: boolean
   onClose: () => void
@@ -32,6 +34,7 @@ type Props = {
   onToggleFocus: (nodeId: string) => void
   onScanTarget: (targetId: string) => void
   onAddMonitor: (node: TopologyNode) => void
+  onRevealTransit?: (hopIds: string[]) => void
 }
 
 function statusBadgeVariant(
@@ -49,13 +52,19 @@ function statusBadgeVariant(
   }
 }
 
-function edgeBadge(edge: TopologyEdge): {
+function edgeBadge(
+  edge: TopologyEdge,
+  transit?: L2TransitInfo
+): {
   label: string
   variant: "success" | "destructive" | "warning" | "outline"
 } {
   const kind = edgeStatusKind(edge)
   if (kind === "down") return { label: "DOWN", variant: "destructive" }
   if (kind === "stale") return { label: "STALE", variant: "destructive" }
+  if (transit) {
+    return { label: `L2 · ${transit.hopCount} HOP`, variant: "warning" }
+  }
   if (kind === "crit") {
     return {
       label: `${(edge.utilization_pct ?? 0).toFixed(0)}%`,
@@ -79,6 +88,7 @@ export function TopologyInspector({
   selectedEdge,
   nodesById,
   edges,
+  transitMap,
   focusNodeId,
   scanning,
   onClose,
@@ -87,6 +97,7 @@ export function TopologyInspector({
   onToggleFocus,
   onScanTarget,
   onAddMonitor,
+  onRevealTransit,
 }: Props) {
   if (!selectedNode && !selectedEdge) return null
 
@@ -100,7 +111,9 @@ export function TopologyInspector({
           edge={selectedEdge}
           nodesById={nodesById}
           onClose={onClose}
+          onRevealTransit={onRevealTransit}
           onSelectNode={onSelectNode}
+          transit={transitMap?.get(selectedEdge.id)}
         />
       ) : selectedNode ? (
         <NodeInspectorContent
@@ -114,6 +127,7 @@ export function TopologyInspector({
           onSelectEdge={onSelectEdge}
           onToggleFocus={onToggleFocus}
           scanning={scanning}
+          transitMap={transitMap}
         />
       ) : null}
     </aside>
@@ -124,6 +138,7 @@ function NodeInspectorContent({
   node,
   nodesById,
   edges,
+  transitMap,
   focusNodeId,
   scanning,
   onClose,
@@ -135,6 +150,7 @@ function NodeInspectorContent({
   node: TopologyNode
   nodesById: Map<string, TopologyNode>
   edges: TopologyEdge[]
+  transitMap?: Map<string, L2TransitInfo>
   focusNodeId: string | null
   scanning: boolean
   onClose: () => void
@@ -297,7 +313,8 @@ function NodeInspectorContent({
                 const peerId = isSrc ? edge.target_node_id : edge.source_node_id
                 const peerIf = isSrc ? edge.target_if_name : edge.source_if_name
                 const peerName = nodesById.get(peerId)?.name ?? peerId
-                const badge = edgeBadge(edge)
+                const transit = transitMap?.get(edge.id)
+                const badge = edgeBadge(edge, transit)
                 return (
                   <button
                     className="w-full border-2 border-border bg-background p-2 text-left font-mono text-[10px] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
@@ -338,17 +355,21 @@ function NodeInspectorContent({
 function EdgeInspectorContent({
   edge,
   nodesById,
+  transit,
   onClose,
   onSelectNode,
+  onRevealTransit,
 }: {
   edge: TopologyEdge
   nodesById: Map<string, TopologyNode>
+  transit?: L2TransitInfo
   onClose: () => void
   onSelectNode: (nodeId: string) => void
+  onRevealTransit?: (hopIds: string[]) => void
 }) {
   const srcNode = nodesById.get(edge.source_node_id)
   const dstNode = nodesById.get(edge.target_node_id)
-  const badge = edgeBadge(edge)
+  const badge = edgeBadge(edge, transit)
   const util = edge.utilization_pct ?? 0
   const fillClass =
     edgeStatusKind(edge) === "down" ||
@@ -365,7 +386,7 @@ function EdgeInspectorContent({
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-mono text-[9.5px] font-bold uppercase tracking-wider text-muted-foreground">
-              Detail Link
+              {transit ? "Detail Link Transit L2" : "Detail Link"}
             </span>
             <Badge className="px-1.5 py-0 text-[9px]" variant={badge.variant}>
               {badge.label}
@@ -408,7 +429,13 @@ function EdgeInspectorContent({
           </dt>
           <dd className="uppercase">{edge.protocol}</dd>
           <dt className="font-bold uppercase text-muted-foreground">Arah</dt>
-          <dd>{edge.bidirectional ? "Bidirectional" : "1-Arah"}</dd>
+          <dd>
+            {transit
+              ? "Transit L2 (unmanaged)"
+              : edge.bidirectional
+                ? "Bidirectional"
+                : "1-Arah"}
+          </dd>
           <dt className="font-bold uppercase text-muted-foreground">
             Confidence
           </dt>
@@ -434,6 +461,45 @@ function EdgeInspectorContent({
           </dt>
           <dd>{formatRelativeTime(edge.last_seen_at)}</dd>
         </dl>
+
+        {transit ? (
+          <div className="space-y-2 border-2 border-dashed border-warning bg-warning/10 p-2.5 font-mono text-[10px]">
+            <p className="text-[9.5px] font-extrabold uppercase tracking-wider text-warning">
+              Switch Transit Disembunyikan ({transit.hopCount})
+            </p>
+            <ol className="space-y-1">
+              {transit.hopNames.map((name, idx) => (
+                <li
+                  className="border border-border/50 bg-background/60 px-2 py-1"
+                  key={transit.hopIds[idx]}
+                >
+                  <span className="font-bold">
+                    {idx + 1}. {name}
+                  </span>
+                  {transit.hopHosts[idx] ? (
+                    <span className="block text-[9px] text-muted-foreground">
+                      {transit.hopHosts[idx]}
+                    </span>
+                  ) : null}
+                </li>
+              ))}
+            </ol>
+            <p className="text-[9.5px] leading-snug text-muted-foreground">
+              Jalur antar perangkat terdaftar melewati node unmanaged. Traffic
+              live tidak digabungkan agar tetap akurat.
+            </p>
+            {onRevealTransit ? (
+              <Button
+                className="w-full"
+                onClick={() => onRevealTransit(transit.hopIds)}
+                size="xs"
+                variant="outline"
+              >
+                Tampilkan Switch Transit
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
 
         {edge.utilization_pct !== null && edge.utilization_pct !== undefined ? (
           <div>

@@ -11,6 +11,7 @@ export type DeviceNodeData = {
   node: TopologyNode
   selected: boolean
   highlighted: boolean
+  transitHighlighted?: boolean
   dimmed: boolean
   direction: LayoutDirection
   leafCount: number
@@ -67,6 +68,7 @@ function DeviceNodeInner({ data }: NodeProps<TopologyFlowNode>) {
     node,
     selected,
     highlighted,
+    transitHighlighted,
     dimmed,
     direction,
     leafCount,
@@ -93,7 +95,8 @@ function DeviceNodeInner({ data }: NodeProps<TopologyFlowNode>) {
       className={cn(
         "relative flex min-h-[72px] w-[212px] flex-col select-none rounded-none border-2 border-border bg-card shadow-brutal-sm transition-opacity duration-150",
         isUnmanaged && "border-dashed bg-muted/90",
-        highlighted && !selected && "border-primary",
+        transitHighlighted && "border-warning bg-tone-yellow/15",
+        highlighted && !selected && !transitHighlighted && "border-primary",
         selected && "outline-2 outline-offset-2 outline-primary shadow-brutal",
         dimmed && "opacity-20"
       )}
