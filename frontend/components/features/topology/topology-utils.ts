@@ -84,6 +84,48 @@ export function formatEdgePortLabel(
   return (protocol || "LINK").toUpperCase()
 }
 
+const VLAN_NAME_PATTERNS = [
+  /^vl(an)?[\s_-]?\d{1,4}\b/i, // vlan100, Vlan100, Vl100
+  /^\d{1,4}\s*[-_:|]\s*\S/, // "1301 - Cyber"
+  /\bvlan[\s_-]?\d{1,4}\b/i, // "uplink vlan 200"
+  /^[a-z][\w/+-]*\.\d{1,4}$/i, // ether1.1301, Gi0/1.100
+]
+
+/** Returns the VLAN-looking text from an interface name or alias, or "". */
+export function vlanLabelFromPort(name?: string, alias?: string): string {
+  for (const raw of [name, alias]) {
+    const text = raw?.trim()
+    if (text && VLAN_NAME_PATTERNS.some((re) => re.test(text))) return text
+  }
+  return ""
+}
+
+/**
+ * Edge label: VLAN first, otherwise the physical interface on the second end.
+ */
+export function formatEdgeLinkLabel(
+  first: { name?: string; alias?: string },
+  second: { name?: string; alias?: string },
+  protocol?: string,
+  maxLen = 13
+): string {
+  const vlanA = vlanLabelFromPort(first.name, first.alias)
+  const vlanB = vlanLabelFromPort(second.name, second.alias)
+  const vlanMax = maxLen + 9
+  if (vlanA && vlanB) {
+    return vlanA === vlanB
+      ? compactVlanLabel(vlanA, vlanMax)
+      : `${compactVlanLabel(vlanA, vlanMax)} / ${compactVlanLabel(vlanB, vlanMax)}`
+  }
+  if (vlanA || vlanB) return compactVlanLabel(vlanA || vlanB, vlanMax)
+  const port = compactPortName(second.name, maxLen) || compactPortName(first.name, maxLen)
+  return port || (protocol || "LINK").toUpperCase()
+}
+
+function compactVlanLabel(text: string, maxLen: number): string {
+  return text.length <= maxLen ? text : `${text.slice(0, maxLen - 1)}…`
+}
+
 export function edgeOperDown(edge: TopologyEdge): boolean {
   return edge.source_oper_status === 2 || edge.target_oper_status === 2
 }

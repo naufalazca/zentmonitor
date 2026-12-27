@@ -20,7 +20,7 @@ import {
 import {
   edgeStatusKind,
   formatBps,
-  formatEdgePortLabel,
+  formatEdgeLinkLabel,
 } from "./topology-utils"
 
 export type TopologyEdgeData = {
@@ -362,10 +362,12 @@ function TopologyEdgeInner({
           ? `↓${formatBps(edge.rx_bps)} ↑${formatBps(edge.tx_bps)}${util >= 70 ? ` ${util.toFixed(0)}%` : ""}`
           : ""
 
-  const portLabel = formatEdgePortLabel(
-    geom.firstPort,
-    geom.secondPort,
-    edge.bidirectional,
+  const firstIsSource = geom.firstName === srcName
+  const srcSide = { name: edge.source_if_name, alias: edge.source_if_alias }
+  const dstSide = { name: edge.target_if_name, alias: edge.target_if_alias }
+  const portLabel = formatEdgeLinkLabel(
+    firstIsSource ? srcSide : dstSide,
+    firstIsSource ? dstSide : srcSide,
     edge.protocol,
     geom.isComb ? 10 : 13
   )

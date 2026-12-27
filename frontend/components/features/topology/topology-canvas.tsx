@@ -5,9 +5,10 @@ import {
   BackgroundVariant,
   ReactFlow,
   ReactFlowProvider,
+  useNodesInitialized,
   useReactFlow,
   type EdgeTypes,
-  type NodeChangeset,
+  NodeChangeset,
   type NodeTypes,
 } from "@xyflow/react"
 import "@xyflow/react/dist/style.css"
@@ -21,7 +22,7 @@ import {
   RotateCcw,
   Tag,
 } from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import type {
   TopologyEdge,
@@ -79,7 +80,6 @@ type Props = {
   onScanAll: () => void
   onAddMonitor: (node: TopologyNode) => void
   onNodeDragStart: () => void
-  onNodePositionChange: (nodeId: string, pos: TopologyNodePosition) => void
   onNodeDragStop: (nodeId: string, pos: TopologyNodePosition) => void
   onAutoLayout: () => void
   onResetLayout: () => void
@@ -116,13 +116,13 @@ function TopologyCanvasInner({
   onScanAll,
   onAddMonitor,
   onNodeDragStart,
-  onNodePositionChange,
   onNodeDragStop,
   onAutoLayout,
   onResetLayout,
 }: Props) {
   const { zoomIn, zoomOut, fitView, setCenter } = useReactFlow()
   const lastFitNonceRef = useRef(-1)
+  const nodesInitialized = useNodesInitialized()
 
   const focusNeighbors = useMemo(() => {
     if (!focusNodeId) return null
@@ -172,7 +172,7 @@ function TopologyCanvasInner({
     return counts
   }, [edges])
 
-  const flowNodes: TopologyFlowNode[] = useMemo(
+  const computedNodes: TopologyFlowNode[] = useMemo(
     () =>
       nodes.map((node) => ({
         id: node.id,
@@ -268,26 +268,56 @@ function TopologyCanvasInner({
     ]
   )
 
+  // React Flow needs the measured size of each node to live in the controlled
+  // nodes array. Rebuilding nodes from props without it makes every node
+  // invisible until it is re-measured, which shows up as flicker while dragging.
+  const [flowNodes, setFlowNodes] = useState<TopologyFlowNode[]>(computedNodes)
+  const [syncedNodes, setSyncedNodes] = useState(computedNodes)
+
+  if (syncedNodes !== computedNodes) {
+    setSyncedNodes(computedNodes)
+    const prevById = new Map(flowNodes.map((n) => [n.id, n]))
+    setFlowNodes(
+      computedNodes.map((next) => {
+        const old = prevById.get(next.id)
+        if (!old) return next
+        return {
+          ...next,
+          measured: old.measured,
+          width: old.width,
+          height: old.height,
+          position: old.dragging ? old.position : next.position,
+        }
+      })
+    )
+  }
+
   const handleNodesChange = useCallback(
     (changes: NodeChangeset<TopologyFlowNode>) => {
-      for (const change of changes.getByType("position")) {
-        if (change.position) {
-          onNodePositionChange(change.id, change.position)
-        }
-      }
+      const layoutChanges = changes
+        .toArray()
+        .filter(
+          (change) => change.type === "position" || change.type === "dimensions"
+        )
+      if (layoutChanges.length === 0) return
+      const subset = new NodeChangeset<TopologyFlowNode>(layoutChanges)
+      setFlowNodes((prev) => subset.applyTo(prev))
     },
-    [onNodePositionChange]
+    []
   )
 
   useEffect(() => {
     if (nodes.length === 0) return
     if (lastFitNonceRef.current === fitNonce) return
-    lastFitNonceRef.current = fitNonce
+    // fitView needs measured node sizes; fitting earlier (e.g. right after a
+    // refresh) frames the wrong bounds and leaves the map stuck in a corner.
+    if (!nodesInitialized) return
     const timer = window.setTimeout(() => {
+      lastFitNonceRef.current = fitNonce
       void fitView({ padding: 0.14, duration: 240, maxZoom: 1.15 })
     }, 60)
     return () => window.clearTimeout(timer)
-  }, [fitNonce, fitView, nodes.length])
+  }, [fitNonce, fitView, nodes.length, nodesInitialized])
 
   useEffect(() => {
     if (!pendingFocusId) return
@@ -344,6 +374,8 @@ function TopologyCanvasInner({
         <ReactFlow<TopologyFlowNode, TopologyFlowEdge>
           edgeTypes={edgeTypes}
           edges={flowEdges}
+          fitView
+          fitViewOptions={{ padding: 0.14, maxZoom: 1.15 }}
           maxZoom={2.2}
           minZoom={0.15}
           nodeTypes={nodeTypes}

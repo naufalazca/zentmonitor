@@ -41,6 +41,29 @@ const protocolItems = {
   cdp: "CDP",
 }
 
+const LAYOUT_PREFS_KEY = "zentmonitor.topology.layout"
+
+function readLayoutPrefs(): {
+  direction: LayoutDirection
+  collapsed: string[]
+} | null {
+  try {
+    const raw = window.localStorage.getItem(LAYOUT_PREFS_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as {
+      direction?: unknown
+      collapsed?: unknown
+    }
+    const dir: LayoutDirection = parsed.direction === "LR" ? "LR" : "TB"
+    const collapsed = Array.isArray(parsed.collapsed)
+      ? parsed.collapsed.filter((v): v is string => typeof v === "string")
+      : []
+    return { direction: dir, collapsed }
+  } catch {
+    return null
+  }
+}
+
 export function TopologyPageContent() {
   const session = useSession()
   const canView =
@@ -88,10 +111,23 @@ export function TopologyPageContent() {
   )
   const effectivePositionsRef = useRef<Record<string, TopologyNodePosition>>({})
   const msgTimerRef = useRef<number | null>(null)
+  const prefsReadyRef = useRef(false)
+  const savedPositionsRef = useRef<Record<string, TopologyNodePosition>>({})
+  const graphNodeIdsRef = useRef<Set<string>>(new Set())
 
   useEffect(() => {
     customPositionsRef.current = customPositions
   }, [customPositions])
+
+  useEffect(() => {
+    if (!prefsReadyRef.current) return
+    try {
+      window.localStorage.setItem(
+        LAYOUT_PREFS_KEY,
+        JSON.stringify({ direction, collapsed: [...collapsedParents] })
+      )
+    } catch {}
+  }, [direction, collapsedParents])
 
   const flashMsg = useCallback((msg: string) => {
     setLayoutSavedMsg(msg)
@@ -109,24 +145,27 @@ export function TopologyPageContent() {
       setError("")
 
       const savedPos: Record<string, TopologyNodePosition> = {}
-      let allHaveSaved = next.nodes.length > 0 && Boolean(next.layout_updated_at)
+      let anySaved = false
       for (const node of next.nodes) {
         if (node.position) {
           savedPos[node.id] = node.position
-        } else {
-          allHaveSaved = false
+          anySaved = true
         }
       }
+      savedPositionsRef.current = savedPos
+      graphNodeIdsRef.current = new Set(next.nodes.map((n) => n.id))
+      const hasSavedLayout = anySaved && Boolean(next.layout_updated_at)
 
       if (!initialLoadedRef.current) {
         initialLoadedRef.current = true
-        setCustomPositions(allHaveSaved ? savedPos : null)
+        // Saved positions are applied per node; nodes without one (new or
+        // hidden when saved) fall back to the computed layout.
+        setCustomPositions(hasSavedLayout ? savedPos : null)
         setFitNonce((n) => n + 1)
       } else if (scanJustFinishedRef.current) {
         scanJustFinishedRef.current = false
-        if (!allHaveSaved) {
-          setCustomPositions(null)
-        }
+        // Keep manual positions across a scan; only new nodes get auto-placed.
+        if (hasSavedLayout) setCustomPositions(savedPos)
         setFitNonce((n) => n + 1)
       }
     } catch (caught) {
@@ -140,6 +179,12 @@ export function TopologyPageContent() {
   useEffect(() => {
     const timer = window.setTimeout(() => {
       if (window.innerWidth < 768) setView("table")
+      const prefs = readLayoutPrefs()
+      if (prefs) {
+        setDirection(prefs.direction)
+        setCollapsedParents(new Set(prefs.collapsed))
+      }
+      prefsReadyRef.current = true
       const focusParam = new URLSearchParams(window.location.search).get("focus")
       if (focusParam) {
         const nodeId = focusParam.startsWith("target:")
@@ -202,7 +247,18 @@ export function TopologyPageContent() {
   const persistPositions = useCallback(
     async (next: Record<string, TopologyNodePosition>, label: string) => {
       try {
-        await saveTopologyLayout(next)
+        // Merge into what the server already holds so nodes that are hidden
+        // right now (collapsed/filtered) keep their saved position.
+        const ids = graphNodeIdsRef.current
+        const merged: Record<string, TopologyNodePosition> = {}
+        for (const [id, pos] of Object.entries(savedPositionsRef.current)) {
+          if (ids.has(id)) merged[id] = pos
+        }
+        for (const [id, pos] of Object.entries(next)) {
+          if (ids.has(id)) merged[id] = pos
+        }
+        await saveTopologyLayout(merged)
+        savedPositionsRef.current = merged
         flashMsg(label)
       } catch {
         flashMsg("Gagal simpan posisi")
@@ -216,16 +272,6 @@ export function TopologyPageContent() {
     setCustomPositions((prev) => prev ?? { ...effectivePositionsRef.current })
   }, [])
 
-  const handleNodePositionChange = useCallback(
-    (nodeId: string, pos: TopologyNodePosition) => {
-      setCustomPositions((prev) => ({
-        ...(prev ?? effectivePositionsRef.current),
-        [nodeId]: pos,
-      }))
-    },
-    []
-  )
-
   const handleNodeDragStop = useCallback(
     (nodeId: string, pos: TopologyNodePosition) => {
       draggingRef.current = false
@@ -237,11 +283,6 @@ export function TopologyPageContent() {
     [persistPositions]
   )
 
-  const handleChangeDirection = useCallback((nextDir: LayoutDirection) => {
-    setDirection(nextDir)
-    setCustomPositions(null)
-    setFitNonce((n) => n + 1)
-  }, [])
 
   const handleAddMonitor = useCallback((node: TopologyNode) => {
     setMonitorPrefill(unmanagedPrefill(node))
@@ -340,25 +381,63 @@ export function TopologyPageContent() {
 
   const usingCustomPositions = useMemo(() => {
     if (!customPositions || visibleNodes.length === 0) return false
-    return visibleNodes.every((node) => Boolean(customPositions[node.id]))
+    return visibleNodes.some((node) => Boolean(customPositions[node.id]))
   }, [customPositions, visibleNodes])
 
-  const effectivePositions = useMemo(
-    () =>
-      usingCustomPositions && customPositions
-        ? customPositions
-        : activeLayout.positions,
-    [activeLayout.positions, customPositions, usingCustomPositions]
-  )
+  const effectivePositions = useMemo(() => {
+    if (!usingCustomPositions || !customPositions) return activeLayout.positions
+    const merged: Record<string, TopologyNodePosition> = {
+      ...activeLayout.positions,
+    }
+    for (const node of visibleNodes) {
+      const saved = customPositions[node.id]
+      if (saved) merged[node.id] = saved
+    }
+    return merged
+  }, [activeLayout.positions, customPositions, usingCustomPositions, visibleNodes])
+
+  // Saved positions that still equal the computed layout (e.g. restored after
+  // Auto Layout + refresh) keep the layout's edge routing; hand-moved nodes don't.
+  const customMatchesLayout = useMemo(() => {
+    if (!usingCustomPositions || !customPositions) return false
+    return visibleNodes.every((node) => {
+      const saved = customPositions[node.id]
+      if (!saved) return true
+      const computed = activeLayout.positions[node.id]
+      return Boolean(computed) && saved.x === computed.x && saved.y === computed.y
+    })
+  }, [activeLayout.positions, customPositions, usingCustomPositions, visibleNodes])
 
   const effectiveEdgeHints = useMemo(
-    () => (usingCustomPositions ? {} : activeLayout.edgeHints),
-    [activeLayout.edgeHints, usingCustomPositions]
+    () =>
+      !usingCustomPositions || customMatchesLayout ? activeLayout.edgeHints : {},
+    [activeLayout.edgeHints, customMatchesLayout, usingCustomPositions]
   )
 
   useEffect(() => {
     effectivePositionsRef.current = effectivePositions
   }, [effectivePositions])
+
+  const layoutFor = useCallback(
+    (collapsed: Set<string>, dir: LayoutDirection) => {
+      const base = computeTreeLayout(filteredNodes, canvasBaseEdges, dir)
+      const hidden = new Set<string>()
+      for (const parentId of collapsed) {
+        const leaves = base.leafChildrenByParent[parentId]
+        if (!leaves || leaves.length < 2) continue
+        for (const leafId of leaves) hidden.add(leafId)
+      }
+      if (hidden.size === 0) return base.positions
+      return computeTreeLayout(
+        filteredNodes.filter((n) => !hidden.has(n.id)),
+        canvasBaseEdges.filter(
+          (e) => !hidden.has(e.source_node_id) && !hidden.has(e.target_node_id)
+        ),
+        dir
+      ).positions
+    },
+    [canvasBaseEdges, filteredNodes]
+  )
 
   const handleToggleLeaves = useCallback(
     (parentId: string) => {
@@ -380,25 +459,47 @@ export function TopologyPageContent() {
           }
         }
       }
-      setCollapsedParents((prev) => {
-        const next = new Set(prev)
-        if (next.has(parentId)) {
-          next.delete(parentId)
-        } else {
-          next.add(parentId)
-        }
-        return next
-      })
+      const nextCollapsed = new Set(collapsedParents)
+      if (nextCollapsed.has(parentId)) {
+        nextCollapsed.delete(parentId)
+      } else {
+        nextCollapsed.add(parentId)
+      }
+      setCollapsedParents(nextCollapsed)
       setCustomPositions(null)
       setFitNonce((n) => n + 1)
+      // Persist the re-laid-out tree, otherwise a refresh restores the old one.
+      void persistPositions(
+        layoutFor(nextCollapsed, direction),
+        "Layout tersimpan"
+      )
     },
     [
       allEdges,
       baseLayout.leafChildrenByParent,
       collapsedParents,
+      direction,
+      layoutFor,
+      persistPositions,
       selectedId,
       selectedType,
     ]
+  )
+
+  // The server keeps the last saved positions and restores them on refresh, so
+  // a new direction must overwrite them or the old orientation comes back.
+  const handleChangeDirection = useCallback(
+    (nextDir: LayoutDirection) => {
+      setDirection(nextDir)
+      setCustomPositions(null)
+      setFitNonce((n) => n + 1)
+      if (!graph || nextDir === direction) return
+      void persistPositions(
+        layoutFor(collapsedParents, nextDir),
+        "Layout tersimpan"
+      )
+    },
+    [collapsedParents, direction, graph, layoutFor, persistPositions]
   )
 
   const handleAutoLayout = useCallback(() => {
@@ -413,6 +514,7 @@ export function TopologyPageContent() {
     if (!graph) return
     try {
       await resetTopologyLayout()
+      savedPositionsRef.current = {}
       setCustomPositions(null)
       setCollapsedParents(new Set())
       setFocusNodeId(null)
@@ -627,7 +729,6 @@ export function TopologyPageContent() {
               }}
               onNodeDragStart={handleNodeDragStart}
               onNodeDragStop={handleNodeDragStop}
-              onNodePositionChange={handleNodePositionChange}
               onResetLayout={() => void handleResetLayout()}
               onScanAll={() => void handleScan()}
               onScanTarget={(tid) => void handleScan(tid)}
