@@ -129,19 +129,14 @@ func (snmpCollector) Collect(ctx context.Context, t models.Target) ([]models.Met
 		return nil, fmt.Errorf("snmp config: no oids and no profile metrics")
 	}
 
-	// Per-request timeout must be shorter than the whole-poll budget: a single
-	// lost UDP packet used to burn the entire ctx deadline on the first retry.
-	reqTimeout := time.Duration(t.TimeoutSeconds) * time.Second
-	if reqTimeout <= 0 || reqTimeout > 5*time.Second {
-		reqTimeout = 5 * time.Second
-	}
+	reqTimeout, reqRetries := snmpRetryBudget(t.TimeoutSeconds)
 	params := &gosnmp.GoSNMP{
 		Target:    cfg.Host,
 		Port:      cfg.Port,
 		Community: cfg.Community,
 		Version:   version,
 		Timeout:   reqTimeout,
-		Retries:   2,
+		Retries:   reqRetries,
 		MaxOids:   gosnmp.MaxOids,
 	}
 	if err := params.Connect(); err != nil {
@@ -541,4 +536,18 @@ func snmpValue(v any) (float64, bool) {
 		return rv.Float(), true
 	}
 	return 0, false
+}
+
+// snmpRetryBudget bounds what one lost UDP reply can cost. 5s x 2 retries meant
+// a single dropped datagram on a congested link ate 15s of a 25s poll cycle and
+// the remaining walk died on the deadline, leaving partial metrics plus an
+// enrich_failed problem. 3s x 1 retry caps a lost request at 6s, so a lossy
+// cycle still finishes. ponytail: fixed caps until per-target timeout_seconds
+// is tuned; pass it through here if one target ever needs a longer leash.
+func snmpRetryBudget(timeoutSeconds int) (req time.Duration, retries int) {
+	req = time.Duration(timeoutSeconds) * time.Second
+	if req <= 0 || req > 3*time.Second {
+		req = 3 * time.Second
+	}
+	return req, 1
 }
