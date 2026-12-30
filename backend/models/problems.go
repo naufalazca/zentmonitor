@@ -2,9 +2,12 @@ package models
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // Problem is one disturbance in the problem-only log. A row stays open (and its
@@ -234,4 +237,31 @@ func NormalizeProblemFilter(f ProblemFilter) (ProblemFilter, error) {
 		f.Offset = 0
 	}
 	return f, nil
+}
+
+// lastUpSampleQuery reads the newest icmp.up sample for one target, but only
+// when it is recent: a stale down sample from an earlier outage must not confirm
+// a fresh single miss. $1 is the target id, $2 the window in seconds.
+func lastUpSampleQuery() string {
+	return `
+		SELECT value
+		FROM metrics
+		WHERE target_id = $1::uuid
+		  AND metric = 'icmp.up'
+		  AND ts > now() - ($2::int * interval '1 second')
+		ORDER BY ts DESC
+		LIMIT 1`
+}
+
+// LastUpSample returns the newest icmp.up value for targetID inside window.
+// ok is false when the target has no sample that recent.
+func (s *DB) LastUpSample(ctx context.Context, targetID string, window time.Duration) (value float64, ok bool, err error) {
+	err = s.pool.QueryRow(ctx, lastUpSampleQuery(), targetID, int(window.Seconds())).Scan(&value)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	return value, true, nil
 }

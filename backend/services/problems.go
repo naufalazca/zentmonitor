@@ -44,10 +44,32 @@ func (s *ProblemService) Record(ctx context.Context, in models.ProblemInput) err
 	return err
 }
 
+// downConfirmWindow is how recent the previous icmp.up=0 sample must be for a
+// device-down alarm to fire: two failed polls in a row, never one. A lossy path
+// drops all four probes of a single round often enough to make one-strike
+// alarming useless. ponytail: fixed 15m covers the 300s cadence three times
+// over; make it per-target if the cadence ever stops being constant.
+const downConfirmWindow = 15 * time.Minute
+
 // RecordProblem is Record plus the created/name result. It matches
 // poller.ProblemRecorder, so the poller can write through the service and
-// trigger pushes for device-down alarms.
+// trigger pushes for device-down alarms. A down kind is confirmed against the
+// previous sample first: one missing round on its own opens nothing and alerts
+// nobody, the sample itself is already in metrics for the charts.
 func (s *ProblemService) RecordProblem(ctx context.Context, in models.ProblemInput) (bool, string, error) {
+	if in.TargetID != nil && downKinds[in.Kind] {
+		prevUp, ok, err := s.db.LastUpSample(ctx, *in.TargetID, downConfirmWindow)
+		if err != nil {
+			// Fail open: the DB call that records the problem is the same pool,
+			// so a broken read means a real outage would go unreported.
+			slog.Warn("problems: down confirm lookup failed", "err", err)
+		} else if ok && prevUp > 0 {
+			// Only a stored up-sample proves this is one missed round. No
+			// recent sample at all means the poll never wrote metrics (socket
+			// error, dead collector) and must not silence the alarm forever.
+			return false, "", nil
+		}
+	}
 	created, targetName, err := s.db.RecordProblem(ctx, in)
 	if err != nil {
 		return false, "", err
