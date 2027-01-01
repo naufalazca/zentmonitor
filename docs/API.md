@@ -91,6 +91,21 @@ router, and rows written before a rename keep the older name.
 
 OLT metrics carry `pon_id`/`onu_id` (`onu_name` where known) instead.
 
+## Metric stats (`/api/metrics` → `stats`)
+
+`stats` carries one row per series: `{metric, series_id, min, max, avg, count}`.
+`min`/`max` are the exact extremes of the raw samples in the window and `count`
+is the raw sample count. `avg` is a **time-weighted mean** of the returned chart
+points: each point is weighted by `ts_i − ts_{i−1}` seconds (the interval the
+stored sample covers — a rate sample is the counter delta over that interval,
+and a chart point is the last sample of its bucket). `avg` therefore equals
+volume ÷ observed duration and does not depend on poll cadence or gaps; a
+per-sample mean counted a four-hour gap as one vote and let a 60 s-cadence epoch
+outvote a 300 s one 5:1 (UPSTREAM `if12`, 30 days: 972 vs 1011 Mbps). The first
+point's lead is clipped to `from` and capped at the next interval, so a series
+that starts mid-window is not diluted. A series with no points (or no usable
+duration) keeps the SQL per-sample mean as fallback.
+
 ## Examples
 
 Create an ICMP target.

@@ -1,6 +1,7 @@
 package pdf
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -156,16 +157,30 @@ func TestTrafficFilename(t *testing.T) {
 }
 
 func TestTrafficRateStats(t *testing.T) {
-	if got := trafficRateStatsOf(nil); got != (TrafficRateStats{}) {
+	if got := trafficRateStatsOf(nil, time.Time{}); got != (TrafficRateStats{}) {
 		t.Fatalf("empty series = %+v, want zeros", got)
 	}
 	points := make([]TrafficPoint, 0, 20)
 	for i := 0; i < 20; i++ {
 		points = append(points, TrafficPoint{Value: float64(i + 1)})
 	}
-	got := trafficRateStatsOf(points)
+	got := trafficRateStatsOf(points, time.Time{})
 	if got.Peak != 20 || got.Avg != 10.5 || got.P95 != 19 {
 		t.Fatalf("stats = %+v, want peak 20 avg 10.5 p95 19", got)
+	}
+
+	// Time-weighted: a long interval must dominate the mean, not count as one
+	// vote. 10 m at 10 Mbps, 10 m at 20 Mbps, then 2 h at 4 Mbps →
+	// (10*600 + 20*600 + 4*7200) / 8400 = 5.5714 Mbps (plain mean: 11.33).
+	from := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	spaced := []TrafficPoint{
+		{TS: from.Add(10 * time.Minute), Value: 10},
+		{TS: from.Add(20 * time.Minute), Value: 20},
+		{TS: from.Add(2*time.Hour + 20*time.Minute), Value: 4},
+	}
+	got = trafficRateStatsOf(spaced, from)
+	if want := (10*600.0 + 20*600.0 + 4*7200.0) / 8400.0; math.Abs(got.Avg-want) > 1e-9 {
+		t.Fatalf("weighted avg = %v, want %v", got.Avg, want)
 	}
 }
 

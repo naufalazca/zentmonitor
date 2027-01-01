@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -1244,9 +1245,115 @@ func seriesIdentityExpr() string {
 	END`
 }
 
-// SeriesStats is the min/avg/max of one series over the queried window, computed
-// in the backend from the stored time-series samples (never from bucketed
-// chart points), so the UI shows exact peaks, dips and means.
+// TimeWeightedMean is the duration-weighted mean of one series' samples:
+// Σ(v_i × Δt_i) / ΣΔt_i with Δt_i = ts_i − ts_{i−1}. ok=false when no duration
+// is usable (duplicate timestamps), so callers keep their plain mean.
+//
+// The poller stores a rate over the interval since the previous poll
+// (value = Δoctets×8/Δt for traffic; a level read at the same cadence for
+// gauges), and a chart point is the LAST sample of its bucket. Weighting each
+// point by the time it covers makes the average equal to volume ÷ duration and
+// independent of poll cadence and gaps. A plain per-sample mean counted a 4h
+// gap as one vote and let the 60s-era of a series outvote the 300s-era 5:1
+// (measured on UPSTREAM if12 over 30 days: 972 vs 1011 Mbps, −3.9%).
+//
+// The first point represents the interval that started at or before the window
+// edge; its lead is clipped to `from` and capped at the next interval, so a
+// series that starts mid-window (new target/series) cannot inherit days of
+// empty lead as one sample.
+func TimeWeightedMean(points []Metric, from time.Time) (float64, bool) {
+	if len(points) == 0 {
+		return 0, false
+	}
+	if len(points) == 1 {
+		return points[0].Value, true
+	}
+	pts := make([]Metric, len(points))
+	copy(pts, points)
+	sort.Slice(pts, func(i, j int) bool { return pts[i].TS.Before(pts[j].TS) })
+	var sum, weight float64
+	for i := 1; i < len(pts); i++ {
+		dt := pts[i].TS.Sub(pts[i-1].TS).Seconds()
+		if dt <= 0 {
+			continue
+		}
+		sum += pts[i].Value * dt
+		weight += dt
+	}
+	lead := pts[0].TS.Sub(from).Seconds()
+	if next := pts[1].TS.Sub(pts[0].TS).Seconds(); lead > next {
+		lead = next
+	}
+	if lead > 0 {
+		sum += pts[0].Value * lead
+		weight += lead
+	}
+	if weight <= 0 {
+		return 0, false
+	}
+	return sum / weight, true
+}
+
+// TimeWeightedAverages replaces each stats row's Avg with the duration-weighted
+// mean of the chart points returned alongside it.
+//
+// Min/max stay the SQL values (exact extremes over raw samples) and count stays
+// the raw sample count; only Avg changes, because a per-sample mean is the wrong
+// question for a sampled rate. Series are matched by seriesIDOf, the Go mirror
+// of seriesIdentityExpr.
+func TimeWeightedAverages(points []Metric, stats []SeriesStats, from time.Time) {
+	if len(points) == 0 || len(stats) == 0 {
+		return
+	}
+	type key struct{ metric, series string }
+	bySeries := make(map[key][]Metric, len(stats))
+	for _, p := range points {
+		k := key{p.Metric, seriesIDOf(p)}
+		bySeries[k] = append(bySeries[k], p)
+	}
+	for i := range stats {
+		pts := bySeries[key{stats[i].Metric, stats[i].SeriesID}]
+		if avg, ok := TimeWeightedMean(pts, from); ok {
+			stats[i].Avg = avg
+		}
+	}
+}
+
+// seriesIDOf mirrors seriesIdentityExpr in Go: ifIndex, then pon_id|onu_id|
+// metric, then a named gauge's name, else "". Labels arrive from JSON with
+// numbers as float64, so format them the way Postgres' ->> text cast does.
+func seriesIDOf(m Metric) string {
+	if v, ok := m.Labels["ifIndex"]; ok {
+		return labelText(v)
+	}
+	if v, ok := m.Labels["pon_id"]; ok {
+		return labelText(v) + "|" + labelText(m.Labels["onu_id"]) + "|" + m.Metric
+	}
+	if v, ok := m.Labels["name"]; ok {
+		return labelText(v)
+	}
+	return ""
+}
+
+func labelText(v any) string {
+	switch t := v.(type) {
+	case nil:
+		return ""
+	case string:
+		return t
+	case float64:
+		return strconv.FormatFloat(t, 'f', -1, 64)
+	case bool:
+		return strconv.FormatBool(t)
+	default:
+		return fmt.Sprint(t)
+	}
+}
+
+// SeriesStats is the min/avg/max of one series over the queried window. Min and
+// max are the exact extremes of the stored samples and count is the raw sample
+// count; Avg is the time-weighted mean of the returned chart points (see
+// TimeWeightedAverages), not a per-sample mean.
 type SeriesStats struct {
 	Metric   string  `json:"metric"`
 	SeriesID string  `json:"series_id"`
@@ -1257,12 +1364,15 @@ type SeriesStats struct {
 }
 
 // QueryStats aggregates each series over the same filter as QueryMetrics.
-// Stats describe the stored samples themselves (every raw point in the window),
-// not the bucketed line the chart draws — the backend computes them from the
-// time-series data so a long range does not silently only look at one sample
-// per bucket. Error counters are still raw cumulative values in storage, so
-// their per-sample rate is derived with LAG (each sample's delta over the
-// previous one); every other metric is already a rate or a gauge.
+// Min/max/count describe the stored samples themselves (every raw sample in the
+// window), so min/max are the true peaks/dips and a long range does not look at
+// one sample per bucket. Avg is computed from raw/cagg here as a per-sample
+// mean, then replaced with the time-weighted mean of the returned chart points
+// by TimeWeightedAverages (the /api/metrics controller calls it) — this SQL
+// value is only the fallback when a series has no points. Error counters are
+// still raw cumulative values in storage, so their per-sample rate is derived
+// with LAG (each sample's delta over the previous one); every other metric is
+// already a rate or a gauge.
 func (s *DB) QueryStats(ctx context.Context, f MetricFilter) ([]SeriesStats, error) {
 	src, _ := pickCaggSource(f)
 	if src != sourceRaw {

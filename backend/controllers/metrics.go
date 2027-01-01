@@ -75,6 +75,12 @@ func (s *Server) queryMetrics(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, err)
 		return
 	}
+	// Avg is "the line's mean over time", not the mean of samples: the SQL
+	// avg(v) stays as fallback, but a gap or a cadence change would otherwise
+	// weigh one sample as much as a four-hour interval (see
+	// models.TimeWeightedAverages).
+	from, _ := f.Window()
+	models.TimeWeightedAverages(list, stats, from)
 	w.Header().Set("X-Effective-Bucket-Seconds", strconv.FormatInt(f.EffectiveBucketSeconds(), 10))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"points": list,

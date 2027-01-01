@@ -403,7 +403,7 @@ func BuildTraffic(rep TrafficReport) ([]byte, error) {
 	yy = drawTrafficCards(pdf, rep, loc, cards, totalBytes, yy)
 
 	// Methodology note stays quiet at the end of the report.
-	const noteH = 22.0
+	const noteH = 26.0
 	if yy+noteH > pageBottom {
 		pdf.AddPage()
 		yy = 22
@@ -423,9 +423,10 @@ func BuildTraffic(rep TrafficReport) ([]byte, error) {
 		"Angka volume dihitung dari integrasi sampel laju (bit/detik) dibagi 8; celah sampling "+
 			"tidak diestimasi. 1 KB = 1024 byte (B/KB/MB/GB/TB/PB). Kecepatan bandwidth memakai basis "+
 			"desimal (bps/kbps/Mbps/Gbps) dan dipisahkan per arah Download (DL) dan Upload (UL). "+
-			"Angka utama Peak, Rata-rata, dan P95 pada kartu menampilkan arah dominan agar tidak "+
-			"mencampur maksimum satu arah dengan jumlah dua arah. P95 adalah persentil ke-95 "+
-			"(95% waktu berada di bawah nilai tersebut)."), "", "L", false)
+			"Rata-rata dihitung berbobot waktu (Σ nilai × durasi antar titik ÷ total durasi), jadi "+
+			"sama dengan volume ÷ durasi. Angka utama Peak, Rata-rata, dan P95 pada kartu menampilkan "+
+			"arah dominan agar tidak mencampur maksimum satu arah dengan jumlah dua arah. P95 adalah "+
+			"persentil ke-95 (95% waktu berada di bawah nilai tersebut)."), "", "L", false)
 
 	var buf bytes.Buffer
 	if err := pdf.Output(&buf); err != nil {
@@ -590,8 +591,8 @@ func drawTrafficCards(pdf *gofpdf.Fpdf, rep TrafficReport, loc *time.Location, c
 		mTop := ruleY + 3.2
 		colW := innerW / 4.0
 
-		dlStats := trafficRateStatsOf(item.Chart.Download)
-		ulStats := trafficRateStatsOf(item.Chart.Upload)
+		dlStats := trafficRateStatsOf(item.Chart.Download, rep.From)
+		ulStats := trafficRateStatsOf(item.Chart.Upload, rep.From)
 
 		ifTotal := item.Usage.DownloadBytes + item.Usage.UploadBytes
 		volMain := "—"
@@ -894,7 +895,11 @@ func formatChartTickTime(t time.Time, span time.Duration) string {
 
 // trafficRateStatsOf reduces a direction's samples; empty series reports zeros
 // so an interface with no traffic still prints "0 bps" instead of a blank cell.
-func trafficRateStatsOf(points []TrafficPoint) TrafficRateStats {
+// Avg is the duration-weighted mean (same rule as /api/metrics): the chart
+// points are equal-time samples, so a plain mean let a missing stretch of time
+// vanish and disagreed with the Volume card in the same report (ROUTER TAMBAN
+// if7, 7 days: 98.7 vs 89.8 Mbps). Peak and P95 stay sample-based.
+func trafficRateStatsOf(points []TrafficPoint, from time.Time) TrafficRateStats {
 	if len(points) == 0 {
 		return TrafficRateStats{}
 	}
@@ -906,8 +911,10 @@ func trafficRateStatsOf(points []TrafficPoint) TrafficRateStats {
 		}
 	}
 	values := make([]float64, len(points))
+	ms := make([]models.Metric, len(points))
 	for i, p := range points {
 		values[i] = p.Value
+		ms[i] = models.Metric{Value: p.Value, TS: p.TS}
 	}
 	sort.Float64s(values)
 	// ceil(0.95·n)-th value: with 20 samples the 19th (the 2nd-highest) — the
@@ -916,7 +923,11 @@ func trafficRateStatsOf(points []TrafficPoint) TrafficRateStats {
 	if idx < 0 {
 		idx = 0
 	}
-	return TrafficRateStats{Peak: peak, Avg: sum / float64(len(values)), P95: values[idx]}
+	avg, ok := models.TimeWeightedMean(ms, from)
+	if !ok {
+		avg = sum / float64(len(values))
+	}
+	return TrafficRateStats{Peak: peak, Avg: avg, P95: values[idx]}
 }
 
 // dominantRate picks the larger direction and labels it explicitly ("DL",
