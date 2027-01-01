@@ -1523,6 +1523,71 @@ func (s *DB) TrafficUsage(ctx context.Context, f MetricFilter, interfaces []stri
 	return out, nil
 }
 
+// TrafficPeakP95 is the raw-sample peak and 95th percentile of one traffic
+// series over a window, with the raw sample count behind them.
+type TrafficPeakP95 struct {
+	Peak  float64
+	P95   float64
+	Count int64
+}
+
+// TrafficPeakP95BySeries computes peak/P95 over the RAW samples of
+// ifInOctets/ifOutOctets (the same population as the chart card's Max), keyed
+// "metric|ifIndex".
+//
+// The PDF chart is drawn from bucket-last points, so reducing those points
+// under-reads the true peak (30 d UPSTREAM if12: 2,247 vs 2,389 Mbps, −6 %)
+// and turns P95 into a percentile of one sample per bucket instead of of every
+// sample. One grouped pass with percentile_disc; measured 110 ms @7 d and
+// 1.04 s @30 d for a 25-interface target, paid only on an on-demand export.
+func (s *DB) TrafficPeakP95BySeries(ctx context.Context, f MetricFilter, interfaces []string) (map[string]TrafficPeakP95, error) {
+	from, to := f.window()
+	args := []any{}
+	add := func(v any) string {
+		args = append(args, v)
+		return fmt.Sprintf("$%d", len(args))
+	}
+	where := []string{"metric IN ('ifInOctets','ifOutOctets')", "labels ? 'ifIndex'"}
+	if f.TargetID != "" {
+		target, err := nullableUUID(f.TargetID)
+		if err != nil {
+			return nil, err
+		}
+		where = append(where, "target_id = "+add(target)+"::uuid")
+	}
+	if f.CorporateID != "" {
+		where = append(where, "target_id IN (SELECT id FROM targets WHERE corporate_id = "+add(f.CorporateID)+"::uuid)")
+	}
+	where = append(where, "ts >= "+add(from)+"::timestamptz", "ts <= "+add(to)+"::timestamptz")
+	if len(interfaces) > 0 {
+		where = append(where, "labels->>'ifIndex' = ANY("+add(interfaces)+"::text[])")
+	}
+	query := fmt.Sprintf(`
+		SELECT metric, labels->>'ifIndex' AS if_index,
+			max(value) AS peak,
+			percentile_disc(0.95) WITHIN GROUP (ORDER BY value) AS p95,
+			count(*) AS n
+		FROM metrics
+		WHERE %s
+		GROUP BY 1, 2`, strings.Join(where, " AND "))
+
+	rows, err := s.pool.Query(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := make(map[string]TrafficPeakP95)
+	for rows.Next() {
+		var metric, ifIndex string
+		var st TrafficPeakP95
+		if err := rows.Scan(&metric, &ifIndex, &st.Peak, &st.P95, &st.Count); err != nil {
+			return nil, err
+		}
+		out[metric+"|"+ifIndex] = st
+	}
+	return out, rows.Err()
+}
+
 // buildStatsQuery is split out from QueryStats so its SQL shape can be tested
 // without a database (the window functions and grouping are the fragile part).
 //

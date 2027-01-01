@@ -120,6 +120,9 @@ func TestBuildSeries(t *testing.T) {
 	if series[0].Label != "wan" || len(series[0].Download) != 1 || len(series[0].Upload) != 1 {
 		t.Fatalf("unexpected series: %+v", series[0])
 	}
+	if series[0].IfIndex != "1" {
+		t.Fatalf("IfIndex = %q, want the interface id so raw extremes can be attached", series[0].IfIndex)
+	}
 	if all := BuildSeries(points, nil); len(all) != 2 {
 		t.Fatalf("empty filter should keep every interface, got %d", len(all))
 	}
@@ -181,6 +184,15 @@ func TestTrafficRateStats(t *testing.T) {
 	got = trafficRateStatsOf(spaced, from)
 	if want := (10*600.0 + 20*600.0 + 4*7200.0) / 8400.0; math.Abs(got.Avg-want) > 1e-9 {
 		t.Fatalf("weighted avg = %v, want %v", got.Avg, want)
+	}
+
+	// Raw-sample extremes override Peak/P95; Avg stays the time-weighted mean.
+	st := trafficRateStats(spaced, from, &TrafficExtremes{Peak: 99, P95: 88})
+	if st.Peak != 99 || st.P95 != 88 {
+		t.Fatalf("extremes override = %+v, want peak 99 p95 88", st)
+	}
+	if want := (10*600.0 + 20*600.0 + 4*7200.0) / 8400.0; math.Abs(st.Avg-want) > 1e-9 {
+		t.Fatalf("avg with extremes = %v, want %v", st.Avg, want)
 	}
 }
 

@@ -76,8 +76,25 @@ func (s *Server) trafficPDF(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Peak/P95 come from the raw samples (same population as the chart card's
+	// Min/Max); the plotted points are bucket-last samples and under-read the
+	// true peak. Avg still comes from the time-weighted points.
+	extremes, err := s.Metrics.TrafficPeakP95(r.Context(), filter, interfaces)
+	if err != nil {
+		writeServiceError(w, err)
+		return
+	}
+
 	loc := pdf.DisplayLocation(q.Get("tz"))
 	series := pdf.BuildSeries(points, interfaces)
+	for i := range series {
+		if e, ok := extremes["ifInOctets|"+series[i].IfIndex]; ok {
+			series[i].DownloadExtremes = &pdf.TrafficExtremes{Peak: e.Peak, P95: e.P95}
+		}
+		if e, ok := extremes["ifOutOctets|"+series[i].IfIndex]; ok {
+			series[i].UploadExtremes = &pdf.TrafficExtremes{Peak: e.Peak, P95: e.P95}
+		}
+	}
 	report, err := pdf.BuildTraffic(pdf.TrafficReport{
 		Company:  s.CompanyName,
 		LogoPath: s.CompanyLogoPath,

@@ -27,10 +27,26 @@ type TrafficReport struct {
 
 // TrafficChart is one interface's plotted history: the same download/upload
 // lines the sensor dialog draws, kept as timestamped bps samples.
+//
+// IfIndex keys the chart back to its interface series ("ifIndex" label value).
+// DownloadExtremes/UploadExtremes optionally override the card's Peak/P95 with
+// values computed from the raw samples of the window: the chart points are
+// bucket-last samples, so reducing them under-reads the true peak and makes P95
+// a percentile of one sample per bucket instead of of every sample.
 type TrafficChart struct {
-	Label    string
-	Download []TrafficPoint
-	Upload   []TrafficPoint
+	Label            string
+	IfIndex          string
+	Download         []TrafficPoint
+	Upload           []TrafficPoint
+	DownloadExtremes *TrafficExtremes
+	UploadExtremes   *TrafficExtremes
+}
+
+// TrafficExtremes is the raw-sample Peak/P95 pair for one direction of an
+// interface, as computed by models.TrafficPeakP95BySeries.
+type TrafficExtremes struct {
+	Peak float64
+	P95  float64
 }
 
 // TrafficPoint is one timestamped bps sample.
@@ -69,7 +85,7 @@ func BuildSeries(points []models.Metric, interfaces []string) []TrafficChart {
 			if name == "" {
 				name = "Interface " + id
 			}
-			chart = &TrafficChart{Label: name}
+			chart = &TrafficChart{Label: name, IfIndex: id}
 			byIndex[id] = chart
 			order = append(order, id)
 		}
@@ -425,8 +441,9 @@ func BuildTraffic(rep TrafficReport) ([]byte, error) {
 			"desimal (bps/kbps/Mbps/Gbps) dan dipisahkan per arah Download (DL) dan Upload (UL). "+
 			"Rata-rata dihitung berbobot waktu (Σ nilai × durasi antar titik ÷ total durasi), jadi "+
 			"sama dengan volume ÷ durasi. Angka utama Peak, Rata-rata, dan P95 pada kartu menampilkan "+
-			"arah dominan agar tidak mencampur maksimum satu arah dengan jumlah dua arah. P95 adalah "+
-			"persentil ke-95 (95% waktu berada di bawah nilai tersebut)."), "", "L", false)
+			"arah dominan agar tidak mencampur maksimum satu arah dengan jumlah dua arah. Peak dan P95 "+
+			"diambil dari sampel mentah (persentil ke-95 seluruh sampel), sama populasi dengan Max/Min "+
+			"di kartu grafik, bukan dari titik bucket."), "", "L", false)
 
 	var buf bytes.Buffer
 	if err := pdf.Output(&buf); err != nil {
@@ -591,8 +608,8 @@ func drawTrafficCards(pdf *gofpdf.Fpdf, rep TrafficReport, loc *time.Location, c
 		mTop := ruleY + 3.2
 		colW := innerW / 4.0
 
-		dlStats := trafficRateStatsOf(item.Chart.Download, rep.From)
-		ulStats := trafficRateStatsOf(item.Chart.Upload, rep.From)
+		dlStats := trafficRateStats(item.Chart.Download, rep.From, item.Chart.DownloadExtremes)
+		ulStats := trafficRateStats(item.Chart.Upload, rep.From, item.Chart.UploadExtremes)
 
 		ifTotal := item.Usage.DownloadBytes + item.Usage.UploadBytes
 		volMain := "—"
@@ -928,6 +945,18 @@ func trafficRateStatsOf(points []TrafficPoint, from time.Time) TrafficRateStats 
 		avg = sum / float64(len(values))
 	}
 	return TrafficRateStats{Peak: peak, Avg: avg, P95: values[idx]}
+}
+
+// trafficRateStats is trafficRateStatsOf plus the optional raw-sample Peak/P95
+// override (see TrafficExtremes). Avg always comes from the time-weighted
+// points, so it is the same number /api/metrics reports for the same window.
+func trafficRateStats(points []TrafficPoint, from time.Time, e *TrafficExtremes) TrafficRateStats {
+	st := trafficRateStatsOf(points, from)
+	if e != nil {
+		st.Peak = e.Peak
+		st.P95 = e.P95
+	}
+	return st
 }
 
 // dominantRate picks the larger direction and labels it explicitly ("DL",

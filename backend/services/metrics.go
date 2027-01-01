@@ -122,6 +122,12 @@ func (s *MetricService) TrafficUsage(ctx context.Context, f models.MetricFilter,
 	return s.db.TrafficUsage(ctx, f, interfaces)
 }
 
+// TrafficPeakP95 returns the raw-sample peak and P95 per interface series for
+// the traffic PDF report, keyed "metric|ifIndex" (see models.TrafficPeakP95BySeries).
+func (s *MetricService) TrafficPeakP95(ctx context.Context, f models.MetricFilter, interfaces []string) (map[string]models.TrafficPeakP95, error) {
+	return s.db.TrafficPeakP95BySeries(ctx, f, interfaces)
+}
+
 // Stats returns per-series min/avg/max over the same filter as Query. It is a
 // separate call so the point query stays as cheap as before and stats failures
 // don't blank the chart.
