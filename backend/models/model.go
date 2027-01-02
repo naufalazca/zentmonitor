@@ -44,7 +44,10 @@ type Target struct {
 	// VendorID is the vendor whose link carries this device; nil when none.
 	VendorID *string `json:"vendor_id"`
 	// CircuitID is the vendor's circuit number (CID) for this device's link.
-	CircuitID *string   `json:"circuit_id"`
+	CircuitID *string `json:"circuit_id"`
+	// SLATargetPct overrides the global SLA target for this device; nil means
+	// the global target in app_settings applies.
+	SLATargetPct *float64  `json:"sla_target_pct"`
 	CreatedAt time.Time `json:"created_at"`
 	GeoFields
 	// CredentialHost is the olt_credentials.host of the credential a script

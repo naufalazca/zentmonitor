@@ -17,6 +17,12 @@ type SLASettings struct {
 	CountVendor       bool `json:"count_vendor"`
 	CountPelanggan    bool `json:"count_pelanggan"`
 	CountUnclassified bool `json:"count_unclassified"`
+	// TargetPct is the global SLA target (uptime percentage a device must
+	// reach). Devices with targets.sla_target_pct set override it.
+	TargetPct float64 `json:"target_pct"`
+	// MinCoveragePct is the observed-time threshold under which a period is
+	// reported as "tanpa data" instead of an SLA percentage.
+	MinCoveragePct float64 `json:"min_coverage_pct"`
 }
 
 // DefaultSLASettings counts our own, vendor, and unclassified outages toward
@@ -27,6 +33,8 @@ func DefaultSLASettings() SLASettings {
 		CountVendor:       true,
 		CountPelanggan:    false,
 		CountUnclassified: true,
+		TargetPct:         99.5,
+		MinCoveragePct:    50,
 	}
 }
 

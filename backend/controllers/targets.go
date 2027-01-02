@@ -23,6 +23,9 @@ type targetRequest struct {
 	CorporateID     *string         `json:"corporate_id"`
 	VendorID        *string         `json:"vendor_id"`
 	CircuitID       *string         `json:"circuit_id"`
+	// SLATargetPct: nil = unchanged, 0 = clear the override, otherwise the
+	// per-device SLA target percentage.
+	SLATargetPct *float64 `json:"sla_target_pct"`
 	// ConfirmRemovedInterfaces lets a client acknowledge that shrinking the
 	// SNMP interface allowlist deletes the removed interfaces' metrics.
 	ConfirmRemovedInterfaces []string `json:"confirm_removed_interfaces"`
@@ -60,6 +63,7 @@ func (req targetRequest) toTarget() models.Target {
 		CorporateID:     req.CorporateID,
 		VendorID:        normalizeID(req.VendorID),
 		CircuitID:       normalizeText(req.CircuitID),
+		SLATargetPct:    req.SLATargetPct,
 	}
 	if req.Enabled != nil {
 		t.Enabled = *req.Enabled

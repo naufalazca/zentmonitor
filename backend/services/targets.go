@@ -66,6 +66,9 @@ func (s *TargetService) Create(ctx context.Context, t models.Target) (models.Tar
 	t.CorporateID = normalizeCorporate(t.CorporateID)
 	t.VendorID = emptyToNil(t.VendorID)
 	t.CircuitID = emptyToNil(t.CircuitID)
+	if t.SLATargetPct != nil && *t.SLATargetPct == 0 {
+		t.SLATargetPct = nil
+	}
 	if err := normalizeTarget(&t); err != nil {
 		return models.Target{}, err
 	}
@@ -108,6 +111,12 @@ func (s *TargetService) Update(ctx context.Context, t models.Target, confirm []s
 		t.CircuitID = existing.CircuitID
 	} else {
 		t.CircuitID = emptyToNil(t.CircuitID)
+	}
+	// SLA target override: nil keeps the stored value, an explicit 0 clears it.
+	if t.SLATargetPct == nil {
+		t.SLATargetPct = existing.SLATargetPct
+	} else if *t.SLATargetPct == 0 {
+		t.SLATargetPct = nil
 	}
 	t.CorporateID = normalizeCorporate(t.CorporateID)
 	if err := normalizeTarget(&t); err != nil {

@@ -236,6 +236,27 @@ export function DeviceFormFields({
                 </p>
               </div>
             ) : null}
+            <div className="grid gap-2">
+              <Label htmlFor="device-sla-target">Target SLA (%)</Label>
+              <Input
+                id="device-sla-target"
+                inputMode="decimal"
+                placeholder="kosong = target global"
+                value={form.sla_target_pct ? form.sla_target_pct : ""}
+                onChange={(event) =>
+                  setForm({
+                    ...form,
+                    sla_target_pct:
+                      event.target.value === ""
+                        ? 0
+                        : Number(event.target.value),
+                  })
+                }
+              />
+              <p className="text-xs text-muted-foreground">
+                Kosongkan untuk memakai target global di Pengaturan → SLA.
+              </p>
+            </div>
           </section>
           <section className="grid gap-4">
             <SectionLabel>Pemantauan</SectionLabel>

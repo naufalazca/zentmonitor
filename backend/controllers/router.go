@@ -155,6 +155,10 @@ func NewRouter(s *Server, webDir string, hm *httpMetrics) http.Handler {
 					r.Get("/{id}/actions/{actionId}/photo", s.downloadActionPhoto)
 				})
 
+				// SLA report: derived from the same downtime segments as
+				// availability plus the SoF policy. Same audience as incidents.
+				r.With(RequireRole(models.RoleSuperadmin, models.RoleManager)).Get("/sla", s.slaReport)
+
 				// Problem-only log: poller failures and app 5xx/panics, split by
 				// source. Operational detail, so client role is excluded.
 				r.Route("/problems", func(r chi.Router) {

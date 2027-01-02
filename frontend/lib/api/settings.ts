@@ -7,6 +7,12 @@ export type SLASettings = {
   count_vendor: boolean
   count_pelanggan: boolean
   count_unclassified: boolean
+  // Global SLA target (uptime percentage); devices with sla_target_pct set
+  // override it.
+  target_pct: number
+  // Observed-time threshold under which a period is "tanpa data" instead of
+  // an SLA percentage.
+  min_coverage_pct: number
 }
 
 export async function fetchSLASettings(): Promise<SLASettings> {

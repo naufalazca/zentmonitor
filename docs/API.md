@@ -39,6 +39,7 @@ are rate-limited per client IP: 3 failures → 5 min ban, then 15 min, then
 | GET | `/api/monitoring` | server/database/poller health snapshot (always 200; superadmin only) |
 | GET/POST | `/api/olt-credentials` | list / create OLT credentials (superadmin, manager) |
 | GET/PUT/DELETE | `/api/olt-credentials/{id}` | read / update / delete (delete: superadmin) |
+| GET | `/api/sla?from=&to=&tz=` | per-device SLA verdicts for the period (max 32 days, clamped to now; `tz` IANA zone for day buckets; superadmin, manager) |
 | GET | `/api/incidents?from=&to=` | incidents overlapping the window (superadmin, manager) |
 | POST | `/api/incidents` | create an operator RFO incident (superadmin, manager) |
 | PUT | `/api/incidents/{id}` | update times/RFO, including closing an ongoing outage (superadmin, manager) |
@@ -58,6 +59,29 @@ are rate-limited per client IP: 3 failures → 5 min ban, then 15 min, then
 | GET/POST/PUT/DELETE | `/api/corporates` | corporate management (list: manager; writes: superadmin) |
 
 Source of truth: `backend/controllers/router.go` (`NewRouter`).
+
+## SLA (`/api/sla`)
+
+Per-device SLA verdicts derived from the same downtime segments and SoF policy as
+`/api/metrics/availability` — the two pages can never disagree. Response:
+
+- `target_pct`, `min_coverage_pct`, `sla_policy`: effective global target, the
+  coverage threshold under which a device is `nodata`, and the active SoF policy.
+- `devices[]`: `target_pct` (global or `targets.sla_target_pct` override),
+  `target_override`, `status` (`ok` / `breach` / `nodata`), `uptime_pct` (policy
+  adjusted), `down_seconds` (counted), `excluded_down_seconds` (non-SLA SoF),
+  `observed_seconds`, `coverage_pct`, `incident_count`, `sof_breakdown`
+  (`kita` / `vendor` / `pelanggan` / `uncategorized` seconds), `days[]`
+  (availability day cells).
+- `total`: fleet sums plus `devices_ok` / `devices_breach` / `devices_nodata` and
+  the fleet `status`.
+
+Rules: `status = nodata` when `coverage_pct < min_coverage_pct` or nothing was
+observed; otherwise `breach` when `uptime_pct < target_pct`. Unclassified
+downtime counts toward SLA while the “Tanpa kategori” policy toggle is on.
+Settings live in `/api/settings/sla` (`target_pct`, `min_coverage_pct` plus the
+four SoF toggles); per-device target override is `targets.sla_target_pct`
+(update: `null`/absent = unchanged, `0` = clear).
 
 ## Target cadence and timeout
 

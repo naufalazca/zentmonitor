@@ -34,6 +34,8 @@ export type Target = {
   corporate_id?: string | null
   vendor_id?: string | null
   circuit_id?: string | null
+  // Per-device SLA target override; null/absent means the global target applies.
+  sla_target_pct?: number | null
   created_at: string
   // Script targets: host of the referenced OLT credential (polled via env).
   credential_host?: string
@@ -58,6 +60,8 @@ export type DeviceInput = Pick<
   corporate_id?: string | null
   vendor_id?: string | null
   circuit_id?: string | null
+  // nil = unchanged, 0 = clear the override, otherwise the target percentage.
+  sla_target_pct?: number | null
 }
 
 export type DeviceStatus = "up" | "down" | "unknown"

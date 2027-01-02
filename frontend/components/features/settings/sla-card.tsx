@@ -6,6 +6,8 @@ import { useCallback, useEffect, useState } from "react"
 import { Alert } from "@/components/ui/alert"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 import { LoadingText, Spinner } from "@/components/ui/spinner"
 import {
   fetchSLASettings,
@@ -13,8 +15,14 @@ import {
   type SLASettings,
 } from "@/lib/api"
 
+type PolicyKey =
+  | "count_kita"
+  | "count_vendor"
+  | "count_pelanggan"
+  | "count_unclassified"
+
 type PolicyOption = {
-  key: keyof SLASettings
+  key: PolicyKey
   label: string
   description: string
 }
@@ -48,7 +56,9 @@ function samePolicy(a: SLASettings | null, b: SLASettings | null): boolean {
     a.count_kita === b.count_kita &&
     a.count_vendor === b.count_vendor &&
     a.count_pelanggan === b.count_pelanggan &&
-    a.count_unclassified === b.count_unclassified
+    a.count_unclassified === b.count_unclassified &&
+    a.target_pct === b.target_pct &&
+    a.min_coverage_pct === b.min_coverage_pct
   )
 }
 
@@ -80,7 +90,7 @@ export function SlaCard({ editable }: { editable: boolean }) {
 
   const dirty = !samePolicy(saved, draft)
 
-  const toggle = (key: keyof SLASettings) => {
+  const toggle = (key: PolicyKey) => {
     if (!editable || !draft) return
     setMessage("")
     setDraft({ ...draft, [key]: !draft[key] })
@@ -88,6 +98,14 @@ export function SlaCard({ editable }: { editable: boolean }) {
 
   const save = async () => {
     if (!draft) return
+    if (!(draft.target_pct > 0 && draft.target_pct <= 100)) {
+      setError("Target SLA harus > 0 dan ≤ 100.")
+      return
+    }
+    if (!(draft.min_coverage_pct >= 0 && draft.min_coverage_pct <= 100)) {
+      setError("Cakupan sampel minimum harus antara 0 dan 100.")
+      return
+    }
     setSaving(true)
     setError("")
     setMessage("")
@@ -133,6 +151,45 @@ export function SlaCard({ editable }: { editable: boolean }) {
           <LoadingText label="Memuat aturan SLA…" />
         </div>
       ) : draft ? (
+        <div className="mt-5 grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-2">
+            <Label htmlFor="sla-target-pct">Target SLA global (%)</Label>
+            <Input
+              className="max-w-40 font-mono"
+              disabled={!editable || saving}
+              id="sla-target-pct"
+              inputMode="decimal"
+              value={draft.target_pct}
+              onChange={(event) => {
+                setMessage("")
+                setDraft({ ...draft, target_pct: Number(event.target.value) })
+              }}
+            />
+            <p className="text-xs text-muted-foreground">
+              Uptime minimum yang harus dicapai tiap perangkat. Perangkat dengan override (form device) memakai nilai sendiri.
+            </p>
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="sla-min-coverage">Cakupan sampel minimum (%)</Label>
+            <Input
+              className="max-w-40 font-mono"
+              disabled={!editable || saving}
+              id="sla-min-coverage"
+              inputMode="decimal"
+              value={draft.min_coverage_pct}
+              onChange={(event) => {
+                setMessage("")
+                setDraft({ ...draft, min_coverage_pct: Number(event.target.value) })
+              }}
+            />
+            <p className="text-xs text-muted-foreground">
+              Di bawah cakupan ini periode dilaporkan “tanpa data”, bukan angka SLA.
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      {draft ? (
         <div className="mt-5 divide-y divide-border/40 border-2 border-border">
           {POLICY_OPTIONS.map((option) => {
             const checked = draft[option.key]

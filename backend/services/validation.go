@@ -99,6 +99,9 @@ func normalizeTarget(t *models.Target) error {
 	if !json.Valid(t.Config) {
 		return &ValidationError{"config must be valid JSON"}
 	}
+	if t.SLATargetPct != nil && (*t.SLATargetPct <= 0 || *t.SLATargetPct > 100) {
+		return &ValidationError{"sla_target_pct must be > 0 and <= 100"}
+	}
 	// Cadence is not configurable for any kind: uniform 5 minutes matches the
 	// graph bucket floor and lets availability use one gap threshold.
 	t.IntervalSeconds = models.PollIntervalSeconds

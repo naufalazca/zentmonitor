@@ -33,6 +33,7 @@ export function initialForm(
       corporate_id: prefill.corporate_id ?? "",
       vendor_id: prefill.vendor_id ?? "",
       circuit_id: prefill.circuit_id ?? "",
+      sla_target_pct: prefill.sla_target_pct ?? 0,
     }
   }
   return {
@@ -48,6 +49,7 @@ export function initialForm(
     corporate_id: device?.corporate_id ?? "",
     vendor_id: device?.vendor_id ?? "",
     circuit_id: device?.circuit_id ?? "",
+    sla_target_pct: device?.sla_target_pct ?? 0,
   }
 }
 

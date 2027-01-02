@@ -32,6 +32,7 @@ const submenus = [
   { label: "Daftar device", href: "/devices" },
   { label: "Ketersediaan", href: "/availability" },
   { label: "Insiden", href: "/incidents", managerOnly: true },
+  { label: "SLA", href: "/sla", managerOnly: true },
 ]
 
 // Active nav items get the same ink frame + offset shadow as buttons, so
