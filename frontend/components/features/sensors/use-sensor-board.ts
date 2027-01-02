@@ -338,7 +338,9 @@ export function useSensorBoard({
   useEffect(() => {
     if (interfacesTouched.current) return
     setSelectedInterfaces(interfaceIdsKey ? interfaceIdsKey.split(",") : [])
-  }, [interfaceIdsKey])
+    // targetId belongs in the deps: selectDevice() clears the selection, so a
+    // switch to a device whose interface-id list is identical must still refill.
+  }, [interfaceIdsKey, targetId])
 
   const selectedDevice = useMemo(
     () => devices.find((device) => device.id === targetId),
